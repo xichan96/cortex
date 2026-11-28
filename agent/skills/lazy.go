@@ -8,7 +8,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
+
+// DefaultBodyMaxBytes caps a skill body injected by the skill tool. 64KB fits
+// long runbooks while preventing a pathological file from consuming the turn's
+// context.
+const DefaultBodyMaxBytes = 64 << 10
 
 // bodyCacheEntry caches a skill body keyed by the source file's mtime and size.
 type bodyCacheEntry struct {
@@ -102,6 +108,39 @@ func (ix *Index) Diagnostics() []Diagnostic {
 // LoadBody returns the skill body with frontmatter stripped. The body is
 // cached by mtime+size and re-read when either changes.
 func (ix *Index) LoadBody(name string) (string, error) {
+	body, _, err := ix.LoadBodyLimited(name, 0)
+	return body, err
+}
+
+// LoadBodyLimited is LoadBody with a byte cap. A positive maxBytes truncates
+// the body on a UTF-8 boundary and reports truncated=true; <= 0 means
+// unlimited. The full body stays cached, so repeated calls with different
+// limits do not re-read the file.
+func (ix *Index) LoadBodyLimited(name string, maxBytes int) (string, bool, error) {
+	body, err := ix.loadBody(name)
+	if err != nil {
+		return "", false, err
+	}
+	if maxBytes <= 0 || len(body) <= maxBytes {
+		return body, false, nil
+	}
+	return truncateUTF8Bytes(body, maxBytes), true, nil
+}
+
+// truncateUTF8Bytes cuts s to at most max bytes without splitting a rune.
+func truncateUTF8Bytes(s string, max int) string {
+	if max <= 0 || len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+// loadBody reads and caches one full body.
+func (ix *Index) loadBody(name string) (string, error) {
 	ix.mu.RLock()
 	entry, ok := ix.entries[name]
 	cached, hasCache := ix.cache[name]

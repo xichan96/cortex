@@ -471,6 +471,14 @@ type DinoFactory interface {
 	// ReloadSkills re-scans the configured skill roots; no-op when skills are
 	// not loaded.
 	ReloadSkills(ctx context.Context) error
+	// SkillAllowedTools returns the allowed-tools declared by one skill.
+	SkillAllowedTools(name string) ([]string, bool)
+	// GrantSkillAllowedTools records a skill's allowed-tools as pre-approved
+	// for a session. Hosts call it when they expand /skill:name themselves;
+	// the model "skill" tool does this automatically. It reports whether a
+	// grant was recorded (false when pre-approval is disabled, the skill is
+	// unknown, or it declares no allowed-tools).
+	GrantSkillAllowedTools(sessionID, name string) bool
 	GetToolPipeline() *pipeline.Pipeline
 	Shutdown(ctx context.Context) error
 	GetLLMProvider() types.LLMProvider
@@ -500,10 +508,16 @@ type dinoFactory struct {
 	// skillIndex is the metadata-only skill view built by NewDinoFactory.
 	// Bodies are read on demand through LoadBody (see dino/skill_lazy.go).
 	skillIndex *agentskills.Index
+	// skillTool is retained so WithSkillObserver can install an observer after
+	// factory options are applied (options run after tool construction).
+	skillTool *dinoTools.LazySkillTool
+	// skillGrants holds allowed-tools pre-approvals when enabled.
+	skillGrants   *skillGrantStore
+	skillObserver dinoTools.SkillObserver
 	// cortexSkills is retained for compatibility with the legacy hook in
 	// dino/home.go composeSystemPrompt. NewDinoFactory leaves it empty: the
-	// index is injected from CreateSession via skillIndexPrompt so skill
-	// bodies stay lazy and prompt composition keeps a single source of truth.
+	// index is injected by AgentConfig.SystemPromptProvider on every request
+	// so skill bodies stay lazy and reloads reach active sessions.
 	cortexSkills         []*agentskills.Skill
 	approvalStore        *ApprovalStore
 	sessions             map[string]*session.Session
@@ -736,6 +750,18 @@ func WithSessionTools(fn func(sessionID string) []types.Tool) FactoryOption {
 	}
 }
 
+// WithSkillObserver installs a callback for every skill body load (model tool
+// call). Explicit /skill:name expansion is host-driven and emits its own
+// event. The callback runs inline after the load; keep it non-blocking.
+func WithSkillObserver(obs dinoTools.SkillObserver) FactoryOption {
+	return func(f *dinoFactory) {
+		f.skillObserver = obs
+		if f.skillTool != nil {
+			f.skillTool.SetObserver(obs)
+		}
+	}
+}
+
 // WithHooks sets lifecycle hooks that will be applied to every session
 // created by this factory. This is a convenience alternative to calling
 // session.GetAgent().SetHooks() after CreateSession.
@@ -803,6 +829,11 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 	}
 
 	var skillIndex *agentskills.Index
+	var skillTool *dinoTools.LazySkillTool
+	var skillGrants *skillGrantStore
+	if cfg.Skills.PreApproveAllowedTools {
+		skillGrants = newSkillGrantStore()
+	}
 	skillRoots := cfg.Skills.SkillPaths()
 	if homeEnv != nil {
 		// Home roots come after explicitly configured roots: config wins on a
@@ -813,7 +844,9 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 	if len(skillRoots) > 0 && cfg.Skills.AutoLoad {
 		// 只读元数据：正文由 "skill" 工具按需通过 Index.LoadBody 读取，
 		// 启动时不再把全部 SKILL.md 正文放进内存 / 系统提示。
-		ix, diags, err := agentskills.LoadIndex(context.Background(), skillRoots, agentskills.DiscoverOptions{})
+		ix, diags, err := agentskills.LoadIndex(context.Background(), skillRoots, agentskills.DiscoverOptions{
+			Filter: cfg.Skills.Filter,
+		})
 		logSkillDiagnostics(diags)
 		if err != nil {
 			logger.Warn("failed to load skill index", slog.Any("paths", skillRoots), slog.String("error", err.Error()))
@@ -825,7 +858,13 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 				logger.Info("skill indexed", slog.String("name", entry.Name), slog.String("path", entry.Path))
 			}
 			if len(entries) > 0 {
-				if err := toolRegistry.Register(dinoTools.NewLazySkillTool(ix)); err != nil {
+				skillTool = dinoTools.NewLazySkillToolWithOptions(ix, dinoTools.LazySkillOptions{
+					MaxBodyBytes: cfg.Skills.EffectiveMaxBodyBytes(),
+					Grant: func(sessionID string, allowedTools []string) {
+						skillGrants.Grant(sessionID, allowedTools)
+					},
+				})
+				if err := toolRegistry.Register(skillTool); err != nil {
 					logger.Warn("failed to register skill tool", slog.String("error", err.Error()))
 				}
 				warnUnknownSkillTools(toolRegistry, entries)
@@ -844,6 +883,8 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 		config:      cfg,
 		llmProvider: llmProvider,
 		tools:       toolRegistry,
+		skillTool:   skillTool,
+		skillGrants: skillGrants,
 		home:        homeEnv,
 		loopDetector: agentutils.NewLoopDetector(&agentutils.LoopDetectConfig{
 			Enabled:             cfg.LoopDetection.Enabled,
@@ -897,6 +938,7 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 				broker:    f.storeBroker,
 				timeout:   brokerTimeout,
 				store:     newApprovalScopeStore(homeEnv),
+				grants:    skillGrants,
 				scopes:    []approval.ApprovalScope{scope},
 				rule:      approvalRule,
 			}
@@ -995,6 +1037,10 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 	for _, opt := range opts {
 		opt(f)
 	}
+	if _, stats := f.renderSkillCatalog(); stats.Degraded {
+		logger.Warn("[DinoFactory] skill catalog degraded to fit the prompt budget",
+			slog.String("stats", stats.String()))
+	}
 	f.registerExtensionTools()
 	return f, nil
 }
@@ -1019,7 +1065,8 @@ func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts 
 	agentConfig := types.NewAgentConfig()
 	// 会话级追加提示词（WithExtraSystemPrompt）在 composeSystemPrompt 中处理：
 	// 顺序为 SYSTEM/APPEND → context 文件 → 会话额外要求。技能索引只含元数据，
-	// 在记忆层之后追加（skillIndexPrompt，见 dino/skill_lazy.go）。
+	// 由 SystemPromptProvider 在每次 LLM 请求时追加在末尾（见
+	// dino/skill_lazy.go），因此 ReloadSkills 后活跃会话下一轮就能看到新目录。
 	systemPrompt := f.composeSystemPrompt(cfg.ExtraSystemPrompt)
 	// 长期记忆 user 全局合并（P3.2）：
 	//   - UserMergeEnabled=true 时，把 session 归属到 user（WithUserID > DefaultUserID
@@ -1053,11 +1100,9 @@ func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts 
 		}
 	}
 	// 技能索引：仅 name/description/location + 约束元数据；正文由 "skill" 工具
-	// 按需读取，不进入系统提示。
-	if skillIndexPrompt := f.skillIndexPrompt(); skillIndexPrompt != "" {
-		systemPrompt += "\n\n" + skillIndexPrompt
-	}
+	// 按需读取。Provider 在每次请求时重新渲染，目录变更不需要重建会话。
 	agentConfig.SystemMessage = systemPrompt
+	agentConfig.SystemPromptProvider = f.skillIndexPrompt
 	agentConfig.MaxIterations = f.config.MaxIterations
 	agentConfig.MaxToolCallsPerRound = f.config.MaxToolCallsPerRound
 	agentConfig.Timeout = f.config.Timeout
@@ -1530,6 +1575,8 @@ func (f *dinoFactory) CloseSession(sessionID string) {
 	} else {
 		f.detachExtensionEvents(sessionID, nil)
 	}
+	// Skill-derived pre-approvals die with the session.
+	f.skillGrants.Reset(sessionID)
 	// Transcript 实时双写：flush + fsync + 释放文件锁。只取 transcriptMu
 	// （叶子锁），不破坏 f.mu 的加锁顺序；sess 缺失时兜底回收残留 writer。
 	f.stopLiveTranscript(sessionID, sess)

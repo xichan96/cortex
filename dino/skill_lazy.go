@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	agentskills "github.com/xichan96/cortex/agent/skills"
 	dinoTools "github.com/xichan96/cortex/dino/tools"
@@ -14,15 +15,22 @@ import (
 // system prompt. Bodies are never included; the model loads them through the
 // "skill" tool (or by reading the advertised location).
 //
-// The index lives in dino/skill_lazy.go and is appended by CreateSession
-// rather than by composeSystemPrompt (dino/home.go): the latter determines the
-// ordering of the static prompt layers, while the skill index refreshes with
-// ReloadSkills.
+// The provider is called on every LLM request (AgentConfig.SystemPromptProvider),
+// so ReloadSkills is visible to active sessions on their next request without
+// recreating them. Rendering is cheap (index metadata only).
 func (f *dinoFactory) skillIndexPrompt() string {
+	catalog, _ := f.renderSkillCatalog()
+	return catalog
+}
+
+// renderSkillCatalog renders the current catalog and its degradation stats.
+func (f *dinoFactory) renderSkillCatalog() (string, agentskills.CatalogStats) {
 	if f.skillIndex == nil {
-		return ""
+		return "", agentskills.CatalogStats{}
 	}
-	return agentskills.FormatAvailableSkillsDetailed(f.skillIndex.Advertisable())
+	return agentskills.RenderCatalog(f.skillIndex.Advertisable(), agentskills.CatalogOptions{
+		MaxBytes: f.config.Skills.EffectiveCatalogMaxBytes(),
+	})
 }
 
 // SkillIndex returns the metadata-only skill index (nil when skills are not
@@ -48,23 +56,59 @@ func (f *dinoFactory) ReloadSkills(ctx context.Context) error {
 	if f.tools != nil {
 		warnUnknownSkillTools(f.tools, f.skillIndex.All())
 	}
+	if _, stats := f.renderSkillCatalog(); stats.Degraded {
+		logger.Warn("[DinoFactory] skill catalog degraded to fit the prompt budget",
+			slog.String("stats", stats.String()))
+	}
 	return nil
 }
 
 // SkillAllowedTools returns the allowed-tools declared by one skill. The
 // second result is false when the skill is unknown or unrestricted. This is
-// the read side of the round-scoped allowed_tools enforcement; see
-// RestrictToolNames for the filtering half.
+// the read side of allowed_tools pre-approval; see GrantSkillAllowedTools and
+// RestrictToolNames for the enforcement/filtering alternatives.
 func (f *dinoFactory) SkillAllowedTools(name string) ([]string, bool) {
-	if f.skillIndex == nil {
-		return nil, false
-	}
-	entry, ok := f.skillIndex.Get(name)
+	entry, ok := f.lookupSkill(name)
 	if !ok {
 		return nil, false
 	}
 	tools := entry.AllowedTools()
 	return tools, len(tools) > 0
+}
+
+// GrantSkillAllowedTools records a skill's allowed-tools for one session. The
+// model "skill" tool calls the same grant callback automatically; hosts that
+// expand /skill:name themselves use this method instead.
+func (f *dinoFactory) GrantSkillAllowedTools(sessionID, name string) bool {
+	if f.skillGrants == nil || sessionID == "" {
+		return false
+	}
+	entry, ok := f.lookupSkill(name)
+	if !ok {
+		return false
+	}
+	tools := entry.AllowedTools()
+	if len(tools) == 0 {
+		return false
+	}
+	f.skillGrants.Grant(sessionID, tools)
+	return true
+}
+
+// lookupSkill resolves a name case-insensitively, matching the tool behavior.
+func (f *dinoFactory) lookupSkill(name string) (*agentskills.Entry, bool) {
+	if f.skillIndex == nil {
+		return nil, false
+	}
+	if entry, ok := f.skillIndex.Get(name); ok {
+		return entry, true
+	}
+	for _, entry := range f.skillIndex.All() {
+		if strings.EqualFold(entry.Name, name) {
+			return entry, true
+		}
+	}
+	return nil, false
 }
 
 // RestrictToolNames returns the subset of available tool names permitted by a
@@ -75,9 +119,9 @@ func (f *dinoFactory) SkillAllowedTools(name string) ([]string, bool) {
 // exist in available are ignored — they are reported at startup by
 // warnUnknownSkillTools instead. The order of available is preserved.
 //
-// Round-level enforcement (limiting the tool set of the turn that invoked a
-// skill) lives in the engine and is out of scope for P2-A; this helper is the
-// building block for it.
+// dino's built-in behavior is pre-approval (Skills.PreApproveAllowedTools),
+// not hard restriction. Hosts that want to limit the exposed tool set can use
+// this helper; the engine does not apply it automatically.
 func RestrictToolNames(available, allowed []string) []string {
 	if len(allowed) == 0 {
 		return append([]string(nil), available...)

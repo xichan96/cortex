@@ -197,6 +197,54 @@ func TestDiscoverOptions(t *testing.T) {
 	}
 }
 
+func TestDiscoverFilterExcludesAndSurvivesReload(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "alpha/SKILL.md", skillDoc("alpha", "Alpha skill.", "alpha body"))
+	writeFile(t, root, "beta/SKILL.md", skillDoc("beta", "Beta skill.", "beta body"))
+	filter := func(entry *Entry) bool { return entry.Name != "beta" }
+
+	ix, _, err := LoadIndex(context.Background(), []string{root}, DiscoverOptions{Filter: filter})
+	if err != nil {
+		t.Fatalf("LoadIndex: %v", err)
+	}
+	if _, ok := ix.Get("alpha"); !ok {
+		t.Fatal("alpha missing")
+	}
+	if _, ok := ix.Get("beta"); ok {
+		t.Fatal("beta should be filtered out")
+	}
+
+	// A newly added filtered skill must stay out after Reload.
+	writeFile(t, root, "gamma/SKILL.md", skillDoc("beta", "Beta skill.", "beta body"))
+	if _, err := ix.Reload(context.Background()); err != nil {
+		t.Fatalf("Reload: %v", err)
+	}
+	if _, ok := ix.Get("beta"); ok {
+		t.Fatal("filtered skill appeared after Reload")
+	}
+}
+
+func TestDiscoverFilterDoesNotShadowLowerPriority(t *testing.T) {
+	rootA := t.TempDir()
+	rootB := t.TempDir()
+	writeFile(t, rootA, "shared/SKILL.md", skillDoc("shared", "A version", "A body"))
+	writeFile(t, rootB, "shared/SKILL.md", skillDoc("shared", "B version", "B body"))
+
+	ix, _, err := LoadIndex(context.Background(), []string{rootA, rootB}, DiscoverOptions{
+		Filter: func(entry *Entry) bool { return entry.Description != "A version" },
+	})
+	if err != nil {
+		t.Fatalf("LoadIndex: %v", err)
+	}
+	entry, ok := ix.Get("shared")
+	if !ok {
+		t.Fatal("shared missing: filtered first root must not claim the name")
+	}
+	if entry.Description != "B version" {
+		t.Fatalf("shared = %q, want the lower-priority B version", entry.Description)
+	}
+}
+
 func keys(m map[string]Skill) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {

@@ -214,9 +214,10 @@ func (h *homeEnv) skillRoots() []string {
 // testable without constructing a full engine.
 //
 // Order: base (or SYSTEM.md) → APPEND_SYSTEM.md → context files → session
-// extra → skill index. Context files already present verbatim in the base are
-// skipped, so a host that also injected AGENTS.md via hostconfig does not get
-// duplicates.
+// extra. The skill index is appended later by AgentConfig.SystemPromptProvider
+// on every request, so reloads stay visible to active sessions. Context files
+// already present verbatim in the base are skipped, so a host that also
+// injected AGENTS.md via hostconfig does not get duplicates.
 func (f *dinoFactory) composeSystemPrompt(extra string) string {
 	base := f.config.SystemPrompt
 	appendPrompt := ""

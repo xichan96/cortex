@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func loadTestIndex(t *testing.T, roots ...string) *Index {
@@ -173,6 +174,42 @@ func TestIndexDiagnosticsExposed(t *testing.T) {
 	}
 	if !hasDiagnostic(ix.Diagnostics(), DiagnosticMissingDesc) {
 		t.Errorf("Index.Diagnostics() = %v", ix.Diagnostics())
+	}
+}
+
+func TestLoadBodyLimited(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "pdf/SKILL.md", "---\nname: pdf\ndescription: PDF skill.\n---\n\n你好世界abcd\n")
+	ix := loadTestIndex(t, root)
+
+	cases := []struct {
+		max       int
+		want      string
+		truncated bool
+	}{
+		{max: 6, want: "你好", truncated: true},
+		{max: 5, want: "你", truncated: true}, // 5 splits the second rune
+		{max: 12, want: "你好世界", truncated: true},
+		{max: 16, want: "你好世界abcd", truncated: false},
+		{max: 0, want: "你好世界abcd", truncated: false},
+	}
+	for _, tc := range cases {
+		body, truncated, err := ix.LoadBodyLimited("pdf", tc.max)
+		if err != nil {
+			t.Fatalf("LoadBodyLimited(%d): %v", tc.max, err)
+		}
+		if body != tc.want || truncated != tc.truncated {
+			t.Errorf("LoadBodyLimited(%d) = %q, truncated=%v; want %q, %v", tc.max, body, truncated, tc.want, tc.truncated)
+		}
+		if !utf8.ValidString(body) {
+			t.Errorf("LoadBodyLimited(%d) produced invalid UTF-8", tc.max)
+		}
+	}
+
+	// A limited read must not poison the cache for a full read.
+	body, err := ix.LoadBody("pdf")
+	if err != nil || body != "你好世界abcd" {
+		t.Fatalf("LoadBody after limited = %q, %v", body, err)
 	}
 }
 

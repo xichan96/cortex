@@ -57,8 +57,14 @@ const (
 
 // AgentConfig agent configuration
 type AgentConfig struct {
-	MaxIterations        int                      `json:"maxIterations"`
-	SystemMessage        string                   `json:"systemMessage"`
+	MaxIterations int    `json:"maxIterations"`
+	SystemMessage string `json:"systemMessage"`
+	// SystemPromptProvider, when non-nil, supplies a dynamic suffix appended to
+	// SystemMessage at request time. Hosts use it for catalogs that must
+	// refresh without recreating the session (for example the skill catalog).
+	// It is called on every LLM request, so it must be cheap and safe for
+	// concurrent use.
+	SystemPromptProvider func() string            `json:"-"`
 	ChatMessageRole      string                   `json:"chatMessageRole,omitempty"`
 	Temperature          float32                  `json:"temperature"`
 	MaxTokens            int                      `json:"maxTokens,omitempty"`
@@ -135,6 +141,26 @@ func (c *AgentConfig) EffectiveMaxCompletionTokens() int {
 		return c.MaxCompletionTokens
 	}
 	return c.MaxTokens
+}
+
+// EffectiveSystemMessage returns SystemMessage plus the dynamic suffix from
+// SystemPromptProvider, separated by a blank line when both are non-empty.
+func (c *AgentConfig) EffectiveSystemMessage() string {
+	if c == nil {
+		return ""
+	}
+	msg := c.SystemMessage
+	if c.SystemPromptProvider == nil {
+		return msg
+	}
+	suffix := c.SystemPromptProvider()
+	if suffix == "" {
+		return msg
+	}
+	if msg == "" {
+		return suffix
+	}
+	return msg + "\n\n" + suffix
 }
 
 func NewAgentConfig() *AgentConfig {

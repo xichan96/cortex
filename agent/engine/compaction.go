@@ -184,8 +184,8 @@ func trimHistoryToTokenBudget(history []types.Message, maxBudgetTokens int, conf
 		return history
 	}
 	fixed := 0
-	if config != nil && config.SystemMessage != "" {
-		fixed += types.RoughTokensForMessage(types.Message{Role: "system", Content: config.SystemMessage})
+	if systemMessage := config.EffectiveSystemMessage(); systemMessage != "" {
+		fixed += types.RoughTokensForMessage(types.Message{Role: "system", Content: systemMessage})
 	}
 	for _, m := range types.MessagesFromToolSteps("", previousRequests) {
 		fixed += types.RoughTokensForMessage(m)
@@ -218,8 +218,8 @@ func trimHistoryToTokenBudgetCompactionCtx(ctx context.Context, history []types.
 		return history, false
 	}
 	fixed := 0
-	if config != nil && config.SystemMessage != "" {
-		fixed += types.RoughTokensForMessage(types.Message{Role: "system", Content: config.SystemMessage})
+	if systemMessage := config.EffectiveSystemMessage(); systemMessage != "" {
+		fixed += types.RoughTokensForMessage(types.Message{Role: "system", Content: systemMessage})
 	}
 	for _, m := range types.MessagesFromToolSteps("", previousRequests) {
 		fixed += types.RoughTokensForMessage(m)

@@ -29,6 +29,12 @@ type DiscoverOptions struct {
 	// MaxDepth limits recursion below each root. 0 means unlimited. A root's
 	// own SKILL.md is always considered.
 	MaxDepth int
+	// Filter, when non-nil, excludes an entry after it has been parsed. A
+	// filtered entry is neither advertised nor loadable by name, and it does
+	// not claim the name for first-wins dedupe, so a lower-priority root can
+	// still provide a skill with the same name. Hosts use this for
+	// role/capability/trust filtering.
+	Filter func(*Entry) bool
 }
 
 // DiscoverResult is the outcome of a discovery pass.
@@ -232,12 +238,26 @@ func (d *discoverer) loadFile(path string) {
 		return
 	}
 
+	entry := &Entry{
+		Name:                   doc.Spec.Name,
+		Description:            doc.Spec.Description,
+		Path:                   doc.Spec.Path,
+		BaseDir:                doc.Spec.BaseDir,
+		DisableModelInvocation: doc.Spec.DisableModelInvocation,
+		Spec:                   doc.Spec,
+	}
+	// Filter before dedupe so a filtered high-priority skill does not shadow a
+	// usable same-name skill from a lower-priority root.
+	if d.opts.Filter != nil && !d.opts.Filter(entry) {
+		return
+	}
+
 	realPath := realpathKey(path)
 	if _, ok := d.seenReal[realPath]; ok {
 		return
 	}
 
-	name := doc.Spec.Name
+	name := entry.Name
 	if prev, ok := d.seenNames[name]; ok {
 		d.warn(DiagnosticCollision, path,
 			fmt.Sprintf("skill name %q already discovered at %s; keeping the first one", name, prev))
@@ -246,14 +266,7 @@ func (d *discoverer) loadFile(path string) {
 
 	d.seenNames[name] = path
 	d.seenReal[realPath] = struct{}{}
-	d.entries = append(d.entries, &Entry{
-		Name:                   name,
-		Description:            doc.Spec.Description,
-		Path:                   doc.Spec.Path,
-		BaseDir:                doc.Spec.BaseDir,
-		DisableModelInvocation: doc.Spec.DisableModelInvocation,
-		Spec:                   doc.Spec,
-	})
+	d.entries = append(d.entries, entry)
 }
 
 func (d *discoverer) warn(kind, path, message string) {

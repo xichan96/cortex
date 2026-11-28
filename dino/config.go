@@ -8,6 +8,7 @@ import (
 
 	"github.com/xichan96/cortex/agent/approval"
 	"github.com/xichan96/cortex/agent/home"
+	agentskills "github.com/xichan96/cortex/agent/skills"
 	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/dino/agent"
 	"github.com/xichan96/cortex/dino/mem"
@@ -252,6 +253,50 @@ type SkillsConfig struct {
 	// (lowest priority) and the combined list follows first-wins dedupe.
 	Path     string `yaml:"path,omitempty"`
 	AutoLoad bool   `yaml:"auto_load"`
+	// CatalogMaxBytes caps the model-visible skill catalog in the system
+	// prompt. 0 means the default (DefaultCatalogMaxBytes), negative means
+	// unlimited. Degradation order: truncate descriptions, drop descriptions,
+	// drop constraints, drop locations, omit trailing skills.
+	CatalogMaxBytes int `yaml:"catalog_max_bytes,omitempty"`
+	// MaxBodyBytes caps a skill body injected by the skill tool. 0 means the
+	// default (DefaultBodyMaxBytes), negative means unlimited. The tool
+	// appends a truncation notice pointing at the skill file.
+	MaxBodyBytes int `yaml:"max_body_bytes,omitempty"`
+	// PreApproveAllowedTools makes a successfully loaded skill's allowed-tools
+	// pre-approved for the rest of the session. Only tools in the "ask" bucket
+	// are affected; deny rules still win. Default false: enable it only for
+	// trusted skill sources.
+	PreApproveAllowedTools bool `yaml:"pre_approve_allowed_tools,omitempty"`
+	// Filter excludes entries after parsing. It is host-only (not YAML) and
+	// applies on initial load and every ReloadSkills. A filtered skill is not
+	// advertised and cannot be loaded by name.
+	Filter func(*agentskills.Entry) bool `yaml:"-"`
+}
+
+// EffectiveCatalogMaxBytes resolves the catalog cap: zero selects the
+// package default, negative disables the cap, positive is used as-is. Hosts
+// that build a partial SkillsConfig (for example only Paths and AutoLoad)
+// therefore still get the safe default instead of an unbounded prompt.
+func (c SkillsConfig) EffectiveCatalogMaxBytes() int {
+	if c.CatalogMaxBytes < 0 {
+		return 0
+	}
+	if c.CatalogMaxBytes == 0 {
+		return agentskills.DefaultCatalogMaxBytes
+	}
+	return c.CatalogMaxBytes
+}
+
+// EffectiveMaxBodyBytes resolves the skill body cap using the same zero/negative
+// convention as EffectiveCatalogMaxBytes.
+func (c SkillsConfig) EffectiveMaxBodyBytes() int {
+	if c.MaxBodyBytes < 0 {
+		return 0
+	}
+	if c.MaxBodyBytes == 0 {
+		return agentskills.DefaultBodyMaxBytes
+	}
+	return c.MaxBodyBytes
 }
 
 // SkillPaths returns the effective priority-ordered skill roots: Paths first,
@@ -415,8 +460,10 @@ func DefaultConfig() *Config {
 			MaxDiscoveredTools: 32,
 		},
 		Skills: SkillsConfig{
-			Paths:    nil,
-			AutoLoad: true,
+			Paths:           nil,
+			AutoLoad:        true,
+			CatalogMaxBytes: agentskills.DefaultCatalogMaxBytes,
+			MaxBodyBytes:    agentskills.DefaultBodyMaxBytes,
 		},
 		Provider: ProviderConfig{
 			Type:    "openai",

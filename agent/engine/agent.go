@@ -250,9 +250,15 @@ func (ae *AgentEngine) getModelName() string {
 
 func (ae *AgentEngine) getSystemMessage() string {
 	if c := ae.getConfig(); c != nil {
-		return c.SystemMessage
+		return c.EffectiveSystemMessage()
 	}
 	return ""
+}
+
+// SystemMessage returns the effective system prompt (static + dynamic suffix).
+// Hosts and tests use it to inspect what the next LLM request will send.
+func (ae *AgentEngine) SystemMessage() string {
+	return ae.getSystemMessage()
 }
 
 func (ae *AgentEngine) getToolNames() []string {

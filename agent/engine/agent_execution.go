@@ -1224,17 +1224,21 @@ func (ae *AgentEngine) prepareMessages(ctx context.Context, input types.AgentInp
 	if len(previousRequests) > 0 {
 		prevMsgs = 1 + len(previousRequests)
 	}
+	systemMessage := ""
+	if config != nil {
+		systemMessage = config.EffectiveSystemMessage()
+	}
 	estimatedSize := 1 + len(history) + prevMsgs
-	if config != nil && config.SystemMessage != "" {
+	if systemMessage != "" {
 		estimatedSize++
 	}
 
 	messages := make([]types.Message, 0, estimatedSize)
 
-	if config != nil && config.SystemMessage != "" {
+	if systemMessage != "" {
 		messages = append(messages, types.Message{
 			Role:    "system",
-			Content: config.SystemMessage,
+			Content: systemMessage,
 		})
 	}
 

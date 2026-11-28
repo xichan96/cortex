@@ -42,6 +42,26 @@ func TestExpandSkillCommandNoArgs(t *testing.T) {
 	}
 }
 
+func TestExpandSkillCommandLimited(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "big/SKILL.md", skillDoc("big", "Big skill.", strings.Repeat("B", 200)))
+	ix := loadTestIndex(t, root)
+
+	got, err := ix.ExpandSkillCommandLimited("big", "do it", 32)
+	if err != nil {
+		t.Fatalf("ExpandSkillCommandLimited: %v", err)
+	}
+	if !strings.Contains(got, "Truncated: body capped at 32 bytes") {
+		t.Errorf("missing truncation notice:\n%s", got)
+	}
+	if strings.Contains(got, strings.Repeat("B", 100)) {
+		t.Error("body was not truncated")
+	}
+	if !strings.Contains(got, `<skill name="big"`) || !strings.Contains(got, "do it") {
+		t.Errorf("block/args missing:\n%s", got)
+	}
+}
+
 func TestExpandSkillCommandFromFilePath(t *testing.T) {
 	skillPath := filepath.Join("testdata", "command", SkillFileName)
 	got, err := ExpandSkillCommand("command-skill", "", skillPath)

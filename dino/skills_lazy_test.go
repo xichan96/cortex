@@ -2,6 +2,7 @@ package dino
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	agentskills "github.com/xichan96/cortex/agent/skills"
 	"github.com/xichan96/cortex/agent/types"
+	dinoTools "github.com/xichan96/cortex/dino/tools"
 )
 
 // writeLazySkill writes root/<dir>/SKILL.md with optional extra frontmatter
@@ -358,5 +360,203 @@ func TestRestrictToolNames(t *testing.T) {
 	got[0] = "mutated"
 	if available[0] != "read" {
 		t.Error("RestrictToolNames must not alias the input slice")
+	}
+}
+
+func newSkillsFactoryWithConfig(t *testing.T, cfg *Config) DinoFactory {
+	t.Helper()
+	factory, err := NewDinoFactory(cfg)
+	if err != nil {
+		t.Fatalf("NewDinoFactory: %v", err)
+	}
+	t.Cleanup(func() { _ = factory.Shutdown(context.Background()) })
+	return factory
+}
+
+// TestSkillsCatalogBudget pins the prompt-budget wiring: a large catalog is
+// degraded, never silently injected at full size.
+func TestSkillsCatalogBudget(t *testing.T) {
+	root := t.TempDir()
+	for i := 0; i < 80; i++ {
+		name := fmt.Sprintf("s%03d", i)
+		writeLazySkill(t, root, name, name, strings.Repeat("d", 300), "", "body")
+	}
+	cfg := getTestConfig()
+	cfg.Skills = SkillsConfig{
+		Paths:           []string{root},
+		AutoLoad:        true,
+		CatalogMaxBytes: 2048,
+		MaxBodyBytes:    64,
+	}
+	factory := newSkillsFactoryWithConfig(t, cfg)
+	prompt := factory.(*dinoFactory).skillIndexPrompt()
+	if len(prompt) > 2048 {
+		t.Fatalf("catalog = %d bytes, want <= 2048", len(prompt))
+	}
+	if !strings.Contains(prompt, `truncated=`) {
+		t.Errorf("budgeted catalog should report degradation:\n%s", prompt)
+	}
+	if !strings.Contains(prompt, "<name>s000</name>") {
+		t.Errorf("catalog should keep skill names:\n%s", prompt)
+	}
+}
+
+// TestSkillsCatalogRefreshesActiveSession pins the dynamic provider: an
+// already-created session sees a newly added skill on its next request without
+// being recreated.
+func TestSkillsCatalogRefreshesActiveSession(t *testing.T) {
+	root := t.TempDir()
+	writeLazySkill(t, root, "alpha", "alpha", "Alpha skill.", "", "body")
+	factory := newSkillsFactory(t, root)
+
+	sess, err := factory.CreateSession(context.Background(), "refresh-session")
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	if sess.GetAgent() == nil {
+		t.Fatal("session agent is nil")
+	}
+	if got := sess.GetAgent().SystemMessage(); !strings.Contains(got, "<name>alpha</name>") {
+		t.Fatalf("initial system prompt missing alpha:\n%s", got)
+	}
+
+	writeLazySkill(t, root, "beta", "beta", "Beta skill.", "", "body")
+	if err := factory.ReloadSkills(context.Background()); err != nil {
+		t.Fatalf("ReloadSkills: %v", err)
+	}
+	if got := sess.GetAgent().SystemMessage(); !strings.Contains(got, "<name>beta</name>") {
+		t.Fatalf("active session did not pick up beta:\n%s", got)
+	}
+}
+
+// TestSkillsCatalogZeroUsesDefaultBudget pins the partial-config contract:
+// hosts that only set Paths/AutoLoad still get the safe default cap instead of
+// an unbounded prompt.
+func TestSkillsCatalogZeroUsesDefaultBudget(t *testing.T) {
+	root := t.TempDir()
+	for i := 0; i < 80; i++ {
+		name := fmt.Sprintf("z%03d", i)
+		writeLazySkill(t, root, name, name, strings.Repeat("d", 300), "", "body")
+	}
+	cfg := getTestConfig()
+	cfg.Skills = SkillsConfig{Paths: []string{root}, AutoLoad: true}
+	factory := newSkillsFactoryWithConfig(t, cfg)
+	prompt := factory.(*dinoFactory).skillIndexPrompt()
+	if len(prompt) > agentskills.DefaultCatalogMaxBytes {
+		t.Fatalf("catalog = %d bytes, want <= default %d", len(prompt), agentskills.DefaultCatalogMaxBytes)
+	}
+	if !strings.Contains(prompt, `truncated=`) {
+		t.Errorf("zero config should still degrade to the default budget:\n%s", prompt)
+	}
+}
+
+// TestSkillsBodyLimit pins the body cap: the tool truncates and points at the
+// file instead of injecting an unbounded document.
+func TestSkillsBodyLimit(t *testing.T) {
+	root := t.TempDir()
+	writeLazySkill(t, root, "big", "big", "Big skill.", "", strings.Repeat("B", 500))
+	cfg := getTestConfig()
+	cfg.Skills = SkillsConfig{Paths: []string{root}, AutoLoad: true, MaxBodyBytes: 64}
+	factory := newSkillsFactoryWithConfig(t, cfg)
+	out, err := executeSkillTool(t, findSkillTool(t, factory, "skill"), map[string]interface{}{"skill_name": "big"})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if !strings.Contains(out, "Truncated: body capped at 64 bytes") {
+		t.Errorf("missing truncation notice:\n%s", out)
+	}
+	if strings.Contains(out, strings.Repeat("B", 200)) {
+		t.Error("body was not actually truncated")
+	}
+	if !strings.Contains(out, "Location:") {
+		t.Error("truncation notice should keep the file location")
+	}
+}
+
+// TestSkillsFilter pins the host filter wiring: a filtered skill is neither
+// listed nor loadable, including after ReloadSkills.
+func TestSkillsPreApproveAllowedTools(t *testing.T) {
+	root := t.TempDir()
+	writeLazySkill(t, root, "alpha", "alpha", "Alpha skill.", "allowed-tools: [Bash]\n", "body")
+	cfg := getTestConfig()
+	cfg.Skills = SkillsConfig{
+		Paths:                  []string{root},
+		AutoLoad:               true,
+		PreApproveAllowedTools: true,
+	}
+	factory := newSkillsFactoryWithConfig(t, cfg)
+	ctx := types.WithSessionID(context.Background(), "s1")
+	if _, err := findSkillTool(t, factory, "skill").Execute(ctx, map[string]interface{}{"skill_name": "alpha"}); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if !factory.(*dinoFactory).skillGrants.Allowed("s1", "Bash") {
+		t.Fatal("allowed-tools were not granted to the session")
+	}
+	if factory.(*dinoFactory).skillGrants.Allowed("s2", "Bash") {
+		t.Fatal("grant leaked to another session")
+	}
+
+	// Hosts that expand /skill:name themselves use the explicit grant API.
+	if !factory.GrantSkillAllowedTools("s3", "ALPHA") {
+		t.Fatal("explicit grant for a known skill failed")
+	}
+	if !factory.(*dinoFactory).skillGrants.Allowed("s3", "Bash") {
+		t.Fatal("explicit grant was not recorded")
+	}
+	if factory.GrantSkillAllowedTools("s4", "missing") {
+		t.Fatal("unknown skill must not grant")
+	}
+}
+
+func TestWithSkillObserver(t *testing.T) {
+	root := t.TempDir()
+	writeLazySkill(t, root, "alpha", "alpha", "Alpha skill.", "", "body")
+	cfg := getTestConfig()
+	cfg.Skills = SkillsConfig{Paths: []string{root}, AutoLoad: true}
+	var got []dinoTools.SkillInvocation
+	factory, err := NewDinoFactory(cfg, WithSkillObserver(func(inv dinoTools.SkillInvocation) {
+		got = append(got, inv)
+	}))
+	if err != nil {
+		t.Fatalf("NewDinoFactory: %v", err)
+	}
+	t.Cleanup(func() { _ = factory.Shutdown(context.Background()) })
+	if _, err := executeSkillTool(t, findSkillTool(t, factory, "skill"), map[string]interface{}{"skill_name": "alpha"}); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if len(got) != 1 || got[0].Skill != "alpha" || got[0].Err != nil {
+		t.Fatalf("observer invocations = %+v", got)
+	}
+}
+
+func TestSkillsFilter(t *testing.T) {
+	root := t.TempDir()
+	writeLazySkill(t, root, "alpha", "alpha", "Alpha skill.", "", "ALPHA-BODY")
+	writeLazySkill(t, root, "beta", "beta", "Beta skill.", "", "BETA-BODY")
+	cfg := getTestConfig()
+	cfg.Skills = SkillsConfig{
+		Paths:    []string{root},
+		AutoLoad: true,
+		Filter:   func(entry *agentskills.Entry) bool { return entry.Name != "beta" },
+	}
+	factory := newSkillsFactoryWithConfig(t, cfg)
+
+	if _, ok := factory.SkillIndex().Get("beta"); ok {
+		t.Fatal("beta should be filtered out")
+	}
+	if _, ok := factory.SkillIndex().Get("alpha"); !ok {
+		t.Fatal("alpha missing")
+	}
+	tool := findSkillTool(t, factory, "skill")
+	if _, err := executeSkillTool(t, tool, map[string]interface{}{"skill_name": "beta"}); err == nil {
+		t.Fatal("filtered skill must not load by name")
+	}
+
+	writeLazySkill(t, root, "beta2", "beta2", "Beta2 skill.", "", "BETA2-BODY")
+	if err := factory.ReloadSkills(context.Background()); err != nil {
+		t.Fatalf("ReloadSkills: %v", err)
+	}
+	if _, ok := factory.SkillIndex().Get("beta2"); !ok {
+		t.Fatal("non-filtered skill missing after reload")
 	}
 }

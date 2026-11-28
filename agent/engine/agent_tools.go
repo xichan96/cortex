@@ -65,6 +65,11 @@ func (ae *AgentEngine) executeToolCallWithTimeout(ctx context.Context, tool type
 	if toolCallID != "" {
 		ctx = question.WithToolCallID(ctx, toolCallID)
 	}
+	// Tools that maintain session-scoped state (skill grants, approvals) read
+	// the session id from the context instead of widening the Tool interface.
+	if sid := ae.SessionID(); sid != "" {
+		ctx = types.WithSessionID(ctx, sid)
+	}
 
 	p := ae.ToolPipeline()
 

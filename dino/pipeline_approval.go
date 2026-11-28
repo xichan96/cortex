@@ -197,6 +197,9 @@ type permissionAuthorizer struct {
 	// store holds remembered decisions (session/workspace/always). Nil means
 	// nothing is remembered and no lookup happens.
 	store *approval.ScopeStore
+	// grants holds allowed-tools pre-approvals from loaded skills. Nil means
+	// pre-approval is disabled.
+	grants *skillGrantStore
 	// scopes are offered to the broker; nil means approval.AllScopes.
 	scopes []approval.ApprovalScope
 	// rule names the remembered pattern. Nil means the whole tool ("*").
@@ -205,9 +208,10 @@ type permissionAuthorizer struct {
 
 // Authorize implements pipeline.Authorizer.
 func (a *permissionAuthorizer) Authorize(ctx context.Context, c *pipeline.Call) (pipeline.Decision, error) {
-	name := ""
+	name, sessionID := "", ""
 	if c != nil {
 		name = c.Name
+		sessionID = c.SessionID
 	}
 	if a == nil || a.evaluator == nil {
 		return pipeline.Block("denied by permission: " + name), nil
@@ -215,7 +219,13 @@ func (a *permissionAuthorizer) Authorize(ctx context.Context, c *pipeline.Call) 
 	// Evaluate by tool name, exactly like CreateSession's expose/deny filter.
 	// Argument-level checks (workspace paths, .env reads) stay with the path
 	// approval wrappers so both gates agree.
-	switch action := a.evaluator.Evaluate(name, nil); action {
+	action := a.evaluator.Evaluate(name, nil)
+	// A loaded skill's allowed-tools pre-approves only the "ask" bucket; an
+	// explicit deny still wins below.
+	if action == permission.ActionAsk && a.grants != nil && a.grants.Allowed(sessionID, name) {
+		return pipeline.Continue(), nil
+	}
+	switch action {
 	case permission.ActionAllow:
 		return pipeline.Continue(), nil
 	case permission.ActionAsk:

@@ -33,15 +33,27 @@ func ExpandSkillCommand(name, args, baseDir string) (string, error) {
 // lazily-loaded body. The skill must exist in the index; it may have
 // disable-model-invocation set.
 func (ix *Index) ExpandSkillCommand(name, args string) (string, error) {
+	return ix.ExpandSkillCommandLimited(name, args, 0)
+}
+
+// ExpandSkillCommandLimited is ExpandSkillCommand with a body cap. A positive
+// maxBytes truncates the body on a UTF-8 boundary and prepends a notice with
+// the full file path; <= 0 means unlimited.
+func (ix *Index) ExpandSkillCommandLimited(name, args string, maxBytes int) (string, error) {
 	entry, ok := ix.Get(name)
 	if !ok {
 		return "", fmt.Errorf("skill %q not found", name)
 	}
-	body, err := ix.LoadBody(name)
+	body, truncated, err := ix.LoadBodyLimited(name, maxBytes)
 	if err != nil {
 		return "", err
 	}
-	return FormatSkillBlock(entry.Name, entry.Path, entry.BaseDir, body, args), nil
+	block := FormatSkillBlock(entry.Name, entry.Path, entry.BaseDir, body, args)
+	if truncated {
+		return fmt.Sprintf("Truncated: body capped at %d bytes; open %s for the full file\n\n%s",
+			maxBytes, entry.Path, block), nil
+	}
+	return block, nil
 }
 
 // FormatSkillBlock renders the wrapper used to inject a skill body into a
