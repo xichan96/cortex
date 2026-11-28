@@ -33,7 +33,7 @@ const skillMissingInstruction = `缺失技能：点名技能不在上面的列�
 // skillIndexInstructions 是目录之前的简短路由规则。Codex/Pi 的目录都带
 // 「匹配就先加载 / 缺失就直说」的约束；dino 之前只有 name+description，
 // 模型在技能缺失时会去遍历工作区，增加无谓工具调用。
-const skillIndexInstructions = `Skill usage: when a task matches a skill description, load it with the "skill" tool before acting. Follow the loaded body directly; do not Glob/Grep/Read only to verify the skill, an output path, or an existing file unless the body says so. Resolve relative paths against the skill directory.`
+const skillIndexInstructions = `Skill usage: when a task matches a skill description, load it with the "skill" tool before acting. Follow the loaded body directly; do not Glob/Grep/Read only to verify the skill, an output path, or an existing file unless the body says so. Skill-body paths are relative to the skill directory; write files the user asks for to the workspace root.`
 
 // renderSkillCatalog renders the current catalog and its degradation stats.
 func (f *dinoFactory) renderSkillCatalog() (string, agentskills.CatalogStats) {
