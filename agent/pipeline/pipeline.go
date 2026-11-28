@@ -120,6 +120,12 @@ type preparedCall struct {
 // only for fatal (types.FatalToolErrorKind) failures; every other failure is in
 // the Result.
 func (p *Pipeline) ExecuteOne(ctx context.Context, c *Call) (*Result, error) {
+	// Expose the call's session id to tools that keep session-scoped state
+	// (skill grants, approvals). The engine also sets it, but hosts that use
+	// the pipeline directly get the same behavior.
+	if c != nil && c.SessionID != "" {
+		ctx = types.WithSessionID(ctx, c.SessionID)
+	}
 	pc, err := p.prepare(ctx, c)
 	if pc != nil && pc.blocked != nil {
 		// err is non-nil only when a stage produced a fatal error; the blocked
