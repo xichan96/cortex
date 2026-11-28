@@ -113,6 +113,9 @@ func TestSkillsLazy_StartupIndexesMetadataOnly(t *testing.T) {
 	if !strings.Contains(prompt, "<location>") || !strings.Contains(prompt, "SKILL.md") {
 		t.Errorf("system prompt index should advertise the location:\n%s", prompt)
 	}
+	if !strings.Contains(prompt, "Skill usage:") {
+		t.Errorf("catalog should carry routing instructions:\n%s", prompt)
+	}
 	if strings.Contains(prompt, "SKILL-BODY-ALPHA") {
 		t.Errorf("skill body must not be in the system prompt:\n%s", prompt)
 	}

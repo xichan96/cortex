@@ -20,16 +20,37 @@ import (
 // recreating them. Rendering is cheap (index metadata only).
 func (f *dinoFactory) skillIndexPrompt() string {
 	catalog, _ := f.renderSkillCatalog()
-	return catalog
+	if strings.TrimSpace(catalog) == "" {
+		return ""
+	}
+	return skillIndexInstructions + "\n\n" + catalog + "\n\n" + skillMissingInstruction
 }
+
+// skillMissingInstruction 放在目录之后：模型先看完候选列表，再看到「点名技能
+// 不在列表时立即报告」，比只看前置规则更不容易去工作区搜索。
+const skillMissingInstruction = `缺失技能：点名技能不在上面的列表时立即报告（如 UNAVAILABLE），不要用 Glob/Grep/Read 搜索。 Named skill missing: report immediately; do not search.`
+
+// skillIndexInstructions 是目录之前的简短路由规则。Codex/Pi 的目录都带
+// 「匹配就先加载 / 缺失就直说」的约束；dino 之前只有 name+description，
+// 模型在技能缺失时会去遍历工作区，增加无谓工具调用。
+const skillIndexInstructions = `Skill usage: when a task matches a skill description, load it with the "skill" tool before acting. Follow the loaded body directly; do not Glob/Grep/Read only to verify the skill, an output path, or an existing file unless the body says so. Resolve relative paths against the skill directory.`
 
 // renderSkillCatalog renders the current catalog and its degradation stats.
 func (f *dinoFactory) renderSkillCatalog() (string, agentskills.CatalogStats) {
 	if f.skillIndex == nil {
 		return "", agentskills.CatalogStats{}
 	}
+	maxBytes := f.config.Skills.EffectiveCatalogMaxBytes()
+	if maxBytes > 0 {
+		// 路由指令也算在同一个 prompt 预算里；否则 8KB 配置实际会变成 8KB+指令。
+		reserve := len(skillIndexInstructions) + len(skillMissingInstruction) + 4
+		if maxBytes <= reserve {
+			return "", agentskills.CatalogStats{Degraded: true, Total: len(f.skillIndex.Advertisable())}
+		}
+		maxBytes -= reserve
+	}
 	return agentskills.RenderCatalog(f.skillIndex.Advertisable(), agentskills.CatalogOptions{
-		MaxBytes: f.config.Skills.EffectiveCatalogMaxBytes(),
+		MaxBytes: maxBytes,
 	})
 }
 
