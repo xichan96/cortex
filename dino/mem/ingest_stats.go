@@ -16,6 +16,10 @@ type IngestStats struct {
 	RunningSince time.Time `json:"running_since,omitzero"`
 	LastError    string    `json:"last_error,omitempty"`
 	Runs         int64     `json:"runs"`
+	// Ticks 循环触发次数（含未启用/未执行的 tick）；与 Runs 对照可区分
+	// 「循环没跑」和「跑了但跳过」。
+	Ticks           int64 `json:"ticks"`
+	IntervalSeconds int64 `json:"interval_seconds"`
 	// Sessions 最近一次运行扫描的会话数（累计在各 Runs 里）。
 	Sessions int64 `json:"sessions"`
 	// Batches 实际处理了增量批次的会话数（达到 min_new 的数量）。
@@ -62,6 +66,26 @@ type ingestRun struct {
 	memoriesAdded int64
 	llmDisabled   int64
 	sessionErrors int64
+}
+
+// loopStarted 记录循环实际使用的间隔。
+func (r *IngestStatsRecorder) loopStarted(interval time.Duration) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.snap.IntervalSeconds = int64(interval.Seconds())
+	r.mu.Unlock()
+}
+
+// tick 记录一次循环触发（无论本轮是否真正执行）。
+func (r *IngestStatsRecorder) tick() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.snap.Ticks++
+	r.mu.Unlock()
 }
 
 // begin 标记一次运行开始（长任务期间 Snapshot 也能看到进度）。
