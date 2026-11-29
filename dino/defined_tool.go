@@ -635,8 +635,15 @@ func (e *ExternalPathApprovalTool) Execute(ctx context.Context, input map[string
 		}
 		outside = kept
 	}
+	// extraRoots（技能目录等）下的路径不算外部，但内层工具自己的
+	// SafePath 仍只认 workspace；必须把这些根作为 approved prefix 传下去，
+	// 否则「不算外部」只是跳过了审批，内层依旧报 path outside workspace。
+	ctx2 := ctx
+	for _, root := range e.extraRoots {
+		ctx2 = agentfs.ContextWithApprovedPrefix(ctx2, root)
+	}
 	if len(outside) == 0 {
-		return e.inner.Execute(ctx, input)
+		return e.inner.Execute(ctx2, input)
 	}
 	payload := map[string]interface{}{
 		"reason":             "external_workspace_paths",
@@ -656,7 +663,6 @@ func (e *ExternalPathApprovalTool) Execute(ctx context.Context, input map[string
 		// Unrecoverable user veto — pass through, never recoverable.
 		return nil, &ApprovalRejectedError{ToolName: e.inner.Name()}
 	}
-	ctx2 := ctx
 	for _, abs := range outside {
 		ctx2 = agentfs.ContextWithApprovedPath(ctx2, abs)
 		if strings.ContainsAny(abs, "*?[") {
