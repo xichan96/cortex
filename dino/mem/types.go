@@ -37,26 +37,34 @@ type IngestLoopOptions struct {
 	NewLLM      func(ctx context.Context, rt IngestRuntime) (types.LLMProvider, error)
 	// Stats 可选的运行观测记录器；nil 时不统计。
 	Stats *IngestStatsRecorder
+	// Source 可选的宿主数据源；nil 时读 cortex 自己的 chatstore SQLite。
+	Source IngestSource
 }
 
 // MemLongTermConfig 长期记忆配置段（定义在 dino/mem 内以避免 dino↔dino/mem
 // 的 import cycle）。
 type MemLongTermConfig struct {
-	Enabled             bool          `yaml:"enabled"`                        // 总开关
-	ToolName            string        `yaml:"tool_name"`                      // 默认 "memory"
-	ToolDescription     string        `yaml:"tool_description"`               // 默认 defaultMemoryToolDescription
-	WriteKnowledgeTag   string        `yaml:"write_knowledge_tag"`            // 默认 "memory_tool_write"
-	ExposeSearchIndexes bool          `yaml:"expose_search_indexes"`          // 默认 false
-	IngestInterval      time.Duration `yaml:"ingest_interval"`                // 默认 2m（≥5s，loop.go 钳制）
-	IngestBatchMax      int           `yaml:"ingest_batch_max"`               // 默认 50
-	IngestMinNew        int           `yaml:"ingest_min_new"`                 // 默认 2
-	SystemExtra         string        `yaml:"system_extra"`                   // ingest 抽取 prompt 附加政策
-	EnableContentFilter bool          `yaml:"enable_content_filter"`          // 默认 true
-	PromptMaxTokens     int           `yaml:"prompt_max_tokens"`              // 默认 2500（L1 硬顶）
-	Phase2Merge         bool          `yaml:"phase2_merge"`                   // 全局合并，默认 true
-	Phase2LLMMerge      bool          `yaml:"phase2_llm_merge"`               // LLM 冲突消解，默认 false
-	MaxUnusedDays       int           `yaml:"max_unused_days"`                // 保留/遗忘，默认 30
-	UseSameLLMForIngest bool          `yaml:"use_same_llm_for_ingest"`        // 默认 true
+	Enabled             bool          `yaml:"enabled"`                 // 总开关
+	ToolName            string        `yaml:"tool_name"`               // 默认 "memory"
+	ToolDescription     string        `yaml:"tool_description"`        // 默认 defaultMemoryToolDescription
+	WriteKnowledgeTag   string        `yaml:"write_knowledge_tag"`     // 默认 "memory_tool_write"
+	ExposeSearchIndexes bool          `yaml:"expose_search_indexes"`   // 默认 false
+	IngestInterval      time.Duration `yaml:"ingest_interval"`         // 默认 2m（≥5s，loop.go 钳制）
+	IngestBatchMax      int           `yaml:"ingest_batch_max"`        // 默认 50
+	IngestMinNew        int           `yaml:"ingest_min_new"`          // 默认 2
+	SystemExtra         string        `yaml:"system_extra"`            // ingest 抽取 prompt 附加政策
+	EnableContentFilter bool          `yaml:"enable_content_filter"`   // 默认 true
+	PromptMaxTokens     int           `yaml:"prompt_max_tokens"`       // 默认 2500（L1 硬顶）
+	Phase2Merge         bool          `yaml:"phase2_merge"`            // 全局合并，默认 true
+	Phase2LLMMerge      bool          `yaml:"phase2_llm_merge"`        // LLM 冲突消解，默认 false
+	MaxUnusedDays       int           `yaml:"max_unused_days"`         // 保留/遗忘，默认 30
+	UseSameLLMForIngest bool          `yaml:"use_same_llm_for_ingest"` // 默认 true
+
+	// IngestSource 宿主注入的数据源（YAML 不序列化）。nil = 默认 chatstore。
+	IngestSource IngestSource `yaml:"-" json:"-"`
+	// DisableIngest 多工厂部署时只让一个工厂跑 Phase 1 循环（避免并发重复抽取）；
+	// Phase 2 合并仍按 Phase2Merge 独立判断。
+	DisableIngest bool `yaml:"-" json:"-"`
 
 	// UserMergeEnabled 默认 false。开启 user 全局合并：未显式归属（WithUserID）
 	// 的 session 归 DefaultUserID（空则 "default"），Phase 2 迁移旧 per-session 数据

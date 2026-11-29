@@ -94,23 +94,26 @@ func (l *LongTermMem) Start() context.CancelFunc {
 	if interval < 5*time.Second {
 		interval = 2 * time.Minute
 	}
-	l.wg.Add(1)
-	go func() {
-		defer l.wg.Done()
-		RunIngestLoop(ctx, IngestLoopOptions{
-			WaitReady: func(ctx context.Context) error { return nil },
-			StartParams: func() (string, string, time.Duration, error) {
-				return l.persistDir, l.persistFile, l.cfg.IngestInterval, nil
-			},
-			TickParams: func() (bool, int, int, IngestRuntime) {
-				return l.cfg.Enabled, l.cfg.IngestBatchMax, l.cfg.IngestMinNew, l.runtime()
-			},
-			NewLLM: func(ctx context.Context, _ IngestRuntime) (types.LLMProvider, error) {
-				return l.newLLM(ctx)
-			},
-			Stats: l.ingestStats,
-		})
-	}()
+	if !l.cfg.DisableIngest {
+		l.wg.Add(1)
+		go func() {
+			defer l.wg.Done()
+			RunIngestLoop(ctx, IngestLoopOptions{
+				WaitReady: func(ctx context.Context) error { return nil },
+				StartParams: func() (string, string, time.Duration, error) {
+					return l.persistDir, l.persistFile, l.cfg.IngestInterval, nil
+				},
+				TickParams: func() (bool, int, int, IngestRuntime) {
+					return l.cfg.Enabled, l.cfg.IngestBatchMax, l.cfg.IngestMinNew, l.runtime()
+				},
+				NewLLM: func(ctx context.Context, _ IngestRuntime) (types.LLMProvider, error) {
+					return l.newLLM(ctx)
+				},
+				Stats:  l.ingestStats,
+				Source: l.cfg.IngestSource,
+			})
+		}()
+	}
 	if l.cfg.Phase2Merge || l.cfg.UserMergeEnabled {
 		l.wg.Add(1)
 		go func() {
@@ -149,7 +152,7 @@ func (l *LongTermMem) runtime() IngestRuntime {
 func (l *LongTermMem) IngestNow(ctx context.Context) error {
 	runIngestOnce(ctx, l.log, func(ctx context.Context, _ IngestRuntime) (types.LLMProvider, error) {
 		return l.newLLM(ctx)
-	}, l.persistDir, l.persistFile, l.cfg.IngestBatchMax, l.cfg.IngestMinNew, l.runtime(), l.ingestStats)
+	}, l.persistDir, l.persistFile, l.cfg.IngestBatchMax, l.cfg.IngestMinNew, l.runtime(), l.cfg.IngestSource, l.ingestStats)
 	return nil
 }
 

@@ -46,7 +46,7 @@ func RunIngestLoop(ctx context.Context, opts IngestLoopOptions) {
 			if minNew <= 0 {
 				minNew = 2
 			}
-			runIngestOnce(ctx, log, opts.NewLLM, dir, sqliteFile, batch, minNew, rt, opts.Stats)
+			runIngestOnce(ctx, log, opts.NewLLM, dir, sqliteFile, batch, minNew, rt, opts.Source, opts.Stats)
 		}
 	}
 }
