@@ -8,6 +8,7 @@ import (
 
 	"github.com/xichan96/cortex/agent/approval"
 	"github.com/xichan96/cortex/agent/home"
+	"github.com/xichan96/cortex/agent/pipeline"
 	agentskills "github.com/xichan96/cortex/agent/skills"
 	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/dino/agent"
@@ -60,6 +61,13 @@ type Config struct {
 	// Disabled by default; existing dino tool wrappers remain the permission
 	// gate until the pipeline's authorizer is migrated in a later step.
 	ToolPipeline ToolPipelineConfig `yaml:"tool_pipeline"`
+	// CommandPolicy, when non-nil, classifies Bash commands before they run.
+	// It is an additional gate on top of Config.Permission and the approval
+	// flow: "deny" blocks execution, "ask" defers to the normal approval
+	// path, and "allow" never bypasses either gate. nil (the default) disables
+	// it and leaves behavior unchanged. WithCommandPolicy installs it at
+	// factory-option time. Not serialized: it is a host-injected runtime hook.
+	CommandPolicy CommandPolicy `yaml:"-" json:"-"`
 	// Transcript controls JSONL transcript export/import (agent/transcript).
 	// Live dual-write is not enabled yet; ExportSessionTranscript works
 	// regardless and uses Dir (or a derived default).
@@ -114,6 +122,18 @@ type ToolPipelineConfig struct {
 	// default). The pipeline's own fallback is types.MaxTruncationLength
 	// (2048), which is far too small for API/JSON tool output.
 	TruncationMaxBytes int `yaml:"truncation_max_bytes"`
+	// Executor, when non-nil, replaces the pipeline's default ToolExecutor
+	// (which calls Tool.Execute directly). Hosts use it to route execution to
+	// a different backend while cortex keeps resolution, validation,
+	// authorization, and truncation. nil keeps the default executor.
+	Executor pipeline.Executor `yaml:"-" json:"-"`
+	// SpillWriter, when non-nil, receives tool output that is far over the
+	// truncation budget; the model sees a path hint instead of the body.
+	// nil keeps the current in-context truncation.
+	SpillWriter pipeline.SpillWriter `yaml:"-" json:"-"`
+	// EventSink, when non-nil, observes tool_execution_start/end pipeline
+	// events. nil means no events are emitted from the pipeline.
+	EventSink pipeline.EventSink `yaml:"-" json:"-"`
 }
 
 // UsesApprovalAuthorizer reports whether the pipeline owns tool approval: it
