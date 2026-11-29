@@ -3,10 +3,13 @@ package mem
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/dino/chatstore"
@@ -25,23 +28,54 @@ type chatRow struct {
 	content string
 }
 
-func runIngestOnce(ctx context.Context, log *slog.Logger, newLLM func(context.Context, IngestRuntime) (types.LLMProvider, error), dir, sqliteFile string, batchMax, minNew int, rt IngestRuntime) {
+// sessionIngestResult 单个会话的 ingest 结果，runIngestOnce 汇总成 IngestStats。
+type sessionIngestResult struct {
+	messages    int64
+	batch       bool
+	added       int64
+	llmDisabled bool
+	sessionErr  bool
+}
+
+// runIngestOnce 跑一轮 ingest。返回值只用于观测（runErr 落 IngestStats.LastError），
+// 单会话失败不会中断其它会话。
+func runIngestOnce(ctx context.Context, log *slog.Logger, newLLM func(context.Context, IngestRuntime) (types.LLMProvider, error), dir, sqliteFile string, batchMax, minNew int, rt IngestRuntime, stats *IngestStatsRecorder) (runErr error) {
+	started := time.Now()
+	var sessions []string
+	var batches, messages, added, llmDisabled, sessionErrors atomic.Int64
+	defer func() {
+		stats.record(ingestRun{
+			at:            started,
+			duration:      time.Since(started),
+			err:           runErr,
+			sessions:      int64(len(sessions)),
+			batches:       batches.Load(),
+			messages:      messages.Load(),
+			memoriesAdded: added.Load(),
+			llmDisabled:   llmDisabled.Load(),
+			sessionErrors: sessionErrors.Load(),
+		})
+	}()
+
 	chatDB, err := chatstore.OpenSharedChatStore(dir, sqliteFile)
 	if err != nil {
 		log.Warn("memory_ingest: open chat db", "error", err)
-		return
+		return err
 	}
 	store, err := memsqlite.NewSQLiteStoreFromDB(chatDB)
 	if err != nil {
 		log.Warn("memory_ingest: sqlite store", "error", err)
-		return
+		return err
 	}
 	db := store.DB()
 
 	mgr, err := SharedSQLiteManager(dir, sqliteFile)
 	if err != nil || mgr == nil {
+		if err == nil {
+			err = errors.New("memory manager unavailable")
+		}
 		log.Warn("memory_ingest: memory manager", "error", err)
-		return
+		return err
 	}
 
 	llmProv, llmErr := newLLM(ctx, rt)
@@ -52,10 +86,9 @@ func runIngestOnce(ctx context.Context, log *slog.Logger, newLLM func(context.Co
 	sessRows, err := chatDB.QueryContext(ctx, `SELECT DISTINCT session_id FROM messages`)
 	if err != nil {
 		log.Warn("memory_ingest: list sessions", "error", err)
-		return
+		return err
 	}
 	defer sessRows.Close()
-	var sessions []string
 	for sessRows.Next() {
 		var sid string
 		if err := sessRows.Scan(&sid); err != nil {
@@ -67,7 +100,7 @@ func runIngestOnce(ctx context.Context, log *slog.Logger, newLLM func(context.Co
 	}
 	if err := sessRows.Err(); err != nil {
 		log.Warn("memory_ingest: list sessions", "error", err)
-		return
+		return err
 	}
 
 	work := make(chan string)
@@ -80,7 +113,18 @@ func runIngestOnce(ctx context.Context, log *slog.Logger, newLLM func(context.Co
 				if ctx.Err() != nil {
 					return
 				}
-				processSessionIngest(ctx, log, db, mgr, llmProv, sid, batchMax, minNew, rt)
+				res := processSessionIngest(ctx, log, db, mgr, llmProv, sid, batchMax, minNew, rt)
+				if res.batch {
+					batches.Add(1)
+				}
+				messages.Add(res.messages)
+				added.Add(res.added)
+				if res.llmDisabled {
+					llmDisabled.Add(1)
+				}
+				if res.sessionErr {
+					sessionErrors.Add(1)
+				}
 			}
 		}()
 	}
@@ -89,27 +133,28 @@ func runIngestOnce(ctx context.Context, log *slog.Logger, newLLM func(context.Co
 		case <-ctx.Done():
 			close(work)
 			wg.Wait()
-			return
+			return ctx.Err()
 		case work <- sid:
 		}
 	}
 	close(work)
 	wg.Wait()
+	return nil
 }
 
-func processSessionIngest(ctx context.Context, log *slog.Logger, db *sql.DB, mgr memkit.Manager, llmProv types.LLMProvider, sessionID string, batchMax, minNew int, rt IngestRuntime) {
+func processSessionIngest(ctx context.Context, log *slog.Logger, db *sql.DB, mgr memkit.Manager, llmProv types.LLMProvider, sessionID string, batchMax, minNew int, rt IngestRuntime) sessionIngestResult {
 	userID := getGlobalUserID(ctx, db, sessionID)
 
 	lastID, err := memsqlite.IngestGetCursor(ctx, db, sessionID)
 	if err != nil {
 		log.Warn("memory_ingest: cursor", "session_id", sessionID, "error", err)
-		return
+		return sessionIngestResult{sessionErr: true}
 	}
 	q := `SELECT id, role, content FROM messages WHERE session_id = ? AND id > ? ORDER BY id ASC LIMIT ?`
 	msgRows, err := db.QueryContext(ctx, q, sessionID, lastID, batchMax)
 	if err != nil {
 		log.Warn("memory_ingest: query messages", "session_id", sessionID, "error", err)
-		return
+		return sessionIngestResult{sessionErr: true}
 	}
 	defer msgRows.Close()
 	var batch []chatRow
@@ -122,11 +167,11 @@ func processSessionIngest(ctx context.Context, log *slog.Logger, db *sql.DB, mgr
 	}
 	if err := msgRows.Err(); err != nil {
 		log.Warn("memory_ingest: query messages", "session_id", sessionID, "error", err)
-		return
+		return sessionIngestResult{sessionErr: true}
 	}
 
 	if len(batch) < minNew {
-		return
+		return sessionIngestResult{}
 	}
 
 	var b strings.Builder
@@ -175,19 +220,21 @@ func processSessionIngest(ctx context.Context, log *slog.Logger, db *sql.DB, mgr
 			if err := memsqlite.IngestSetCursor(ctx, db, sessionID, maxID); err != nil {
 				log.Warn("memory_ingest: set cursor", "session_id", sessionID, "error", err)
 			}
-			return
+			// count_only 规则跳过了 LLM，但批次已被消费。
+			return sessionIngestResult{messages: int64(len(batch)), batch: true}
 		}
 	}
 
 	if llmProv == nil {
-		return
+		return sessionIngestResult{messages: int64(len(batch)), batch: true, llmDisabled: true}
 	}
 
 	items, err := extractKnowledgeItems(ctx, llmProv, transcript, rt.SystemExtra)
 	if err != nil {
 		log.Warn("memory_ingest: extract", "session_id", sessionID, "error", err)
-		return
+		return sessionIngestResult{messages: int64(len(batch)), batch: true, sessionErr: true}
 	}
+	var added int64
 	for _, it := range items {
 		content := strings.TrimSpace(it.Content)
 		if content == "" {
@@ -217,20 +264,29 @@ func processSessionIngest(ctx context.Context, log *slog.Logger, db *sql.DB, mgr
 			prefKey = strings.ReplaceAll(prefKey, "\n", " ")
 			if err := mgr.SetUserPreference(ctx, userID, category, prefKey, content); err != nil {
 				log.Warn("memory_ingest: set preference", "session_id", sessionID, "category", category, "error", err)
+			} else {
+				added++
 			}
 		case "project", "reference":
 			if err := mgr.AddKnowledgeWithCategory(ctx, userID, content, category, tags...); err != nil {
 				log.Warn("memory_ingest: add knowledge", "session_id", sessionID, "category", category, "error", err)
+			} else {
+				added++
 			}
 		default:
 			if err := mgr.AddKnowledgeWithCategory(ctx, userID, content, "project", tags...); err != nil {
 				log.Warn("memory_ingest: add knowledge", "session_id", sessionID, "error", err)
+			} else {
+				added++
 			}
 		}
 	}
+	result := sessionIngestResult{messages: int64(len(batch)), batch: true, added: added}
 	if err := memsqlite.IngestSetCursor(ctx, db, sessionID, maxID); err != nil {
 		log.Warn("memory_ingest: set cursor", "session_id", sessionID, "error", err)
+		result.sessionErr = true
 	}
+	return result
 }
 
 func ingestRuleMatches(rule IngestRule, transcript string, userMsgs int) bool {

@@ -32,6 +32,8 @@ type LongTermMem struct {
 	mgr         memkit.Manager
 	log         *slog.Logger
 	newLLM      func(ctx context.Context) (types.LLMProvider, error)
+	// ingestStats 后台 ingest 的运行观测（进程内，重启清零）。
+	ingestStats *IngestStatsRecorder
 
 	mu     sync.Mutex // Start/Stop 幂等
 	cancel context.CancelFunc
@@ -62,6 +64,7 @@ func NewLongTermMem(ctx context.Context, cfg *MemLongTermConfig, llm types.LLMPr
 		persistFile: persistFile,
 		mgr:         mgr,
 		log:         log,
+		ingestStats: NewIngestStatsRecorder(),
 	}
 	setProbePaths(persistDir, persistFile)
 	l.newLLM = func(ctx context.Context) (types.LLMProvider, error) {
@@ -145,8 +148,16 @@ func (l *LongTermMem) runtime() IngestRuntime {
 func (l *LongTermMem) IngestNow(ctx context.Context) error {
 	runIngestOnce(ctx, l.log, func(ctx context.Context, _ IngestRuntime) (types.LLMProvider, error) {
 		return l.newLLM(ctx)
-	}, l.persistDir, l.persistFile, l.cfg.IngestBatchMax, l.cfg.IngestMinNew, l.runtime())
+	}, l.persistDir, l.persistFile, l.cfg.IngestBatchMax, l.cfg.IngestMinNew, l.runtime(), l.ingestStats)
 	return nil
+}
+
+// IngestStats 返回后台 ingest 的观测快照（累计计数 + 最近一次运行）。
+func (l *LongTermMem) IngestStats() IngestStats {
+	if l == nil {
+		return IngestStats{}
+	}
+	return l.ingestStats.Snapshot()
 }
 
 // MemoryToolsForSession 构造当前 session 的模型可见记忆工具列表。
