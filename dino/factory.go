@@ -546,6 +546,10 @@ type dinoFactory struct {
 	// filter (WithSessionSkillFilter). It narrows the factory-level index on
 	// every request instead of at construction. nil keeps v1.27 behavior.
 	sessionSkillFilter SessionSkillFilter
+	// sessionToolSchema is the host-injected per-session tool schema provider
+	// (WithSessionToolSchema). It augments the model-visible schema without
+	// replacing the tool implementation. nil keeps the inner schema.
+	sessionToolSchema SessionToolSchemaProvider
 	// memoryProvider 调用方注入的 chatstore.Provider（WithMemoryProvider）。
 	// 非 nil 时 CreateSession 跳过 Memory.Type / PersistEnabled 的 provider 构造；
 	// Hybrid（EnableLLMCompress）仍包裹在它外面。
@@ -1853,7 +1857,9 @@ func (f *dinoFactory) wrapSessionTool(t types.Tool, sessionID string, senderAdap
 	wrapped = dinoTools.WrapToolResultLimiter(wrapped, f.config.Tools.ResultLimiterMaxBytes, f.config.Tools.ResultLimiterMaxStringBytes)
 	wrapped = dinoTools.WrapNonFatalTool(wrapped)
 	wrapped = dinoTools.WrapLoopDetection(wrapped, sessionID, f.loopDetector, senderAdapter)
-	return wrapped
+	// Schema augmentation sits outermost so the model sees the augmented
+	// properties while execution still flows through every wrapper above.
+	return f.applySessionToolSchema(sessionID, wrapped)
 }
 
 // discoverTool injects one Deferred tool into the agent's tool list (E2).
