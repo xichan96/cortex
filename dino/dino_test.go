@@ -3564,10 +3564,10 @@ func TestRespond_BlocksThenSucceeds(t *testing.T) {
 	store := NewApprovalStore(5 * time.Second)
 
 	store.mu.Lock()
-	store.pending["manual-id"] = make(chan bool, 1)
+	store.pending["manual-id"] = make(chan approvalReply, 1)
 	// Pre-fill the channel: a previous response that has not been consumed
 	// (RequestApproval's waiter is slow / not yet in its select). Channel full.
-	store.pending["manual-id"] <- true
+	store.pending["manual-id"] <- approvalReply{approved: true}
 	store.mu.Unlock()
 
 	// Second response: channel full, no consumer. Must block, not drop.
@@ -3587,7 +3587,7 @@ func TestRespond_BlocksThenSucceeds(t *testing.T) {
 	store.mu.Lock()
 	got := <-store.pending["manual-id"]
 	store.mu.Unlock()
-	if !got {
+	if !got.approved {
 		t.Error("expected first delivered value true")
 	}
 
@@ -3608,11 +3608,11 @@ func TestRespond_Timeout(t *testing.T) {
 
 	store := NewApprovalStore(5 * time.Second)
 	store.mu.Lock()
-	store.pending["stuck"] = make(chan bool, 1)
+	store.pending["stuck"] = make(chan approvalReply, 1)
 	store.mu.Unlock()
 
 	// Fill the channel and do not consume.
-	store.pending["stuck"] <- true
+	store.pending["stuck"] <- approvalReply{approved: true}
 
 	start := time.Now()
 	if got := store.Respond("stuck", false); got {
