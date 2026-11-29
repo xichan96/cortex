@@ -35,6 +35,8 @@ type IngestLoopOptions struct {
 	TickParams  func() (enabled bool, batchMax, minNew int, rt IngestRuntime)
 	Log         *slog.Logger
 	NewLLM      func(ctx context.Context, rt IngestRuntime) (types.LLMProvider, error)
+	// Stats 可选的运行观测记录器；nil 时不统计。
+	Stats *IngestStatsRecorder
 }
 
 // MemLongTermConfig 长期记忆配置段（定义在 dino/mem 内以避免 dino↔dino/mem
