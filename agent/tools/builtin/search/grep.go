@@ -140,11 +140,10 @@ func (t *GrepTool) Execute(ctx context.Context, input map[string]interface{}) (i
 
 	searchPath := inputString(input, "path")
 	if searchPath == "" {
-		if t.workspace == "*" {
-			searchPath = "."
-		} else {
-			searchPath = t.workspace
-		}
+		// "." means "the workspace root": SafePath joins relative paths onto
+		// the workspace, so passing the workspace path itself doubles a
+		// relative root (e.g. "data/agent/workspace/data/agent/workspace").
+		searchPath = "."
 	}
 	absPath, err := agentfs.SafePath(ctx, t.workspace, searchPath)
 	if err != nil {

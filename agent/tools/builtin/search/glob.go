@@ -60,11 +60,11 @@ func (t *GlobTool) Execute(ctx context.Context, input map[string]interface{}) (i
 
 	root := inputString(input, "path")
 	if root == "" {
-		if t.workspace == "*" {
-			root = "."
-		} else {
-			root = t.workspace
-		}
+		// "." means "the workspace root", not the workspace path itself:
+		// SafePath joins a relative path onto the workspace. Passing the
+		// workspace path here doubles relative roots (e.g.
+		// "data/agent/workspace/data/agent/workspace").
+		root = "."
 	}
 	absRoot, err := cortexfs.SafePath(ctx, t.workspace, root)
 	if err != nil {

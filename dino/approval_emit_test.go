@@ -2,9 +2,12 @@ package dino
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	agentfs "github.com/xichan96/cortex/agent/tools/builtin/fs"
 	"github.com/xichan96/cortex/agent/types"
 )
 
@@ -138,4 +141,42 @@ func (f *fakePathTool) Schema() map[string]interface{} { return nil }
 func (f *fakePathTool) Metadata() types.ToolMetadata   { return types.ToolMetadata{} }
 func (f *fakePathTool) Execute(context.Context, map[string]interface{}) (interface{}, error) {
 	return "ok", nil
+}
+
+// TestExtraReadRootsReachInnerTool 回归：extraRoots 只跳过外层审批还不够，
+// 内层工具自己的 SafePath 也必须把技能目录当成已批准前缀；否则 Read 仍报
+// "path outside workspace"（线上读 skill scripts 实测）。
+func TestExtraReadRootsReachInnerTool(t *testing.T) {
+	skills := t.TempDir()
+	file := filepath.Join(skills, "dojo-weekly-report", "scripts", "publish.py")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("print(1)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	store := NewApprovalStore(0)
+	store.SetSender(&noopSender{})
+	tool := NewExternalPathApprovalTool(&safePathReadTool{workspace: t.TempDir()}, t.TempDir(), "s", store, skills)
+
+	if _, err := tool.Execute(context.Background(), map[string]interface{}{
+		"path": file,
+	}); err != nil {
+		t.Fatalf("extra read root must reach the inner tool: %v", err)
+	}
+}
+
+type safePathReadTool struct{ workspace string }
+
+func (t *safePathReadTool) Name() string                   { return "Read" }
+func (t *safePathReadTool) Description() string            { return "safe path read" }
+func (t *safePathReadTool) Schema() map[string]interface{} { return nil }
+func (t *safePathReadTool) Metadata() types.ToolMetadata   { return types.ToolMetadata{} }
+func (t *safePathReadTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
+	p, _ := input["path"].(string)
+	if p == "" {
+		p, _ = input["file_path"].(string)
+	}
+	return agentfs.SafePath(ctx, t.workspace, p)
 }
