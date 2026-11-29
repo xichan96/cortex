@@ -65,7 +65,15 @@ func (a BrokerAuthorizer) Authorize(ctx context.Context, c *Call) (Decision, err
 	}
 
 	if a.Store != nil {
-		if rec, ok := a.Store.Lookup(c.Name, rule); ok {
+		// LookupRequest carries the session ID: session-scoped decisions must
+		// only match the session that granted them, even when one factory
+		// serves many sessions.
+		key := approval.ApprovalRequest{
+			SessionID: c.SessionID,
+			ToolName:  c.Name,
+			Rule:      rule,
+		}
+		if rec, ok := a.Store.LookupRequest(key); ok {
 			if rec.Decision == approval.ActionDeny {
 				return Block("remembered deny for " + c.Name), nil
 			}

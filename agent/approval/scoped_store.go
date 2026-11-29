@@ -62,12 +62,31 @@ func (s *ScopeStore) Remember(req ApprovalRequest, resp ApprovalResponse) error 
 	} else {
 		rec.CreatedAt = time.Now().UTC()
 	}
+	if scoped, ok := store.(SessionScopedStore); ok {
+		if req.SessionID == "" {
+			return ErrStoreUnavailable
+		}
+		return scoped.PutSession(req.SessionID, rec)
+	}
 	return store.Put(rec)
 }
 
 // Lookup checks session, then workspace, then always, returning the first
-// remembered record. The pattern falls back to "*" when empty.
+// remembered record. The pattern falls back to "*" when empty. A
+// SessionScopedStore session store holds decisions per session, so this
+// session-agnostic view skips it; use LookupRequest when the session is known.
 func (s *ScopeStore) Lookup(tool, pattern string) (PermissionRecord, bool) {
+	return s.lookUp("", tool, pattern)
+}
+
+// LookupRequest is Lookup using the request's tool, rule and session as the
+// key. A session-scoped store only matches records remembered by the same
+// session.
+func (s *ScopeStore) LookupRequest(req ApprovalRequest) (PermissionRecord, bool) {
+	return s.lookUp(req.SessionID, req.ToolName, req.Rule)
+}
+
+func (s *ScopeStore) lookUp(sessionID, tool, pattern string) (PermissionRecord, bool) {
 	if s == nil {
 		return PermissionRecord{}, false
 	}
@@ -75,14 +94,20 @@ func (s *ScopeStore) Lookup(tool, pattern string) (PermissionRecord, bool) {
 		if store == nil {
 			continue
 		}
+		if scoped, ok := store.(SessionScopedStore); ok {
+			// A session-scoped store is only meaningful with a session ID.
+			// Falling back to its unscoped Lookup would mix sessions.
+			if sessionID == "" {
+				continue
+			}
+			if rec, ok := scoped.LookupSession(sessionID, tool, pattern); ok {
+				return rec, true
+			}
+			continue
+		}
 		if rec, ok := store.Lookup(tool, pattern); ok {
 			return rec, true
 		}
 	}
 	return PermissionRecord{}, false
-}
-
-// LookupRequest is Lookup using the request's tool and rule as the key.
-func (s *ScopeStore) LookupRequest(req ApprovalRequest) (PermissionRecord, bool) {
-	return s.Lookup(req.ToolName, req.Rule)
 }

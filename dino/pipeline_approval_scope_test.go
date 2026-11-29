@@ -232,6 +232,85 @@ func runBashApproval(t *testing.T, df *dinoFactory, command string) *pipeline.Re
 	return res
 }
 
+// TestSetApprovalScopeHotUpdateAppliesToRunningFactory covers the runtime
+// settings path: the management UI updates approval_scope on a factory that is
+// already serving sessions. The update must reach both the offered scopes and
+// the store broker's remember scope, and session decisions must not leak into
+// another session of the same factory.
+func TestSetApprovalScopeHotUpdateAppliesToRunningFactory(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	df := scopedApprovalFactory(t, "once", HomeConfig{})
+	sender := &capturingApprovalSender{store: df.approvalStore, approve: true}
+	df.approvalStore.SetSender(sender)
+
+	// once: every identical call asks again.
+	runBashApproval(t, df, "git status")
+	runBashApproval(t, df, "git status")
+	if n, _, _, _, _ := sender.Snapshot(); n != 2 {
+		t.Fatalf("approval requests with once = %d, want 2", n)
+	}
+
+	if err := df.SetApprovalScope("session"); err != nil {
+		t.Fatalf("SetApprovalScope(session): %v", err)
+	}
+
+	// session: the first answer is remembered for this session only.
+	runBashApproval(t, df, "git push origin main")
+	runBashApproval(t, df, "git push origin main")
+	if n, _, _, _, _ := sender.Snapshot(); n != 3 {
+		t.Fatalf("approval requests after session scope = %d, want 3", n)
+	}
+
+	// Another session of the same factory must not inherit the decision.
+	other := &countingPipeTool{name: "Bash"}
+	if _, err := df.GetToolPipeline().ExecuteOne(context.Background(), &pipeline.Call{
+		ID:        "call-other-session",
+		Name:      "Bash",
+		Tool:      other,
+		SessionID: "sess-other",
+		Args:      map[string]any{"command": "git push origin main"},
+	}); err != nil {
+		t.Fatalf("ExecuteOne(other session): %v", err)
+	}
+	if n, sid, _, _, _ := sender.Snapshot(); n != 4 || sid != "sess-other" {
+		t.Fatalf("other session requests = %d (session %q), want 4 for sess-other", n, sid)
+	}
+
+	if err := df.SetApprovalScope("forever"); err == nil {
+		t.Fatal("SetApprovalScope must reject an unknown scope")
+	}
+	if got := df.approvalAuthorizer.offeredScopes(); len(got) != 1 || got[0] != approval.ScopeSession {
+		t.Fatalf("offered scopes after rejected update = %v, want [session]", got)
+	}
+}
+
+// TestCloseSessionForgetsSessionApprovals proves session decisions do not
+// outlive their session in a long-lived factory.
+func TestCloseSessionForgetsSessionApprovals(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	df := scopedApprovalFactory(t, "session", HomeConfig{})
+	if err := df.SetApprovalScope("session"); err != nil {
+		t.Fatalf("SetApprovalScope: %v", err)
+	}
+	store := df.approvalAuthorizer.store
+	scoped, ok := store.Session.(approval.SessionScopedStore)
+	if !ok {
+		t.Fatalf("session store type = %T, want SessionScopedStore", store.Session)
+	}
+	if err := scoped.PutSession("sess-scope", approval.PermissionRecord{
+		Tool: "Bash", Pattern: "git push", Scope: approval.ScopeSession, Decision: approval.ActionAllow,
+	}); err != nil {
+		t.Fatalf("PutSession: %v", err)
+	}
+	if _, ok := store.LookupRequest(approval.ApprovalRequest{SessionID: "sess-scope", ToolName: "Bash", Rule: "git push"}); !ok {
+		t.Fatal("session decision missing before CloseSession")
+	}
+	df.CloseSession("sess-scope")
+	if _, ok := store.LookupRequest(approval.ApprovalRequest{SessionID: "sess-scope", ToolName: "Bash", Rule: "git push"}); ok {
+		t.Fatal("session decision survived CloseSession")
+	}
+}
+
 // TestNewDinoFactoryApprovalScopeWorkspacePersists drives the whole path:
 // config -> broker response -> workspace permissions.json -> remembered allow.
 func TestNewDinoFactoryApprovalScopeWorkspacePersists(t *testing.T) {

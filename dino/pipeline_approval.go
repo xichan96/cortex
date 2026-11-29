@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/xichan96/cortex/agent/approval"
@@ -25,8 +26,19 @@ import (
 // pipeline's BrokerAuthorizer (allow) and rememberingBroker (deny) persist the
 // decision.
 type approvalStoreBroker struct {
-	store *ApprovalStore
-	scope approval.ApprovalScope
+	store   *ApprovalStore
+	scopeMu sync.RWMutex
+	scope   approval.ApprovalScope
+}
+
+// setScope hot-updates the remember scope used for subsequent answers.
+func (b *approvalStoreBroker) setScope(scope approval.ApprovalScope) {
+	if b == nil {
+		return
+	}
+	b.scopeMu.Lock()
+	b.scope = scope
+	b.scopeMu.Unlock()
 }
 
 // effectiveScope normalizes the configured scope and clamps it to the scopes
@@ -34,7 +46,9 @@ type approvalStoreBroker struct {
 // (§5.6: only once/session), so a persistent configuration cannot leak a
 // high-risk approval to disk.
 func (b *approvalStoreBroker) effectiveScope(req approval.ApprovalRequest) approval.ApprovalScope {
+	b.scopeMu.RLock()
 	scope := b.scope
+	b.scopeMu.RUnlock()
 	if scope == "" {
 		scope = approval.ScopeOnce
 	}
@@ -165,7 +179,10 @@ func commandPattern(cmd string) string {
 // that scope cannot be remembered (Remember returns ErrStoreUnavailable, which
 // callers ignore).
 func newApprovalScopeStore(home *homeEnv) *approval.ScopeStore {
-	session := approval.NewMemoryStore()
+	// Session decisions are namespaced by session: one factory serves many
+	// concurrent sessions, so a plain MemoryStore would leak a "session"
+	// approval granted in one session into every other session.
+	session := approval.NewSessionMemoryStore()
 
 	var workspace approval.Store
 	if home != nil && home.trusted && home.paths.CWD != "" {
@@ -201,9 +218,77 @@ type permissionAuthorizer struct {
 	// pre-approval is disabled.
 	grants *skillGrantStore
 	// scopes are offered to the broker; nil means approval.AllScopes.
-	scopes []approval.ApprovalScope
+	// scopesMu guards runtime updates from the host (SetApprovalScope), which
+	// can happen while a turn is in flight.
+	scopesMu sync.RWMutex
+	scopes   []approval.ApprovalScope
 	// rule names the remembered pattern. Nil means the whole tool ("*").
 	rule func(c *pipeline.Call) string
+}
+
+// setScopes hot-updates the scopes offered to the broker.
+func (a *permissionAuthorizer) setScopes(scopes []approval.ApprovalScope) {
+	if a == nil {
+		return
+	}
+	a.scopesMu.Lock()
+	a.scopes = scopes
+	a.scopesMu.Unlock()
+}
+
+// offeredScopes returns a copy of the currently offered scopes. A copy keeps
+// BrokerAuthorizer from reading a slice the host may replace concurrently.
+func (a *permissionAuthorizer) offeredScopes() []approval.ApprovalScope {
+	if a == nil {
+		return nil
+	}
+	a.scopesMu.RLock()
+	defer a.scopesMu.RUnlock()
+	if a.scopes == nil {
+		return nil
+	}
+	out := make([]approval.ApprovalScope, len(a.scopes))
+	copy(out, a.scopes)
+	return out
+}
+
+// SetApprovalScope hot-updates the approval scope offered for "ask"
+// decisions (once/session/workspace/always) without rebuilding the factory.
+// Both the scopes offered to the broker and the scope the store broker tags
+// answers with are updated, so a "session" answer is remembered for the rest
+// of that session. Hosts call it when the approval settings change at runtime.
+//
+// A factory whose pipeline is not in approval mode ignores the call. An empty
+// scope means once; an unknown scope is rejected.
+func (f *dinoFactory) SetApprovalScope(scope string) error {
+	raw := strings.TrimSpace(scope)
+	if raw == "" {
+		raw = string(approval.ScopeOnce)
+	}
+	s := approval.ApprovalScope(raw)
+	if !s.IsValid() {
+		return fmt.Errorf("invalid approval scope %q", scope)
+	}
+	if f == nil || f.approvalAuthorizer == nil {
+		return nil
+	}
+	f.approvalAuthorizer.setScopes([]approval.ApprovalScope{s})
+	if sb, ok := f.storeBroker.(*approvalStoreBroker); ok {
+		sb.setScope(s)
+	}
+	return nil
+}
+
+// forgetSessionApprovals drops session-scoped decisions when a session ends so
+// a long-lived factory does not accumulate them.
+func (f *dinoFactory) forgetSessionApprovals(sessionID string) {
+	auth := f.approvalAuthorizer
+	if auth == nil || auth.store == nil || sessionID == "" {
+		return
+	}
+	if scoped, ok := auth.store.Session.(approval.SessionScopedStore); ok {
+		scoped.ForgetSession(sessionID)
+	}
 }
 
 // Authorize implements pipeline.Authorizer.
@@ -237,7 +322,7 @@ func (a *permissionAuthorizer) Authorize(ctx context.Context, c *pipeline.Call) 
 		}
 		return pipeline.BrokerAuthorizer{
 			Broker:  broker,
-			Scopes:  a.scopes,
+			Scopes:  a.offeredScopes(),
 			Timeout: a.timeout,
 			Rule:    a.rule,
 			Store:   a.store,
