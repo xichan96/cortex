@@ -544,6 +544,9 @@ type dinoFactory struct {
 	// toolPipeline is shared by every session (the pipeline is stateless and
 	// safe for concurrent use). nil means ToolPipeline.Enabled is false.
 	toolPipeline *pipeline.Pipeline
+	// commandPolicy is the host-injected Bash command classifier
+	// (Config.CommandPolicy or WithCommandPolicy). nil disables it.
+	commandPolicy CommandPolicy
 
 	// —— P6-A approval UI bridge ——
 	// uiBridge is the host-injected UI bridge (WithUIBridge). Non-nil routes
@@ -754,6 +757,23 @@ func WithSessionTools(fn func(sessionID string) []types.Tool) FactoryOption {
 	}
 }
 
+// WithCommandPolicy installs a host-provided Bash command classifier
+// (Config.CommandPolicy does the same at construction time). It complements
+// the tool-name permission ruleset with parameter-level decisions and never
+// replaces the existing permission/approval gates: deny blocks execution,
+// ask defers to the normal approval flow, allow does not skip either gate.
+// Passing nil (or not using the option) keeps behavior unchanged.
+func WithCommandPolicy(policy CommandPolicy) FactoryOption {
+	return func(f *dinoFactory) {
+		f.commandPolicy = policy
+		// The pipeline approval authorizer is built during construction, before
+		// options run; keep its copy in sync so approval mode sees the policy.
+		if f.approvalAuthorizer != nil {
+			f.approvalAuthorizer.commandPolicy = policy
+		}
+	}
+}
+
 // WithSkillObserver installs a callback for every skill body load (model tool
 // call). Explicit /skill:name expansion is host-driven and emits its own
 // event. The callback runs inline after the load; keep it non-blocking.
@@ -884,12 +904,13 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 	approvalStore := NewApprovalStore(approvalTimeout)
 
 	f := &dinoFactory{
-		config:      cfg,
-		llmProvider: llmProvider,
-		tools:       toolRegistry,
-		skillTool:   skillTool,
-		skillGrants: skillGrants,
-		home:        homeEnv,
+		config:        cfg,
+		llmProvider:   llmProvider,
+		tools:         toolRegistry,
+		skillTool:     skillTool,
+		commandPolicy: cfg.CommandPolicy,
+		skillGrants:   skillGrants,
+		home:          homeEnv,
 		loopDetector: agentutils.NewLoopDetector(&agentutils.LoopDetectConfig{
 			Enabled:             cfg.LoopDetection.Enabled,
 			MaxRepeats:          cfg.LoopDetection.MaxRepeats,
@@ -938,13 +959,14 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 			// restore it.
 			f.storeBroker = &approvalStoreBroker{store: approvalStore, scope: scope}
 			permissionAuth := &permissionAuthorizer{
-				evaluator: permission.NewEvaluator(f.permissionRuleset()),
-				broker:    f.storeBroker,
-				timeout:   brokerTimeout,
-				store:     newApprovalScopeStore(homeEnv),
-				grants:    skillGrants,
-				scopes:    []approval.ApprovalScope{scope},
-				rule:      approvalRule,
+				evaluator:     permission.NewEvaluator(f.permissionRuleset()),
+				broker:        f.storeBroker,
+				timeout:       brokerTimeout,
+				store:         newApprovalScopeStore(homeEnv),
+				grants:        skillGrants,
+				scopes:        []approval.ApprovalScope{scope},
+				rule:          approvalRule,
+				commandPolicy: cfg.CommandPolicy,
 			}
 			f.approvalAuthorizer = permissionAuth
 			authorizer = permissionAuth
@@ -956,6 +978,10 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 		}
 		f.toolPipeline = pipeline.New(pipeline.Config{
 			Authorizer: authorizer,
+			// Host-injected runtime hooks: nil keeps pipeline.New's defaults
+			// (ToolExecutor, in-context truncation, no events).
+			Executor:  cfg.ToolPipeline.Executor,
+			EventSink: cfg.ToolPipeline.EventSink,
 			Limits: pipeline.Limits{
 				MaxConcurrent:  cfg.ToolPipeline.MaxConcurrent,
 				DefaultTimeout: cfg.ToolPipeline.DefaultTimeout,
@@ -963,6 +989,7 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 			},
 			Truncation: pipeline.Truncation{
 				DefaultMaxBytes: pipelineTruncationBudget(cfg),
+				Spill:           cfg.ToolPipeline.SpillWriter,
 			},
 		})
 	}
@@ -1775,6 +1802,14 @@ func (f *dinoFactory) wrapSessionTool(t types.Tool, sessionID string, senderAdap
 	wrapped := wrapWorkspacePathTools(t, f.config.WorkspaceRoot, sessionID, f.approvalStore, f.config.AllowedReadRoots)
 	if needApproval[t.Name()] && !f.pipelineHandlesApproval() {
 		wrapped = NewApprovalTool(wrapped, sessionID, f.approvalStore, needApproval)
+	}
+	// Command policy is an additional Bash gate. It sits outside the legacy
+	// approval wrapper so deny short-circuits before a prompt, while allow/ask
+	// still flow through it (allow cannot bypass approval). In pipeline
+	// approval mode the authorizer runs the same check, so the wrapper is
+	// skipped there to avoid evaluating the policy twice.
+	if !f.pipelineHandlesApproval() {
+		wrapped = wrapCommandPolicyTool(wrapped, sessionID, f.commandPolicy)
 	}
 	wrapped = dinoTools.WrapToolResultLimiter(wrapped, f.config.Tools.ResultLimiterMaxBytes, f.config.Tools.ResultLimiterMaxStringBytes)
 	wrapped = dinoTools.WrapNonFatalTool(wrapped)

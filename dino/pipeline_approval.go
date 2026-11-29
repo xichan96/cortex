@@ -224,6 +224,11 @@ type permissionAuthorizer struct {
 	scopes   []approval.ApprovalScope
 	// rule names the remembered pattern. Nil means the whole tool ("*").
 	rule func(c *pipeline.Call) string
+	// commandPolicy is the optional host-injected Bash classifier. It runs
+	// inside this authorizer so the pipeline stays the single approval gate:
+	// deny blocks, ask routes to the same broker, allow keeps the ruleset's
+	// action. nil disables it.
+	commandPolicy CommandPolicy
 }
 
 // setScopes hot-updates the scopes offered to the broker.
@@ -305,8 +310,29 @@ func (a *permissionAuthorizer) Authorize(ctx context.Context, c *pipeline.Call) 
 	// Argument-level checks (workspace paths, .env reads) stay with the path
 	// approval wrappers so both gates agree.
 	action := a.evaluator.Evaluate(name, nil)
+	// A tool-name deny is final: the command policy cannot relax it.
+	if action == permission.ActionDeny {
+		return pipeline.Block("denied by permission: " + name), nil
+	}
+	// Command policy adds the parameter-level decision a tool-name ruleset
+	// cannot express. It can deny or escalate (allow -> ask); it never relaxes
+	// an existing ask, and the deny above already short-circuited.
+	if decision, reason, ok := a.checkCommand(ctx, c); ok {
+		switch decision {
+		case CommandDeny:
+			return pipeline.Block("command denied by policy: " + commandPolicyReason(reason)), nil
+		case CommandAsk:
+			if action == permission.ActionAllow {
+				action = permission.ActionAsk
+			}
+		case CommandAllow:
+			// Keep the ruleset's action: allow stays allow, ask still prompts.
+		default:
+			return pipeline.Block(fmt.Sprintf("command policy returned unknown decision %q", decision)), nil
+		}
+	}
 	// A loaded skill's allowed-tools pre-approves only the "ask" bucket; an
-	// explicit deny still wins below.
+	// explicit deny still wins (handled above).
 	if action == permission.ActionAsk && a.grants != nil && a.grants.Allowed(sessionID, name) {
 		return pipeline.Continue(), nil
 	}
@@ -330,4 +356,19 @@ func (a *permissionAuthorizer) Authorize(ctx context.Context, c *pipeline.Call) 
 	default:
 		return pipeline.Block("denied by permission: " + name), nil
 	}
+}
+
+// checkCommand consults the optional CommandPolicy for a command tool call.
+// ok is false when no policy is installed, the call is not a command tool, or
+// it carries no command; those cases leave the ruleset's action untouched.
+func (a *permissionAuthorizer) checkCommand(ctx context.Context, c *pipeline.Call) (CommandDecision, string, bool) {
+	if a == nil || a.commandPolicy == nil {
+		return "", "", false
+	}
+	command, ok := commandFromCall(c)
+	if !ok {
+		return "", "", false
+	}
+	decision, reason := a.commandPolicy.Check(ctx, c.SessionID, command)
+	return normalizeCommandDecision(decision), reason, true
 }
