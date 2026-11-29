@@ -108,6 +108,7 @@ func (l *LongTermMem) Start() context.CancelFunc {
 			NewLLM: func(ctx context.Context, _ IngestRuntime) (types.LLMProvider, error) {
 				return l.newLLM(ctx)
 			},
+			Stats: l.ingestStats,
 		})
 	}()
 	if l.cfg.Phase2Merge || l.cfg.UserMergeEnabled {

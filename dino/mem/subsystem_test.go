@@ -54,7 +54,7 @@ func (noopLLM) ChatWithTools(ctx context.Context, messages []types.Message, tool
 func (noopLLM) ChatWithToolsStream(ctx context.Context, messages []types.Message, tools []types.Tool) (<-chan types.StreamMessage, error) {
 	return nil, nil
 }
-func (noopLLM) GetModelName() string  { return "noop" }
+func (noopLLM) GetModelName() string { return "noop" }
 func (noopLLM) GetModelMetadata() types.ModelMetadata {
 	return types.ModelMetadata{Name: "noop"}
 }
@@ -233,4 +233,32 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+// TestStartWiresIngestStats 防止 Start 忘记把 Stats 传给 RunIngestLoop——
+// 一旦漏掉，循环照跑但所有指标永远为 0（生产上看起来像「任务没执行」）。
+func TestStartWiresIngestStats(t *testing.T) {
+	dir := testPersistDir(t)
+	cfg := testConfig(dir)
+	cfg.IngestInterval = 5 * time.Second
+	cfg.Phase2Merge = false
+	cfg.UserMergeEnabled = false
+	ltm, err := NewLongTermMem(context.Background(), cfg, noopLLM{}, slog.Default(), dir, chatstore.DefaultSharedDBFile)
+	if err != nil {
+		t.Fatalf("NewLongTermMem: %v", err)
+	}
+	ltm.Start()
+	defer ltm.Stop()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if st := ltm.IngestStats(); st.IntervalSeconds > 0 {
+			if st.IntervalSeconds != 5 {
+				t.Fatalf("interval = %ds, want 5", st.IntervalSeconds)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("ingest loop started without a stats recorder (interval_seconds stayed 0)")
 }
