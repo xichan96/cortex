@@ -78,12 +78,15 @@ factory, err := dino.NewDinoFactory(cfg, dino.WithCommandPolicy(myPolicy))
 |---|---|
 | `deny` | 执行前阻断；工具不运行，模型收到 `command denied by policy: <reason>`。不会弹审批。 |
 | `allow` | 接受命令；**不跳过** permission 规则/审批包装器，它们照常生效。 |
-| `ask` | 交给现有审批语义：pipeline approval 模式下走同一个 broker（一次提示）；其他模式流入 legacy ApprovalTool。策略自身从不发提示。 |
+| `ask` | 交给现有审批语义：pipeline approval 模式下走同一个 broker（一次提示）；其他模式流入 legacy ApprovalTool。策略自身从不发提示。legacy 模式下若该工具没有 ApprovalTool（工具规则为 allow、`needApproval=false`），无法呈现审批，调用 **fail closed**（返回「requires approval but no approval gate is configured」而不是静默执行）。 |
 
 关键约束：
 
 - **不绕过**：工具名 `deny` 优先于策略 `allow`；策略 `allow` 不能把既有 `ask` 降级。
   策略只能收紧（deny）或升级（allow → ask）。
+- **参数级 ask 不可被工具级预授权覆盖**：skill 的 `allowed-tools`（`PreApproveAllowedTools`）
+  只能预批准规则集 `ask` 的桶；策略返回 `ask` 的调用仍必须进入 broker，skill grant 不会把
+  它降回 Continue。
 - **不重复**：pipeline approval 模式下检查在 `permissionAuthorizer.Authorize` 内完成，
   `wrapSessionTool` 不再加包装器；其他模式由 `commandPolicyTool` 包装 Bash，
   位置在 legacy ApprovalTool 之外（deny 先于提示，allow/ask 仍经过审批）。
@@ -103,4 +106,5 @@ Dojo 现有 `policyApprover`/`decideBash`（`backend/internal/app/agent/approval
 
 - `dino/tool_pipeline_hooks_test.go`：注入 Executor/SpillWriter/EventSink 生效；nil 保持默认。
 - `dino/command_policy_test.go`：deny 不执行、allow 执行、ask 走 legacy 审批 / pipeline broker；
+  legacy 无审批包装器时 ask fail closed；pipeline 下策略 ask 不被 skill grant 降级；
   permission deny 优先、allow 不绕过 ask、未知决策 fail closed、nil 行为不变、只包装命令工具。

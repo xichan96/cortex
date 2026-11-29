@@ -317,11 +317,16 @@ func (a *permissionAuthorizer) Authorize(ctx context.Context, c *pipeline.Call) 
 	// Command policy adds the parameter-level decision a tool-name ruleset
 	// cannot express. It can deny or escalate (allow -> ask); it never relaxes
 	// an existing ask, and the deny above already short-circuited.
+	policyAsked := false
 	if decision, reason, ok := a.checkCommand(ctx, c); ok {
 		switch decision {
 		case CommandDeny:
 			return pipeline.Block("command denied by policy: " + commandPolicyReason(reason)), nil
 		case CommandAsk:
+			// A parameter-level ask must reach a human. Skill grants are
+			// tool-level pre-approvals, so they are not allowed to downgrade it
+			// back to allow (see the grants check below).
+			policyAsked = true
 			if action == permission.ActionAllow {
 				action = permission.ActionAsk
 			}
@@ -331,9 +336,10 @@ func (a *permissionAuthorizer) Authorize(ctx context.Context, c *pipeline.Call) 
 			return pipeline.Block(fmt.Sprintf("command policy returned unknown decision %q", decision)), nil
 		}
 	}
-	// A loaded skill's allowed-tools pre-approves only the "ask" bucket; an
-	// explicit deny still wins (handled above).
-	if action == permission.ActionAsk && a.grants != nil && a.grants.Allowed(sessionID, name) {
+	// A loaded skill's allowed-tools pre-approves only the tool-name "ask"
+	// bucket; an explicit deny still wins (handled above) and a parameter-level
+	// ask from the command policy is never covered by a tool-level grant.
+	if action == permission.ActionAsk && !policyAsked && a.grants != nil && a.grants.Allowed(sessionID, name) {
 		return pipeline.Continue(), nil
 	}
 	switch action {

@@ -39,7 +39,9 @@ const (
 //   - permission deny still wins, even if the policy would allow;
 //   - allow does not skip permission/approval, it only accepts the command;
 //   - ask is handed to the normal approval semantics (pipeline broker in
-//     approval mode, legacy approval wrapper otherwise);
+//     approval mode, legacy approval wrapper otherwise); when the legacy path
+//     has no approval wrapper for the tool, the call fails closed instead of
+//     executing silently;
 //   - deny stops the call before anything runs (and before a prompt).
 //
 // A nil policy disables the hook entirely. An empty or unknown decision from a
@@ -112,15 +114,25 @@ type commandPolicyTool struct {
 	inner     types.Tool
 	sessionID string
 	policy    CommandPolicy
+	// approvalGated reports whether the legacy ApprovalTool wraps this call
+	// (i.e. needApproval[tool] is true and the pipeline does not own
+	// approval). When false, an "ask" decision has no way to reach a user, so
+	// the call fails closed instead of executing silently.
+	approvalGated bool
 }
 
 // wrapCommandPolicyTool wraps only command tools; nil policy (or a non-command
 // tool) returns inner unchanged.
-func wrapCommandPolicyTool(inner types.Tool, sessionID string, policy CommandPolicy) types.Tool {
+func wrapCommandPolicyTool(inner types.Tool, sessionID string, policy CommandPolicy, approvalGated bool) types.Tool {
 	if inner == nil || policy == nil || !isCommandToolName(inner.Name()) {
 		return inner
 	}
-	return &commandPolicyTool{inner: inner, sessionID: sessionID, policy: policy}
+	return &commandPolicyTool{
+		inner:         inner,
+		sessionID:     sessionID,
+		policy:        policy,
+		approvalGated: approvalGated,
+	}
 }
 
 func (t *commandPolicyTool) Name() string                   { return t.inner.Name() }
@@ -137,10 +149,18 @@ func (t *commandPolicyTool) Execute(ctx context.Context, input map[string]interf
 	}
 	decision, reason := t.policy.Check(ctx, t.sessionID, command)
 	switch normalizeCommandDecision(decision) {
-	case CommandAllow, CommandAsk:
-		// allow: the legacy permission/approval wrappers still run.
-		// ask: this wrapper never prompts; the existing approval wrapper is
-		// the one that decides whether a prompt is needed.
+	case CommandAllow:
+		// The legacy permission/approval wrappers still run.
+		return t.inner.Execute(ctx, input)
+	case CommandAsk:
+		// "ask" is only meaningful when an approval gate exists. With the
+		// legacy ApprovalTool wrapping this call, failing through to the
+		// inner tool lets that wrapper prompt. Without it (a tool-level
+		// allow rule and no approval wrapper), there is nobody to ask, so
+		// fail closed rather than execute silently.
+		if !t.approvalGated {
+			return nil, fmt.Errorf("command requires approval (%s) but no approval gate is configured", commandPolicyReason(reason))
+		}
 		return t.inner.Execute(ctx, input)
 	case CommandDeny:
 		return nil, fmt.Errorf("command denied by policy: %s", commandPolicyReason(reason))

@@ -160,6 +160,37 @@ func TestCommandPolicyAskDefersToLegacyApproval(t *testing.T) {
 	}
 }
 
+// TestCommandPolicyAskWithoutApprovalGateFailsClosed proves ask cannot fall
+// through to execution when the legacy path has no approval wrapper (the tool
+// rule is allow, so needApproval is false and no ApprovalTool is installed).
+func TestCommandPolicyAskWithoutApprovalGateFailsClosed(t *testing.T) {
+	policy := &fakeCommandPolicy{decision: CommandAsk, reason: "needs review"}
+	df := newCommandPolicyFactory(t, func(cfg *Config) { cfg.CommandPolicy = policy })
+
+	inner := &countingPipeTool{name: "Bash"}
+	// needApproval is empty: no legacy ApprovalTool wraps the tool.
+	wrapped := df.wrapSessionTool(inner, "sess-ask-ungated", &toolEventSenderAdapter{}, nil)
+
+	out, err := wrapped.Execute(context.Background(), map[string]interface{}{"command": "npm install"})
+	if err != nil {
+		t.Fatalf("Execute returned a hard error; nonFatal should feed it back: %v", err)
+	}
+	m, ok := out.(map[string]interface{})
+	if !ok {
+		t.Fatalf("result = %#v, want the non-fatal {ok:false} envelope", out)
+	}
+	if okVal, _ := m["ok"].(bool); okVal {
+		t.Fatalf("result = %#v, want ok=false for an unanswerable ask", m)
+	}
+	msg, _ := m["error"].(string)
+	if !strings.Contains(msg, "no approval gate") || !strings.Contains(msg, "needs review") {
+		t.Fatalf("error = %q, want a fail-closed message carrying the policy reason", msg)
+	}
+	if inner.CallCount() != 0 {
+		t.Fatalf("unanswerable ask executed the command %d times, want 0", inner.CallCount())
+	}
+}
+
 // TestCommandPolicyAskLegacyDenialDoesNotExecute proves the existing denial
 // semantics survive: a rejected approval vetoes the call.
 func TestCommandPolicyAskLegacyDenialDoesNotExecute(t *testing.T) {
@@ -292,6 +323,64 @@ func TestPermissionAuthorizerCommandPolicyAllowDoesNotBypassAsk(t *testing.T) {
 	}
 	if broker.Calls() != 1 {
 		t.Fatalf("broker calls = %d, want the existing ask to still prompt", broker.Calls())
+	}
+	if tool.CallCount() != 1 {
+		t.Fatalf("tool calls = %d, want 1", tool.CallCount())
+	}
+}
+
+// TestPermissionAuthorizerCommandPolicyAskNotDowngradedBySkillGrant proves a
+// tool-level skill pre-approval cannot silently satisfy a parameter-level ask.
+func TestPermissionAuthorizerCommandPolicyAskNotDowngradedBySkillGrant(t *testing.T) {
+	broker := &recordingApprovalBroker{decision: approval.ActionAllow}
+	auth := newPermissionAuthorizer(nil, nil, broker) // tool rule: allow
+	auth.commandPolicy = &fakeCommandPolicy{decision: CommandAsk, reason: "review"}
+	auth.grants = newSkillGrantStore()
+	auth.grants.Grant("sess-grant", []string{"Bash"})
+	p := pipeline.New(pipeline.Config{Authorizer: auth})
+
+	tool := &countingPipeTool{name: "Bash"}
+	res, err := p.ExecuteOne(context.Background(), &pipeline.Call{
+		ID: "cp7", Name: "Bash", Tool: tool, SessionID: "sess-grant",
+		Args: map[string]any{"command": "npm install"},
+	})
+	if err != nil {
+		t.Fatalf("ExecuteOne: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("approved command returned an error: %s", res.Text())
+	}
+	if broker.Calls() != 1 {
+		t.Fatalf("broker calls = %d, want 1: a skill grant must not cover a policy ask", broker.Calls())
+	}
+	if tool.CallCount() != 1 {
+		t.Fatalf("tool calls = %d, want 1", tool.CallCount())
+	}
+}
+
+// TestPermissionAuthorizerSkillGrantStillCoversToolAsk pins the contrast: a
+// grant may pre-approve a tool-name ask when the command policy did not ask.
+func TestPermissionAuthorizerSkillGrantStillCoversToolAsk(t *testing.T) {
+	broker := &recordingApprovalBroker{decision: approval.ActionDeny}
+	auth := newPermissionAuthorizer(nil, []string{"Bash"}, broker) // tool rule: ask
+	auth.commandPolicy = &fakeCommandPolicy{decision: CommandAllow}
+	auth.grants = newSkillGrantStore()
+	auth.grants.Grant("sess-grant", []string{"Bash"})
+	p := pipeline.New(pipeline.Config{Authorizer: auth})
+
+	tool := &countingPipeTool{name: "Bash"}
+	res, err := p.ExecuteOne(context.Background(), &pipeline.Call{
+		ID: "cp8", Name: "Bash", Tool: tool, SessionID: "sess-grant",
+		Args: map[string]any{"command": "ls"},
+	})
+	if err != nil {
+		t.Fatalf("ExecuteOne: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("grant-covered call returned an error: %s", res.Text())
+	}
+	if broker.Calls() != 0 {
+		t.Fatalf("broker calls = %d, want 0: the grant covers the tool-name ask", broker.Calls())
 	}
 	if tool.CallCount() != 1 {
 		t.Fatalf("tool calls = %d, want 1", tool.CallCount())

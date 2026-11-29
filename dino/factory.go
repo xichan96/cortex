@@ -1809,7 +1809,10 @@ func (f *dinoFactory) wrapSessionTool(t types.Tool, sessionID string, senderAdap
 	// approval mode the authorizer runs the same check, so the wrapper is
 	// skipped there to avoid evaluating the policy twice.
 	if !f.pipelineHandlesApproval() {
-		wrapped = wrapCommandPolicyTool(wrapped, sessionID, f.commandPolicy)
+		// approvalGated tells the policy wrapper whether an "ask" decision has
+		// a real approval wrapper to fall through to; without one it fails
+		// closed.
+		wrapped = wrapCommandPolicyTool(wrapped, sessionID, f.commandPolicy, needApproval[t.Name()])
 	}
 	wrapped = dinoTools.WrapToolResultLimiter(wrapped, f.config.Tools.ResultLimiterMaxBytes, f.config.Tools.ResultLimiterMaxStringBytes)
 	wrapped = dinoTools.WrapNonFatalTool(wrapped)
