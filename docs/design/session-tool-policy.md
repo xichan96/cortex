@@ -139,8 +139,10 @@ value.
   creation; the pipeline authorizer caches its first resolution. A provider
   that changes its answer mid-session will not affect an already-created
   session. Recreate the session to apply a new policy.
-- **Tool names only.** This round does not add per-session system prompts,
-  skills, or MCP server selection.
+- **Tool names only in v1.27.** This round does not add per-session system
+  prompts, skills, or MCP server selection. Per-session base prompts and skill
+  visibility were added later in B2a; see
+  [session-prompt-skill-filter.md](session-prompt-skill-filter.md).
 - **Subagents.** `GetParentRuleset` (the restrict-only parent ceiling for
   subagents) and tools added directly by the factory (`delegate_to_agent`,
   `spawn_agent`, `wait_agent`) remain factory-wide. A per-session policy does

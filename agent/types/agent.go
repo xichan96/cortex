@@ -64,20 +64,26 @@ type AgentConfig struct {
 	// refresh without recreating the session (for example the skill catalog).
 	// It is called on every LLM request, so it must be cheap and safe for
 	// concurrent use.
-	SystemPromptProvider func() string            `json:"-"`
-	ChatMessageRole      string                   `json:"chatMessageRole,omitempty"`
-	Temperature          float32                  `json:"temperature"`
-	MaxTokens            int                      `json:"maxTokens,omitempty"`
-	MaxCompletionTokens  int                      `json:"maxCompletionTokens,omitempty"`
-	TopP                 float32                  `json:"topP"`
-	FrequencyPenalty     float32                  `json:"frequencyPenalty"`
-	PresencePenalty      float32                  `json:"presencePenalty"`
-	StopSequences        []string                 `json:"stopSequences"`
-	Timeout              time.Duration            `json:"timeout"`
-	ToolExecutionTimeout time.Duration            `json:"toolExecutionTimeout"`
-	ToolTimeouts         map[string]time.Duration `json:"toolTimeouts"`
-	RetryAttempts        int                      `json:"retryAttempts"`
-	RetryDelay           time.Duration            `json:"retryDelay"`
+	SystemPromptProvider func() string `json:"-"`
+	// SystemPromptProviderWithSession, when non-nil, is the session-aware
+	// variant of SystemPromptProvider and takes precedence over it. The engine
+	// calls it with its own session id (SetSessionID); an engine without one
+	// passes "". It is called on every LLM request, so it must be cheap and
+	// safe for concurrent use.
+	SystemPromptProviderWithSession func(sessionID string) string `json:"-"`
+	ChatMessageRole                 string                        `json:"chatMessageRole,omitempty"`
+	Temperature                     float32                       `json:"temperature"`
+	MaxTokens                       int                           `json:"maxTokens,omitempty"`
+	MaxCompletionTokens             int                           `json:"maxCompletionTokens,omitempty"`
+	TopP                            float32                       `json:"topP"`
+	FrequencyPenalty                float32                       `json:"frequencyPenalty"`
+	PresencePenalty                 float32                       `json:"presencePenalty"`
+	StopSequences                   []string                      `json:"stopSequences"`
+	Timeout                         time.Duration                 `json:"timeout"`
+	ToolExecutionTimeout            time.Duration                 `json:"toolExecutionTimeout"`
+	ToolTimeouts                    map[string]time.Duration      `json:"toolTimeouts"`
+	RetryAttempts                   int                           `json:"retryAttempts"`
+	RetryDelay                      time.Duration                 `json:"retryDelay"`
 	// IterationDelay 每轮工具往返之间的额外等待。0 = 使用 IterationDelay 默认值；
 	// 负数 = 完全不等待。交互式场景建议 0（默认 100ms 是无谓延迟）。
 	IterationDelay time.Duration `json:"iterationDelay,omitempty"`
@@ -145,15 +151,32 @@ func (c *AgentConfig) EffectiveMaxCompletionTokens() int {
 
 // EffectiveSystemMessage returns SystemMessage plus the dynamic suffix from
 // SystemPromptProvider, separated by a blank line when both are non-empty.
+//
+// When SystemPromptProviderWithSession is set it is called with an empty
+// session id, so callers that have no session (token estimation) still get the
+// provider's unfiltered view.
 func (c *AgentConfig) EffectiveSystemMessage() string {
+	return c.EffectiveSystemMessageForSession("")
+}
+
+// EffectiveSystemMessageForSession is EffectiveSystemMessage with the engine's
+// session id. SystemPromptProviderWithSession takes precedence over
+// SystemPromptProvider; when only the legacy provider is set, sessionID is
+// ignored and behavior is unchanged.
+func (c *AgentConfig) EffectiveSystemMessageForSession(sessionID string) string {
 	if c == nil {
 		return ""
 	}
 	msg := c.SystemMessage
-	if c.SystemPromptProvider == nil {
+	var suffix string
+	switch {
+	case c.SystemPromptProviderWithSession != nil:
+		suffix = c.SystemPromptProviderWithSession(sessionID)
+	case c.SystemPromptProvider != nil:
+		suffix = c.SystemPromptProvider()
+	default:
 		return msg
 	}
-	suffix := c.SystemPromptProvider()
 	if suffix == "" {
 		return msg
 	}

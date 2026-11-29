@@ -19,7 +19,15 @@ import (
 // so ReloadSkills is visible to active sessions on their next request without
 // recreating them. Rendering is cheap (index metadata only).
 func (f *dinoFactory) skillIndexPrompt() string {
-	catalog, _ := f.renderSkillCatalog()
+	return f.skillIndexPromptForSession("")
+}
+
+// skillIndexPromptForSession is skillIndexPrompt narrowed by the per-session
+// skill filter (WithSessionSkillFilter). An empty session id means no
+// filtering, so skillIndexPrompt and callers without session context keep the
+// unfiltered v1.27 output.
+func (f *dinoFactory) skillIndexPromptForSession(sessionID string) string {
+	catalog, _ := f.renderSkillCatalogForSession(sessionID)
 	if strings.TrimSpace(catalog) == "" {
 		return ""
 	}
@@ -37,19 +45,28 @@ const skillIndexInstructions = `Skill usage: when a task matches a skill descrip
 
 // renderSkillCatalog renders the current catalog and its degradation stats.
 func (f *dinoFactory) renderSkillCatalog() (string, agentskills.CatalogStats) {
+	return f.renderSkillCatalogForSession("")
+}
+
+// renderSkillCatalogForSession renders the catalog visible to one session.
+// Rendering is cheap (metadata only) and is intentionally not cached: a cache
+// would need invalidation on ReloadSkills and on session close for every
+// filter, while the index is in-memory metadata.
+func (f *dinoFactory) renderSkillCatalogForSession(sessionID string) (string, agentskills.CatalogStats) {
 	if f.skillIndex == nil {
 		return "", agentskills.CatalogStats{}
 	}
+	entries := f.advertisableSkillsForSession(sessionID)
 	maxBytes := f.config.Skills.EffectiveCatalogMaxBytes()
 	if maxBytes > 0 {
 		// 路由指令也算在同一个 prompt 预算里；否则 8KB 配置实际会变成 8KB+指令。
 		reserve := len(skillIndexInstructions) + len(skillMissingInstruction) + 4
 		if maxBytes <= reserve {
-			return "", agentskills.CatalogStats{Degraded: true, Total: len(f.skillIndex.Advertisable())}
+			return "", agentskills.CatalogStats{Degraded: true, Total: len(entries)}
 		}
 		maxBytes -= reserve
 	}
-	return agentskills.RenderCatalog(f.skillIndex.Advertisable(), agentskills.CatalogOptions{
+	return agentskills.RenderCatalog(entries, agentskills.CatalogOptions{
 		MaxBytes: maxBytes,
 	})
 }
@@ -57,6 +74,11 @@ func (f *dinoFactory) renderSkillCatalog() (string, agentskills.CatalogStats) {
 // SkillIndex returns the metadata-only skill index (nil when skills are not
 // loaded). Hosts use it to list skills and their constraints (allowed-tools,
 // paths) without reading bodies.
+//
+// It is the factory-wide, unfiltered view: WithSessionSkillFilter narrows the
+// model catalog and the "skill" tool per session but cannot narrow this
+// pointer. Hosts that need per-session visibility must apply their own filter
+// to the returned entries (Dojo's UI already filters by role).
 func (f *dinoFactory) SkillIndex() *agentskills.Index {
 	return f.skillIndex
 }
@@ -65,6 +87,12 @@ func (f *dinoFactory) SkillIndex() *agentskills.Index {
 // Newly added skills become visible, deleted ones disappear, and changed
 // bodies are picked up by LoadBody on the next call. It is a no-op when
 // skills were not loaded.
+//
+// Per-session filters (WithSessionSkillFilter) are evaluated on every request
+// against the replaced index, so there is no extra invalidation step: a newly
+// discovered skill is filtered like any other on its first render. The
+// degradation warning below is computed from the factory-wide catalog, not
+// from any single session's filtered view.
 func (f *dinoFactory) ReloadSkills(ctx context.Context) error {
 	if f.skillIndex == nil {
 		return nil

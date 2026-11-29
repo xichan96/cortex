@@ -219,6 +219,14 @@ func (h *homeEnv) skillRoots() []string {
 // already present verbatim in the base are skipped, so a host that also
 // injected AGENTS.md via hostconfig does not get duplicates.
 func (f *dinoFactory) composeSystemPrompt(extra string) string {
+	return f.composeSystemPromptWithBase(extra, "", false)
+}
+
+// composeSystemPromptWithBase is composeSystemPrompt with an optional
+// per-session base override (WithSessionSystemPrompt). When hasBase is true the
+// override replaces the normal base (Config.SystemPrompt or the home SYSTEM.md
+// prompt); APPEND_SYSTEM.md, context files, and extra are still appended.
+func (f *dinoFactory) composeSystemPromptWithBase(extra, baseOverride string, hasBase bool) string {
 	base := f.config.SystemPrompt
 	appendPrompt := ""
 	if f.home != nil {
@@ -226,6 +234,9 @@ func (f *dinoFactory) composeSystemPrompt(extra string) string {
 			base = f.home.systemPrompt
 		}
 		appendPrompt = f.home.appendSystemPrompt
+	}
+	if hasBase {
+		base = baseOverride
 	}
 
 	var b strings.Builder

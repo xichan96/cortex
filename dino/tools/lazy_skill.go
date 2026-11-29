@@ -36,6 +36,11 @@ type LazySkillOptions struct {
 	// Grant records a successfully loaded skill's allowed-tools for a session.
 	// nil disables pre-approval.
 	Grant func(sessionID string, allowedTools []string)
+	// SessionFilter, when non-nil, hides skills per session. A hidden skill is
+	// reported exactly like an unknown one. An empty session id means no
+	// filtering. The filter is read on every Execute and must be safe for
+	// concurrent use.
+	SessionFilter func(sessionID string, entry *skills.Entry) bool
 }
 
 // LazySkillTool is the lazy-loading variant of SkillTool. It holds only the
@@ -45,10 +50,11 @@ type LazySkillOptions struct {
 // The tool keeps the "skill" name and the skill_name/input parameters of
 // SkillTool, so existing prompts and hosts keep working unchanged.
 type LazySkillTool struct {
-	index        *skills.Index
-	maxBodyBytes int
-	observer     SkillObserver
-	grant        func(sessionID string, allowedTools []string)
+	index         *skills.Index
+	maxBodyBytes  int
+	observer      SkillObserver
+	grant         func(sessionID string, allowedTools []string)
+	sessionFilter func(sessionID string, entry *skills.Entry) bool
 }
 
 // NewLazySkillTool builds the skill tool backed by a metadata-only index.
@@ -70,10 +76,11 @@ func NewLazySkillToolWithLimit(index *skills.Index, maxBodyBytes int) types.Tool
 // SetObserver after factory options are applied.
 func NewLazySkillToolWithOptions(index *skills.Index, opts LazySkillOptions) *LazySkillTool {
 	return &LazySkillTool{
-		index:        index,
-		maxBodyBytes: opts.MaxBodyBytes,
-		observer:     opts.Observer,
-		grant:        opts.Grant,
+		index:         index,
+		maxBodyBytes:  opts.MaxBodyBytes,
+		observer:      opts.Observer,
+		grant:         opts.Grant,
+		sessionFilter: opts.SessionFilter,
 	}
 }
 
@@ -81,6 +88,14 @@ func NewLazySkillToolWithOptions(index *skills.Index, opts LazySkillOptions) *La
 func (t *LazySkillTool) SetObserver(obs SkillObserver) {
 	if t != nil {
 		t.observer = obs
+	}
+}
+
+// SetSessionFilter installs or removes the per-session visibility filter.
+// Call it before the tool is used; the filter itself is read on every Execute.
+func (t *LazySkillTool) SetSessionFilter(filter func(sessionID string, entry *skills.Entry) bool) {
+	if t != nil {
+		t.sessionFilter = filter
 	}
 }
 
@@ -144,7 +159,7 @@ func (t *LazySkillTool) execute(ctx context.Context, input map[string]interface{
 	}
 	inv.Skill = skillName
 
-	entry, ok := t.lookup(skillName)
+	entry, ok := t.lookup(skillName, inv.SessionID)
 	if !ok {
 		return nil, fmt.Errorf("skill not found: %s (call the skill tool with a name advertised in <available_skills>)", skillName)
 	}
@@ -169,7 +184,17 @@ func (t *LazySkillTool) execute(ctx context.Context, input map[string]interface{
 	return FormatSkillExpansionLimited(entry, body, firstString(input, "input", "task", "query"), t.maxBodyBytes, truncated), nil
 }
 
-func (t *LazySkillTool) lookup(name string) (*skills.Entry, bool) {
+// lookup resolves a skill name (case-insensitively) and applies the session
+// filter. A hidden skill is indistinguishable from an unknown one.
+func (t *LazySkillTool) lookup(name, sessionID string) (*skills.Entry, bool) {
+	entry, ok := t.resolve(name)
+	if !ok || !t.visibleTo(sessionID, entry) {
+		return nil, false
+	}
+	return entry, true
+}
+
+func (t *LazySkillTool) resolve(name string) (*skills.Entry, bool) {
 	if entry, ok := t.index.Get(name); ok {
 		return entry, true
 	}
@@ -181,6 +206,15 @@ func (t *LazySkillTool) lookup(name string) (*skills.Entry, bool) {
 		}
 	}
 	return nil, false
+}
+
+// visibleTo reports whether the session may use entry. An empty session id or
+// a nil filter means visible (v1.27 behavior).
+func (t *LazySkillTool) visibleTo(sessionID string, entry *skills.Entry) bool {
+	if t.sessionFilter == nil || sessionID == "" || entry == nil {
+		return true
+	}
+	return t.sessionFilter(sessionID, entry)
 }
 
 func (t *LazySkillTool) Metadata() types.ToolMetadata {

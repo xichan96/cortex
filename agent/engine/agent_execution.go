@@ -1226,7 +1226,7 @@ func (ae *AgentEngine) prepareMessages(ctx context.Context, input types.AgentInp
 	}
 	systemMessage := ""
 	if config != nil {
-		systemMessage = config.EffectiveSystemMessage()
+		systemMessage = config.EffectiveSystemMessageForSession(ae.SessionID())
 	}
 	estimatedSize := 1 + len(history) + prevMsgs
 	if systemMessage != "" {

@@ -463,10 +463,12 @@ type DinoFactory interface {
 	GetTools() []types.Tool
 	// GetSkills returns metadata only (Name/Description/AllowedTools/Paths).
 	// Skill bodies are lazy: use the "skill" tool or SkillIndex().LoadBody to
-	// read instructions.
+	// read instructions. Like SkillIndex it is the factory-wide view and is not
+	// narrowed by WithSessionSkillFilter.
 	GetSkills() []*Skill
 	// SkillIndex exposes the metadata-only skill index (nil when skills are
-	// not loaded). Bodies are read on demand.
+	// not loaded). Bodies are read on demand. It is not narrowed by
+	// WithSessionSkillFilter; see the method documentation.
 	SkillIndex() *agentskills.Index
 	// ReloadSkills re-scans the configured skill roots; no-op when skills are
 	// not loaded.
@@ -536,6 +538,14 @@ type dinoFactory struct {
 	// (WithSessionToolPolicy). nil keeps Config.Tools / Config.Permission for
 	// every session. The provider is host code: call it without f.mu.
 	sessionToolPolicy SessionToolPolicyProvider
+	// sessionSystemPrompt is the host-injected per-session base system prompt
+	// (WithSessionSystemPrompt). nil keeps Config.SystemPrompt for every
+	// session. The provider is host code: call it without f.mu.
+	sessionSystemPrompt SessionSystemPromptProvider
+	// sessionSkillFilter is the host-injected per-session skill visibility
+	// filter (WithSessionSkillFilter). It narrows the factory-level index on
+	// every request instead of at construction. nil keeps v1.27 behavior.
+	sessionSkillFilter SessionSkillFilter
 	// memoryProvider 调用方注入的 chatstore.Provider（WithMemoryProvider）。
 	// 非 nil 时 CreateSession 跳过 Memory.Type / PersistEnabled 的 provider 构造；
 	// Hybrid（EnableLLMCompress）仍包裹在它外面。
@@ -1084,9 +1094,10 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 }
 
 func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts ...session.Option) (*session.Session, error) {
-	// Resolve the per-session tool policy before taking f.mu: the provider is
-	// host code and may re-enter the factory. nil keeps Config.Tools behavior.
+	// Resolve per-session host providers before taking f.mu: they are host code
+	// and may re-enter the factory. nil keeps the factory-wide behavior.
 	toolPolicy := f.resolveSessionToolPolicy(sessionID)
+	basePrompt, hasBasePrompt := f.resolveSessionSystemPrompt(sessionID)
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -1109,7 +1120,7 @@ func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts 
 	// 顺序为 SYSTEM/APPEND → context 文件 → 会话额外要求。技能索引只含元数据，
 	// 由 SystemPromptProvider 在每次 LLM 请求时追加在末尾（见
 	// dino/skill_lazy.go），因此 ReloadSkills 后活跃会话下一轮就能看到新目录。
-	systemPrompt := f.composeSystemPrompt(cfg.ExtraSystemPrompt)
+	systemPrompt := f.composeSystemPromptWithBase(cfg.ExtraSystemPrompt, basePrompt, hasBasePrompt)
 	// 长期记忆 user 全局合并（P3.2）：
 	//   - UserMergeEnabled=true 时，把 session 归属到 user（WithUserID > DefaultUserID
 	//     > "default"），写 metadata 'user_id'（INSERT OR IGNORE 固化）；失败仅记日志，
@@ -1144,7 +1155,13 @@ func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts 
 	// 技能索引：仅 name/description/location + 约束元数据；正文由 "skill" 工具
 	// 按需读取。Provider 在每次请求时重新渲染，目录变更不需要重建会话。
 	agentConfig.SystemMessage = systemPrompt
+	// The legacy no-arg provider stays installed for callers without a session
+	// id (token estimation); the session-aware provider, when a filter is
+	// configured, takes precedence in the engine and renders the filtered view.
 	agentConfig.SystemPromptProvider = f.skillIndexPrompt
+	if f.sessionSkillFilter != nil {
+		agentConfig.SystemPromptProviderWithSession = f.skillIndexPromptForSession
+	}
 	agentConfig.MaxIterations = f.config.MaxIterations
 	agentConfig.MaxToolCallsPerRound = f.config.MaxToolCallsPerRound
 	agentConfig.Timeout = f.config.Timeout

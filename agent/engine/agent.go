@@ -250,7 +250,7 @@ func (ae *AgentEngine) getModelName() string {
 
 func (ae *AgentEngine) getSystemMessage() string {
 	if c := ae.getConfig(); c != nil {
-		return c.EffectiveSystemMessage()
+		return c.EffectiveSystemMessageForSession(ae.SessionID())
 	}
 	return ""
 }
