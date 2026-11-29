@@ -59,7 +59,7 @@ Dino 在核心 Cortex 代理能力的基础上，添加了专为生产环境设�
 
 ### 宿主嵌入 Dino（`hostconfig`、`mem`、`pkg`）
 - **`dino/hostconfig`**：面向宿主 YAML 的 **mapstructure 类型**（如 `HostAppConfig`、cortex/工具/MCP 片段）、**`CoalesceDinoFromHost`**（合并进 `dino.Config`）、**`ExpandConfigPath`**、MCP 条目写入 **`dino.MCP`**（`MergeMCPServersIntoDino`），以及 **`ListMCPTools` / `ListMCPToolsFromToolConfigs`**（能力发现）。**不** import goclaw。
-- **`dino/mem`**：基于会话 SQLite + `memkit` 的 **memory ingest 循环** 与 **memory 工具** 装配；由宿主注入 LLM、路径、日志等。
+- **`dino/mem`**：基于 `memkit` 的 **memory ingest 循环** 与 **memory 工具** 装配。会话数据默认读 cortex 自己的 chat SQLite，也可由宿主注入 **`mem.IngestSource`**（如 Dojo 的 MySQL）；**`DisableIngest`** 用于多工厂部署时只让一个工厂跑 Phase 1。LLM、路径、日志等由宿主注入。
 - **`dino/pkg`**：与配置无关的小工具，例如 **用户回显跳过**（`MarkPendingUserEcho` / `TakePendingUserEchoMatch`）和 **按会话 id 绑定的调度器工具**。
 
 ---
