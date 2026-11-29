@@ -27,6 +27,7 @@ func RunIngestLoop(ctx context.Context, opts IngestLoopOptions) {
 	if interval < 5*time.Second {
 		interval = 2 * time.Minute
 	}
+	opts.Stats.loopStarted(interval)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -34,6 +35,7 @@ func RunIngestLoop(ctx context.Context, opts IngestLoopOptions) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			opts.Stats.tick()
 			enabled, batch, minNew, rt := opts.TickParams()
 			if !enabled {
 				continue

@@ -12,6 +12,12 @@ func TestIngestStatsRecorderSnapshot(t *testing.T) {
 		t.Fatalf("fresh snapshot = %+v", got)
 	}
 	now := time.Now()
+	r.loopStarted(2 * time.Minute)
+	r.tick()
+	r.tick()
+	if got := r.Snapshot(); got.Ticks != 2 || got.IntervalSeconds != 120 {
+		t.Fatalf("loop stats = %+v", got)
+	}
 	r.begin(now)
 	if got := r.Snapshot(); !got.Running || got.RunningSince.IsZero() {
 		t.Fatalf("running snapshot = %+v", got)
