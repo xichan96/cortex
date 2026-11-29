@@ -79,7 +79,7 @@ func (b *approvalStoreBroker) Request(ctx context.Context, req approval.Approval
 		}
 		argsJSON = string(data)
 	}
-	approved, err := b.store.RequestApproval(ctx, req.SessionID, req.ToolName, argsJSON)
+	approved, reason, err := b.store.RequestApprovalWithReason(ctx, req.SessionID, req.ToolName, argsJSON)
 	if err != nil {
 		return approval.ApprovalResponse{}, err
 	}
@@ -91,11 +91,14 @@ func (b *approvalStoreBroker) Request(ctx context.Context, req approval.Approval
 			Remember: scope.Rememberable(),
 		}, nil
 	}
+	if reason == "" {
+		reason = "approval denied"
+	}
 	return approval.ApprovalResponse{
 		Decision: approval.ActionDeny,
 		Scope:    scope,
 		Remember: scope.Rememberable(),
-		Reason:   "approval denied",
+		Reason:   reason,
 	}, nil
 }
 

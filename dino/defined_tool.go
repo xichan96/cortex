@@ -229,7 +229,7 @@ func DefinedToolFromJSON(jsonStr string) (*DefinedTool, error) {
 // RequestApproval returns ErrApprovalNotAvailable immediately.
 type ApprovalStore struct {
 	mu      sync.Mutex
-	pending map[string]chan bool
+	pending map[string]chan approvalReply
 	sender  ApprovalSender
 	timeout time.Duration
 	// emitters 按 sessionID 暴露审批请求事件的能力（由 factory 注入）。
@@ -237,6 +237,15 @@ type ApprovalStore struct {
 	// 只有 SendToolApprovalRequest 回调的话，请求是发给了「某个 sender」，
 	// 而上层协议层无从得知。
 	emitters map[string]func(requestID, toolName, arguments string)
+}
+
+// approvalReply is the decision delivered to a waiting RequestApproval call.
+// Reason is host-provided and only meaningful for denials; it is surfaced to
+// the model by the pipeline authorizer so a blocked tool call can explain why
+// (for example "command needs write permission; use the Write tool").
+type approvalReply struct {
+	approved bool
+	reason   string
 }
 
 type ApprovalSender interface {
@@ -257,7 +266,7 @@ func NewApprovalStore(timeout time.Duration) *ApprovalStore {
 		timeout = 5 * time.Minute
 	}
 	return &ApprovalStore{
-		pending:  make(map[string]chan bool),
+		pending:  make(map[string]chan approvalReply),
 		timeout:  timeout,
 		emitters: make(map[string]func(requestID, toolName, arguments string)),
 	}
@@ -287,15 +296,28 @@ func (s *ApprovalStore) RequestApproval(
 	toolName,
 	arguments string,
 ) (approved bool, err error) {
+	approved, _, err = s.RequestApprovalWithReason(ctx, sessionID, toolName, arguments)
+	return approved, err
+}
+
+// RequestApprovalWithReason is RequestApproval plus the host's denial reason.
+// A sender that only knows yes/no (Respond) yields an empty reason, preserving
+// the v1.29 behavior for every existing caller.
+func (s *ApprovalStore) RequestApprovalWithReason(
+	ctx context.Context,
+	sessionID,
+	toolName,
+	arguments string,
+) (approved bool, reason string, err error) {
 	s.mu.Lock()
 	sender := s.sender
 	s.mu.Unlock()
 	if sender == nil {
-		return false, ErrApprovalNotAvailable
+		return false, "", ErrApprovalNotAvailable
 	}
 
 	requestID := generateRequestID()
-	ch := make(chan bool, 1)
+	ch := make(chan approvalReply, 1)
 
 	s.mu.Lock()
 	s.pending[requestID] = ch
@@ -327,13 +349,13 @@ func (s *ApprovalStore) RequestApproval(
 	// 没有人工答复就绝不往下执行（宁可卡住，也不静默执行危险操作）。
 	if s.timeout <= 0 {
 		select {
-		case approved = <-ch:
+		case reply := <-ch:
 			cleanup()
-			sender.SendToolApprovalResponse(sessionID, requestID, toolName, approved)
-			return approved, nil
+			sender.SendToolApprovalResponse(sessionID, requestID, toolName, reply.approved)
+			return reply.approved, reply.reason, nil
 		case <-ctx.Done():
 			cleanup()
-			return false, ctx.Err()
+			return false, "", ctx.Err()
 		}
 	}
 
@@ -341,16 +363,16 @@ func (s *ApprovalStore) RequestApproval(
 	defer timer.Stop()
 
 	select {
-	case approved = <-ch:
+	case reply := <-ch:
 		cleanup()
-		sender.SendToolApprovalResponse(sessionID, requestID, toolName, approved)
-		return approved, nil
+		sender.SendToolApprovalResponse(sessionID, requestID, toolName, reply.approved)
+		return reply.approved, reply.reason, nil
 	case <-ctx.Done():
 		cleanup()
-		return false, ctx.Err()
+		return false, "", ctx.Err()
 	case <-timer.C:
 		cleanup()
-		return false, ErrApprovalTimeout
+		return false, "", ErrApprovalTimeout
 	}
 }
 
@@ -367,6 +389,13 @@ var approvalRespondTimeout = 5 * time.Second
 // select-default drop, it blocks (up to approvalRespondTimeout) so a response
 // is never silently lost while the waiter is still alive.
 func (s *ApprovalStore) Respond(requestID string, approved bool) bool {
+	return s.RespondWithReason(requestID, approved, "")
+}
+
+// RespondWithReason is Respond plus an optional denial reason. The reason is
+// returned by RequestApprovalWithReason and included in the blocked tool
+// result by the pipeline authorizer (empty keeps the generic message).
+func (s *ApprovalStore) RespondWithReason(requestID string, approved bool, reason string) bool {
 	s.mu.Lock()
 	ch := s.pending[requestID]
 	s.mu.Unlock()
@@ -375,7 +404,7 @@ func (s *ApprovalStore) Respond(requestID string, approved bool) bool {
 		return false // unknown / already cleaned up
 	}
 	select {
-	case ch <- approved:
+	case ch <- approvalReply{approved: approved, reason: reason}:
 		return true
 	case <-time.After(approvalRespondTimeout):
 		logger.Warn("[ApprovalStore] approval response timed out",
@@ -390,11 +419,11 @@ func (s *ApprovalStore) Clear() {
 	defer s.mu.Unlock()
 	for _, ch := range s.pending {
 		select {
-		case ch <- false:
+		case ch <- approvalReply{}:
 		default:
 		}
 	}
-	s.pending = make(map[string]chan bool)
+	s.pending = make(map[string]chan approvalReply)
 }
 
 type ApprovalTool struct {

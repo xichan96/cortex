@@ -495,6 +495,10 @@ type DinoFactory interface {
 	GetPlannerConfig() *PlannerModeConfig
 	Budget() Budget
 	RespondToolApproval(requestID string, approved bool)
+	// RespondToolApprovalWithReason is RespondToolApproval plus a denial reason.
+	// The pipeline authorizer surfaces a non-empty reason to the model as the
+	// blocked tool result. Empty reason keeps the generic "approval denied".
+	RespondToolApprovalWithReason(requestID string, approved bool, reason string)
 	SaveSessionSnapshot(ctx context.Context, sessionID string, dir string) (string, error)
 	RestoreSessionSnapshot(ctx context.Context, sessionID string, snapPath string) error
 	// ExportSessionTranscript writes the session's current chat history as a
@@ -1755,8 +1759,12 @@ func (f *dinoFactory) GetSkills() []*Skill {
 }
 
 func (f *dinoFactory) RespondToolApproval(requestID string, approved bool) {
+	f.RespondToolApprovalWithReason(requestID, approved, "")
+}
+
+func (f *dinoFactory) RespondToolApprovalWithReason(requestID string, approved bool, reason string) {
 	if f.approvalStore != nil {
-		f.approvalStore.Respond(requestID, approved)
+		f.approvalStore.RespondWithReason(requestID, approved, reason)
 	}
 }
 
