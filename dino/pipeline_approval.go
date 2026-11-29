@@ -229,6 +229,90 @@ type permissionAuthorizer struct {
 	// deny blocks, ask routes to the same broker, allow keeps the ruleset's
 	// action. nil disables it.
 	commandPolicy CommandPolicy
+	// sessionToolPolicy resolves a per-session ruleset (WithSessionToolPolicy).
+	// nil keeps evaluator, the construction-time Config snapshot, for every
+	// session: the old path takes no lock and allocates nothing.
+	sessionToolPolicy SessionToolPolicyProvider
+	// policyMu guards policyEvaluators. It is a leaf lock: host providers run
+	// outside it. A provider returning nil caches evaluator (the
+	// construction-time Config snapshot), so cached nil only ever means the
+	// authorizer itself has no evaluator and must fail closed.
+	policyMu         sync.RWMutex
+	policyEvaluators map[string]*permission.Evaluator
+}
+
+// setSessionToolPolicy installs (or clears) the per-session policy resolver and
+// drops any cached evaluators. Called at factory-option time, before sessions
+// can issue calls.
+func (a *permissionAuthorizer) setSessionToolPolicy(provider SessionToolPolicyProvider) {
+	if a == nil {
+		return
+	}
+	a.policyMu.Lock()
+	a.sessionToolPolicy = provider
+	a.policyEvaluators = nil
+	a.policyMu.Unlock()
+}
+
+// evaluatorFor returns the evaluator for one session. Without a provider it
+// returns the construction-time evaluator directly, so the legacy path is
+// unchanged. With a provider the resolved policy is cached per session; the
+// host provider is invoked without holding policyMu.
+func (a *permissionAuthorizer) evaluatorFor(sessionID string) *permission.Evaluator {
+	if a == nil {
+		return nil
+	}
+	if a.sessionToolPolicy == nil {
+		return a.evaluator
+	}
+
+	a.policyMu.RLock()
+	evaluator, ok := a.policyEvaluators[sessionID]
+	a.policyMu.RUnlock()
+	if ok {
+		return evaluator
+	}
+
+	// Resolve outside the lock: providers are host code and may be slow or
+	// re-enter the factory. Concurrent calls for the same session may both
+	// resolve; the first cached result wins. A nil policy falls back to the
+	// construction-time Config evaluator.
+	resolved := a.evaluator
+	if policy := a.sessionToolPolicy(sessionID); policy != nil {
+		resolved = permission.NewEvaluator(policy.ruleset())
+	}
+
+	a.policyMu.Lock()
+	if cached, ok := a.policyEvaluators[sessionID]; ok {
+		a.policyMu.Unlock()
+		return cached
+	}
+	if a.policyEvaluators == nil {
+		a.policyEvaluators = make(map[string]*permission.Evaluator)
+	}
+	a.policyEvaluators[sessionID] = resolved
+	a.policyMu.Unlock()
+	return resolved
+}
+
+// forgetSessionToolPolicy drops the cached evaluator for a closed session (and
+// resets the cache wholesale for CloseAll/Shutdown).
+func (a *permissionAuthorizer) forgetSessionToolPolicy(sessionID string) {
+	if a == nil || a.sessionToolPolicy == nil {
+		return
+	}
+	a.policyMu.Lock()
+	delete(a.policyEvaluators, sessionID)
+	a.policyMu.Unlock()
+}
+
+func (a *permissionAuthorizer) forgetAllSessionToolPolicies() {
+	if a == nil || a.sessionToolPolicy == nil {
+		return
+	}
+	a.policyMu.Lock()
+	a.policyEvaluators = nil
+	a.policyMu.Unlock()
 }
 
 // setScopes hot-updates the scopes offered to the broker.
@@ -303,13 +387,20 @@ func (a *permissionAuthorizer) Authorize(ctx context.Context, c *pipeline.Call) 
 		name = c.Name
 		sessionID = c.SessionID
 	}
-	if a == nil || a.evaluator == nil {
+	if a == nil {
+		return pipeline.Block("denied by permission: " + name), nil
+	}
+	// Resolve by SessionID when a per-session policy provider is installed.
+	// Without one this is the construction-time snapshot: no lock, no
+	// allocation, exactly the old path.
+	evaluator := a.evaluatorFor(sessionID)
+	if evaluator == nil {
 		return pipeline.Block("denied by permission: " + name), nil
 	}
 	// Evaluate by tool name, exactly like CreateSession's expose/deny filter.
 	// Argument-level checks (workspace paths, .env reads) stay with the path
 	// approval wrappers so both gates agree.
-	action := a.evaluator.Evaluate(name, nil)
+	action := evaluator.Evaluate(name, nil)
 	// A tool-name deny is final: the command policy cannot relax it.
 	if action == permission.ActionDeny {
 		return pipeline.Block("denied by permission: " + name), nil

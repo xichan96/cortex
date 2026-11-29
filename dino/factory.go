@@ -532,6 +532,10 @@ type dinoFactory struct {
 	longTermMem          *dinoMem.LongTermMem // 长期记忆子系统句柄（nil = 未启用）
 	sessionToolsProvider func(sessionID string) []types.Tool
 	hooks                hooks.Hooks
+	// sessionToolPolicy is the host-injected per-session tool policy
+	// (WithSessionToolPolicy). nil keeps Config.Tools / Config.Permission for
+	// every session. The provider is host code: call it without f.mu.
+	sessionToolPolicy SessionToolPolicyProvider
 	// memoryProvider 调用方注入的 chatstore.Provider（WithMemoryProvider）。
 	// 非 nil 时 CreateSession 跳过 Memory.Type / PersistEnabled 的 provider 构造；
 	// Hybrid（EnableLLMCompress）仍包裹在它外面。
@@ -663,9 +667,12 @@ func (f *dinoFactory) GetAgent(name string) (*dinoAgent.Info, bool) {
 	return info, exists
 }
 
-// permissionRuleset is the single construction point for the session permission
-// ruleset. CreateSession (tool exposure filter), the pipeline approval
-// authorizer, and GetParentRuleset all share it so the gates cannot drift.
+// permissionRuleset is the factory-wide construction point for the session
+// permission ruleset. CreateSession (tool exposure filter), the pipeline
+// approval authorizer, and GetParentRuleset all share it so the gates cannot
+// drift. WithSessionToolPolicy can replace it per session (see
+// newSessionEvaluator); GetParentRuleset keeps the factory-wide value because
+// subagent tools are not session-scoped.
 func (f *dinoFactory) permissionRuleset() permission.Ruleset {
 	if len(f.config.Permission) > 0 {
 		return permission.Merge(permission.FromConfig(f.config.Permission), permission.DefaultRuleset())
@@ -1077,6 +1084,10 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 }
 
 func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts ...session.Option) (*session.Session, error) {
+	// Resolve the per-session tool policy before taking f.mu: the provider is
+	// host code and may re-enter the factory. nil keeps Config.Tools behavior.
+	toolPolicy := f.resolveSessionToolPolicy(sessionID)
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -1279,7 +1290,7 @@ func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts 
 	sessionTools := f.tools.GetAllVisible()
 
 	logger.Info("[DinoFactory] Total tools in registry", slog.Int("count", len(sessionTools)))
-	evaluator := permission.NewEvaluator(f.permissionRuleset())
+	evaluator := f.newSessionEvaluator(toolPolicy)
 	senderAdapter := &toolEventSenderAdapter{sender: f.streamSender}
 	var wrappedTools []types.Tool
 	needApproval := make(map[string]bool)
@@ -1610,6 +1621,10 @@ func (f *dinoFactory) CloseSession(sessionID string) {
 	// with the session.
 	f.skillGrants.Reset(sessionID)
 	f.forgetSessionApprovals(sessionID)
+	// Per-session tool-policy evaluator cache dies with the session too.
+	if f.approvalAuthorizer != nil {
+		f.approvalAuthorizer.forgetSessionToolPolicy(sessionID)
+	}
 	// Transcript 实时双写：flush + fsync + 释放文件锁。只取 transcriptMu
 	// （叶子锁），不破坏 f.mu 的加锁顺序；sess 缺失时兜底回收残留 writer。
 	f.stopLiveTranscript(sessionID, sess)
@@ -1658,6 +1673,10 @@ func (f *dinoFactory) CloseAll() {
 		sess.Close()
 	}
 	f.sessions = make(map[string]*session.Session)
+	// Per-session tool-policy evaluator cache is no longer reachable.
+	if f.approvalAuthorizer != nil {
+		f.approvalAuthorizer.forgetAllSessionToolPolicies()
+	}
 	for sid, mb := range f.sessionMailboxes {
 		mb.Drop()
 		delete(f.sessionMailboxes, sid)
@@ -1885,6 +1904,9 @@ func (f *dinoFactory) Shutdown(ctx context.Context) error {
 			sess.Close()
 		}
 		f.sessions = make(map[string]*session.Session)
+		if f.approvalAuthorizer != nil {
+			f.approvalAuthorizer.forgetAllSessionToolPolicies()
+		}
 
 		// Transcript 实时双写：buffer 仍可读，sync + fsync 后关闭文件。
 		f.stopAllLiveTranscripts()
