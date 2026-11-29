@@ -480,6 +480,10 @@ type DinoFactory interface {
 	// unknown, or it declares no allowed-tools).
 	GrantSkillAllowedTools(sessionID, name string) bool
 	GetToolPipeline() *pipeline.Pipeline
+	// SetApprovalScope hot-updates the scope offered for approval decisions
+	// (once/session/workspace/always). It is a no-op when the pipeline is not
+	// in approval mode; an empty scope means once.
+	SetApprovalScope(scope string) error
 	Shutdown(ctx context.Context) error
 	GetLLMProvider() types.LLMProvider
 	// LongTermMemory returns the long-term memory subsystem, or nil when LTM is
@@ -1575,8 +1579,10 @@ func (f *dinoFactory) CloseSession(sessionID string) {
 	} else {
 		f.detachExtensionEvents(sessionID, nil)
 	}
-	// Skill-derived pre-approvals die with the session.
+	// Skill-derived pre-approvals and session-scoped approval decisions die
+	// with the session.
 	f.skillGrants.Reset(sessionID)
+	f.forgetSessionApprovals(sessionID)
 	// Transcript 实时双写：flush + fsync + 释放文件锁。只取 transcriptMu
 	// （叶子锁），不破坏 f.mu 的加锁顺序；sess 缺失时兜底回收残留 writer。
 	f.stopLiveTranscript(sessionID, sess)
