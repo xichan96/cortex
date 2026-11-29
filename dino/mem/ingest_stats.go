@@ -10,8 +10,12 @@ import (
 type IngestStats struct {
 	LastRunAt      time.Time `json:"last_run_at"`
 	LastDurationMS int64     `json:"last_duration_ms"`
-	LastError      string    `json:"last_error,omitempty"`
-	Runs           int64     `json:"runs"`
+	// Running 当前是否有一次运行尚未结束；长任务（大量会话抽取）可能持续数分钟，
+	// UI 需要知道「没计数」是在跑而不是坏了。
+	Running      bool      `json:"running"`
+	RunningSince time.Time `json:"running_since,omitzero"`
+	LastError    string    `json:"last_error,omitempty"`
+	Runs         int64     `json:"runs"`
 	// Sessions 最近一次运行扫描的会话数（累计在各 Runs 里）。
 	Sessions int64 `json:"sessions"`
 	// Batches 实际处理了增量批次的会话数（达到 min_new 的数量）。
@@ -60,6 +64,17 @@ type ingestRun struct {
 	sessionErrors int64
 }
 
+// begin 标记一次运行开始（长任务期间 Snapshot 也能看到进度）。
+func (r *IngestStatsRecorder) begin(at time.Time) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.snap.Running = true
+	r.snap.RunningSince = at
+	r.mu.Unlock()
+}
+
 func (r *IngestStatsRecorder) record(run ingestRun) {
 	if r == nil {
 		return
@@ -67,6 +82,8 @@ func (r *IngestStatsRecorder) record(run ingestRun) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	s := &r.snap
+	s.Running = false
+	s.RunningSince = time.Time{}
 	s.Runs++
 	s.LastRunAt = run.at
 	s.LastDurationMS = run.duration.Milliseconds()
