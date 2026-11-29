@@ -244,3 +244,29 @@ func TestGrepRespectsGitignore(t *testing.T) {
 		t.Errorf("Grep must respect .gitignore, got: %q", out)
 	}
 }
+
+// TestGrep_RelativeWorkspaceRoot 回归：workspace 是相对路径时，省略 path 不能
+// 把 workspace 再拼一次。
+func TestGrep_RelativeWorkspaceRoot(t *testing.T) {
+	parent := t.TempDir()
+	writeFixture(t, filepath.Join(parent, "ws"), "a.txt", "alpha\n")
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(old) })
+	if err := os.Chdir(parent); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := NewGrepTool("ws").(*GrepTool)
+	res, err := tool.Execute(context.Background(), map[string]interface{}{
+		"pattern": "alpha", "output_mode": "files_with_matches",
+	})
+	if err != nil {
+		t.Fatalf("Grep: %v", err)
+	}
+	if out, ok := res.(string); !ok || !strings.Contains(out, "a.txt") {
+		t.Fatalf("Grep relative workspace = %#v, want a.txt", res)
+	}
+}

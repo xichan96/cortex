@@ -2,7 +2,9 @@ package search
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -126,4 +128,25 @@ func containsLine(s, want string) bool {
 		}
 	}
 	return false
+}
+
+// TestGlob_RelativeWorkspaceRoot 回归：workspace 是相对路径时，省略 path 不能
+// 把 workspace 再拼一次（线上 /go/bin/data/agent/workspace 被拼成双层）。
+func TestGlob_RelativeWorkspaceRoot(t *testing.T) {
+	parent := t.TempDir()
+	writeFixture(t, filepath.Join(parent, "ws"), "a/b.go", "package b")
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(old) })
+	if err := os.Chdir(parent); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := NewGlobTool("ws").(*GlobTool)
+	out := runGlob(t, tool, map[string]interface{}{"pattern": "**/*.go"})
+	if !strings.Contains(out, "a/b.go") {
+		t.Fatalf("Glob relative workspace = %q, want a/b.go", out)
+	}
 }
