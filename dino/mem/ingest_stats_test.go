@@ -12,6 +12,10 @@ func TestIngestStatsRecorderSnapshot(t *testing.T) {
 		t.Fatalf("fresh snapshot = %+v", got)
 	}
 	now := time.Now()
+	r.begin(now)
+	if got := r.Snapshot(); !got.Running || got.RunningSince.IsZero() {
+		t.Fatalf("running snapshot = %+v", got)
+	}
 	r.record(ingestRun{
 		at: now, duration: 1500 * time.Millisecond,
 		sessions: 3, batches: 2, messages: 5, memoriesAdded: 1,
@@ -21,7 +25,7 @@ func TestIngestStatsRecorderSnapshot(t *testing.T) {
 	if got.Runs != 1 || got.LastRunAt.IsZero() || got.LastDurationMS != 1500 ||
 		got.Sessions != 3 || got.Batches != 2 || got.Messages != 5 ||
 		got.MemoriesAdded != 1 || got.LLMDisabled != 1 || got.SessionErrors != 1 ||
-		got.LastError != "" {
+		got.LastError != "" || got.Running || !got.RunningSince.IsZero() {
 		t.Fatalf("snapshot = %+v", got)
 	}
 

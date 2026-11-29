@@ -41,6 +41,7 @@ type sessionIngestResult struct {
 // 单会话失败不会中断其它会话。
 func runIngestOnce(ctx context.Context, log *slog.Logger, newLLM func(context.Context, IngestRuntime) (types.LLMProvider, error), dir, sqliteFile string, batchMax, minNew int, rt IngestRuntime, stats *IngestStatsRecorder) (runErr error) {
 	started := time.Now()
+	stats.begin(started)
 	var sessions []string
 	var batches, messages, added, llmDisabled, sessionErrors atomic.Int64
 	defer func() {
