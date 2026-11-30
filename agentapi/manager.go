@@ -202,6 +202,8 @@ func (m *Manager) pump(ls *liveSession) {
 
 func (m *Manager) mapper(ls *liveSession) *sessionproto.EventMapper {
 	mapper := sessionproto.NewEventMapper(ls.conv.ID, ls.userID)
+	mapper.SuppressApprovalUI = m.opts.SuppressApprovalUI
+	mapper.ApprovalScope = m.opts.ApprovalScope
 	mapper.Bind(sessionproto.MapperContext{
 		Create: func(parts []sessionproto.AgentMessagePart) (*sessionproto.OutboundMessage, error) {
 			row := &sessionproto.Message{

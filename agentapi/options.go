@@ -107,7 +107,11 @@ type Options struct {
 	WSUpgrader *websocket.Upgrader
 	// RoundIdleTimeout finalizes a live round that produced no events for this
 	// long. Zero uses 12 minutes.
-	RoundIdleTimeout time.Duration
+	// SuppressApprovalUI mirrors Dojo's auto mode: policy decisions are made
+	// by the host and should not produce approval.request cards.
+	SuppressApprovalUI bool
+	ApprovalScope      string
+	RoundIdleTimeout   time.Duration
 	// BasePath is only used by hosts that mount the handler themselves; it is
 	// not stripped by the handler.
 	BasePath string
