@@ -2,6 +2,7 @@ package agentapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -193,10 +194,18 @@ func (m *Manager) mapper(ls *liveSession) *sessionproto.EventMapper {
 			return m.opts.Store.UpdateState(ctx, id, state, reason)
 		},
 		OnUsage: func(tokens int64) {
-			if m.opts.Extensions == nil {
-				return
+			msgID := ""
+			if round := ls.state.Current(); round != nil {
+				msgID = round.MessageID()
 			}
-			m.opts.Extensions.OnUsage(context.Background(), ls.conv, Usage{Tokens: tokens})
+			if msgID != "" {
+				if raw, err := json.Marshal(map[string]any{"tokens": tokens}); err == nil {
+					_ = m.opts.Store.UpdateUsage(context.Background(), msgID, string(raw))
+				}
+			}
+			if m.opts.Extensions != nil {
+				m.opts.Extensions.OnUsage(context.Background(), ls.conv, Usage{Tokens: tokens})
+			}
 		},
 		OnRoundEnd: func(state, reason string) {
 			release := ls.state.End(ls.state.Current())
