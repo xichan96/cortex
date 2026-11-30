@@ -1,4 +1,4 @@
-package agentapi
+package conversation
 
 import (
 	"encoding/json"
