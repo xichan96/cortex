@@ -31,6 +31,8 @@ type Message struct {
 	State          string     `json:"state"`
 	Reason         string     `json:"reason,omitempty"`
 	Usage          string     `json:"usage,omitempty"`
+	ReplyTo        string     `json:"reply_to,omitempty"`
+	RegenerateOf   string     `json:"regenerate_of,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
 	DeletedAt      *time.Time `json:"deleted_at,omitempty"`
