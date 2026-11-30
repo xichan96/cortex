@@ -341,15 +341,11 @@ func main() {
 | 目录 | 工具名 |
 |------|--------|
 | `fs/` | `Read`、`Write`、`Edit`、`file` |
-| `search/` | `Glob`、`Grep`、`codesearch`（当前为占位实现） |
+| `search/` | `Glob`、`Grep` |
 | `runtime/` | `command`（本地 Shell）、`question`（向用户澄清）、`job_kill`、`job_output`（后台命令任务） |
 | `task/` | `todo`（进程内任务：ID、pending / in_progress / completed / cancelled，支持列出与更新） |
-| `net/` | `ssh`、`net_check`（连通性检测） |
 | `web/` | `WebSearch`、`WebFetch` |
-| `system/` | `get_time`、`http_request` |
-| `email/` | `send_email` |
-| `math/` | `math_calculate` |
-| `docker/` | `docker_list_containers`、`docker_inspect_container`、`docker_container_logs`、`docker_exec`、`docker_create_container`、`docker_start_container`、`docker_stop_container`、`docker_restart_container`、`docker_remove_container`、`docker_pull_image` |
+| `system/` | `get_time` |
 | `mcp/` | `mcp_client`（连接外部 MCP Server） |
 
 ### 自定义工具

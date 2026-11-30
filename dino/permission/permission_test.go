@@ -119,9 +119,8 @@ func TestBuildAgentRulesetExplore(t *testing.T) {
 		"Glob":       true,
 		"Bash":       true,
 		"WebFetch":   true,
-		"WebSearch":  true,
-		"codesearch": true,
-		"read":       true,
+		"WebSearch": true,
+		"read":      true,
 	}
 
 	for _, rule := range rs {

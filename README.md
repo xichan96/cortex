@@ -41,7 +41,7 @@ Designed for production environments, CORTEX prioritizes reliability, configurab
 - **Broad LLM Support**: Two wire protocols — OpenAI-compatible chat completions (OpenAI, DeepSeek, Volcengine, local gateways: configure `BaseURL` + `Model`) and native Anthropic Messages.
 - **Multi-Modal Native**: Effortlessly process and generate text, images, and other media formats.
 - **Dynamic Skills**: File-system-based skills with lazy loading; YAML frontmatter supports `paths`, `when_to_use`, and `allowed_tools`, with path-Glob filtering (`doublestar`) and optional symlink resolve / real-path dedupe in the loader.
-- **Extensible Tooling**: `agent/tools/builtin` spans fs, search, shell/background jobs, net/web, Docker, email, math, and `mcp_client`; register custom `types.Tool` as needed.
+- **Extensible Tooling**: `agent/tools/builtin` spans fs, search, shell/background jobs, web, tasks, and `mcp_client`; register custom `types.Tool` as needed.
 - **Real-Time Streaming**: Full support for response streaming, enabling interactive, low-latency user experiences.
 - **Hybrid Memory Architecture**: Full history plus rolling summaries, with asynchronous compression (mutex-serialized, turn-aware via `CompactAfterTurns`) so compress work does not overlap. Prompt assembly can trim recent chat to a rough token budget (`MaxBudgetTokens`, `RemainPromptTokens`). Providers may expose cheap `StoredMessageCount` for smarter gating. Compatible with LangChain, MongoDB, Redis, MySQL, and SQLite.
 - **Granular Configuration**: Extensive options to fine-tune agent behavior and performance.
@@ -319,15 +319,11 @@ Builtins live under `agent/tools/builtin/` by package; register `types.Tool` ins
 | Package | Tool names |
 |---------|------------|
 | `fs/` | `Read`, `Write`, `Edit`, `file` |
-| `search/` | `Glob`, `Grep`, `codesearch` (placeholder) |
+| `search/` | `Glob`, `Grep` |
 | `runtime/` | `command`, `question`, `job_kill`, `job_output` |
 | `task/` | `todo` (in-process tasks: IDs, pending / in_progress / completed / cancelled, list & update) |
-| `net/` | `ssh`, `net_check` |
 | `web/` | `WebSearch`, `WebFetch` |
-| `system/` | `get_time`, `http_request` |
-| `email/` | `send_email` |
-| `math/` | `math_calculate` |
-| `docker/` | `docker_list_containers`, `docker_inspect_container`, `docker_container_logs`, `docker_exec`, `docker_create_container`, `docker_start_container`, `docker_stop_container`, `docker_restart_container`, `docker_remove_container`, `docker_pull_image` |
+| `system/` | `get_time` |
 | `mcp/` | `mcp_client` |
 
 ### Custom Tools

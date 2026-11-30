@@ -49,16 +49,14 @@ Dino extends the core Cortex agent capabilities with advanced features designed 
 - Auto-approval option for trusted workflows
 - Plan visualization through events
 
-### Long-running tasks & harness (`dino/task`, `dino/runner`)
+### Long-running tasks (`dino/task`)
 - **`dino/task`**: neutral types (`Task`, `TaskConfig`, `StopReason`, checkpoint `TaskSession`, `SessionSwapper`, …)
-- **`dino/runner`**: `DefaultTaskEngine` wired to `dino/harness` (verify, stall, multi-outer iterations), shell/text/LLM verifiers, in-memory and blob-backed `SessionStore` implementations
 
 ### Chat history vs structured memory (naming)
 - **`dino/chatstore`**: per-session **chat transcript** `Provider` for the factory (`OpenSharedChatStore`, SQLite / in-memory backends)
 - **`pkg/memkit`**: **preferences, knowledge, index, PageIndex** — structured memory; complements `chatstore`, different role
 
-### Embedding Dino in a host app (`hostconfig`, `mem`, `pkg`)
-- **`dino/hostconfig`**: **mapstructure-friendly** types for a typical host YAML (`HostAppConfig`, cortex/tool/MCP slices), **`CoalesceDinoFromHost`** (merge into `dino.Config`), **`ExpandConfigPath`**, MCP entries → `dino.MCP` (`MergeMCPServersIntoDino`), and **`ListMCPTools` / `ListMCPToolsFromToolConfigs`** for capability discovery. No goclaw import.
+### Embedding Dino in a host app (`mem`, `pkg`)
 - **`dino/mem`**: optional **memory ingest loop** and **memory tool** wiring over `memkit`. Conversation history is read from cortex's own chat SQLite by default, or from a host-supplied **`mem.IngestSource`** (set `MemLongTermConfig.IngestSource`, e.g. for a MySQL-backed host). Host supplies the LLM factory, paths, and logging via options; **`DisableIngest`** keeps Phase 1 running in exactly one factory in multi-factory deployments.
 - **`dino/pkg`**: small **non-config** helpers only, e.g. **user-echo skip** (`MarkPendingUserEcho` / `TakePendingUserEchoMatch`) and **scheduler tools bound to a chat session id**.
 
@@ -243,9 +241,7 @@ dino/
 │   └── planner.go   # Planner helper
 ├── queue/           # Task queue
 ├── task/            # Long-task types (Task, StopReason, SessionStore)
-├── runner/          # Outer-loop engine, verifiers, checkpoint stores
 ├── chatstore/       # Session chat transcript Provider (SQLite / in-memory)
-├── hostconfig/      # Host YAML shapes + CoalesceDinoFromHost + MCP listing helpers
 ├── mem/             # Memory ingest loop + memory tools (host-injected deps)
 ├── pkg/             # Echo-skip + scheduler session tool wrappers
 ├── permission/      # Tool permission

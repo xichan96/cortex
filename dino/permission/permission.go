@@ -96,7 +96,6 @@ func BuildAgentRuleset(mode AgentMode) Ruleset {
 			Rule{Permission: "Bash", Action: ActionAllow},
 			Rule{Permission: "WebFetch", Action: ActionAllow},
 			Rule{Permission: "WebSearch", Action: ActionAllow},
-			Rule{Permission: "codesearch", Action: ActionAllow},
 			Rule{Permission: "read", Action: ActionAllow},
 		)
 	case ModeGeneral:
