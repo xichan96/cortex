@@ -2,6 +2,7 @@ package sessionproto
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"strings"
 
 	"github.com/xichan96/cortex/agent/types"
@@ -10,6 +11,72 @@ import (
 
 // MaxToolOutputRunes is the protocol-level tool result truncation length.
 const MaxToolOutputRunes = 8192
+
+// Thinking markers. Thinking is streamed as a text part with an invisible
+// prefix so it can be stripped from the authoritative body while preserving
+// the part slot during streaming.
+const (
+	TextPartMarker     = "text"
+	ThinkingPartMarker = "thinking"
+	ThinkingPrefix     = "\x00thinking\x00"
+)
+
+// IsThinkingPart reports whether a text part carries thinking content.
+func IsThinkingPart(part AgentMessagePart) bool {
+	return part.Type == AgentPartTypeText && strings.HasPrefix(part.Content, ThinkingPrefix)
+}
+
+// StripThinkingParts removes thinking parts and renumbers the remaining parts.
+// Authoritative bodies (persist/export/fork) use this.
+func StripThinkingParts(parts []AgentMessagePart) []AgentMessagePart {
+	out := make([]AgentMessagePart, 0, len(parts))
+	for _, part := range parts {
+		if IsThinkingPart(part) {
+			continue
+		}
+		part.Idx = len(out)
+		out = append(out, part)
+	}
+	return out
+}
+
+// BlankThinkingParts keeps part slots but clears thinking content. Streaming
+// snapshots use this so later delta part indices stay aligned.
+func BlankThinkingParts(parts []AgentMessagePart) []AgentMessagePart {
+	out := make([]AgentMessagePart, len(parts))
+	copy(out, parts)
+	for i := range out {
+		if IsThinkingPart(out[i]) {
+			out[i].Content = ""
+		}
+		out[i].Idx = i
+	}
+	return out
+}
+
+// MustMarshalParts serializes parts; empty/broken values degrade to [].
+func MustMarshalParts(parts []AgentMessagePart) string {
+	if len(parts) == 0 {
+		return "[]"
+	}
+	encoded, err := json.Marshal(parts)
+	if err != nil {
+		return "[]"
+	}
+	return string(encoded)
+}
+
+// UnrollParts parses stored parts JSON and strips thinking parts.
+func UnrollParts(raw string) []AgentMessagePart {
+	parts := make([]AgentMessagePart, 0)
+	if raw == "" {
+		return parts
+	}
+	if err := json.Unmarshal([]byte(raw), &parts); err != nil || parts == nil {
+		return make([]AgentMessagePart, 0)
+	}
+	return StripThinkingParts(parts)
+}
 
 // ContentOfParts concatenates the text parts of a message.
 func ContentOfParts(parts []AgentMessagePart) string {

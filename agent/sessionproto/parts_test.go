@@ -48,6 +48,34 @@ func TestPartsHelpers(t *testing.T) {
 	}
 }
 
+func TestThinkingParts(t *testing.T) {
+	parts := []AgentMessagePart{
+		{Idx: 0, Type: AgentPartTypeText, Content: ThinkingPrefix + "think"},
+		{Idx: 1, Type: AgentPartTypeText, Content: "answer"},
+	}
+	if !IsThinkingPart(parts[0]) || IsThinkingPart(parts[1]) {
+		t.Fatal("thinking detection")
+	}
+	stripped := StripThinkingParts(parts)
+	if len(stripped) != 1 || stripped[0].Content != "answer" || stripped[0].Idx != 0 {
+		t.Fatalf("stripped = %+v", stripped)
+	}
+	blanked := BlankThinkingParts(parts)
+	if len(blanked) != 2 || blanked[0].Content != "" || blanked[1].Content != "answer" {
+		t.Fatalf("blanked = %+v", blanked)
+	}
+	raw := MustMarshalParts(parts)
+	if raw == "[]" {
+		t.Fatal("marshal failed")
+	}
+	if got := UnrollParts(raw); len(got) != 1 || got[0].Content != "answer" {
+		t.Fatalf("unroll = %+v", got)
+	}
+	if got := UnrollParts("not-json"); len(got) != 0 {
+		t.Fatalf("bad json = %+v", got)
+	}
+}
+
 func TestImageDataURL(t *testing.T) {
 	payload := base64.StdEncoding.EncodeToString([]byte("png"))
 	raw := "data:image/png;base64," + payload
