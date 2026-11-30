@@ -200,8 +200,9 @@ func (m *Manager) pump(ls *liveSession) {
 	m.mu.Unlock()
 }
 
-func (m *Manager) mapper(ls *liveSession) *sessionproto.EventMapper {
+func (m *Manager) mapper(ls *liveSession, regenerateOf string) *sessionproto.EventMapper {
 	mapper := sessionproto.NewEventMapper(ls.conv.ID, ls.userID)
+	mapper.RegenerateOf = regenerateOf
 	suppress, scope := m.opts.SuppressApprovalUI, m.opts.ApprovalScope
 	if as, ok := m.opts.Extensions.(ApprovalSettingsExtension); ok {
 		suppress, scope = as.ApprovalSettings()
@@ -215,6 +216,7 @@ func (m *Manager) mapper(ls *liveSession) *sessionproto.EventMapper {
 				Role:           "assistant",
 				Parts:          sessionproto.MustMarshalParts(parts),
 				State:          sessionproto.AgentMessageStateStreaming,
+				RegenerateOf:   regenerateOf,
 				CreatedAt:      m.now(),
 				UpdatedAt:      m.now(),
 			}
@@ -310,12 +312,22 @@ func (m *Manager) SendMessage(ctx context.Context, userID, convID string, req *s
 	broker.Publish(sessionproto.Persistent(sessionproto.AgentEventMessageNew, convID, row.Seq,
 		sessionproto.MessageNewData{Message: protocolMessage(row, userID)}))
 
-	modelParts := req.Parts
+	if err := m.startRound(ctx, conv, userID, req.Parts, ""); err != nil {
+		return ack, err
+	}
+	return ack, nil
+}
+
+// startRound prepares and feeds one model turn. regenerateOf marks the new
+// assistant message when this is a retry; it is empty for a normal send.
+func (m *Manager) startRound(ctx context.Context, conv *Conversation, userID string, parts []sessionproto.AgentMessagePart, regenerateOf string) error {
+	modelParts := parts
 	var release func()
 	if te, ok := m.opts.Extensions.(TurnExtension); ok {
-		modelParts, release, err = te.PrepareTurn(ctx, conv, userID, req.Parts)
+		var err error
+		modelParts, release, err = te.PrepareTurn(ctx, conv, userID, parts)
 		if err != nil {
-			return ack, err
+			return err
 		}
 	}
 	ls, err := m.liveFor(ctx, conv, userID)
@@ -323,17 +335,20 @@ func (m *Manager) SendMessage(ctx context.Context, userID, convID string, req *s
 		if release != nil {
 			release()
 		}
-		return ack, err
+		return err
 	}
-	if ac, ok := ls.rt.(interface{ AutoCompact(context.Context) error }); ok {
-		_ = ac.AutoCompact(ctx)
+	if !ls.state.Busy() {
+		if ac, ok := ls.rt.(interface{ AutoCompact(context.Context) error }); ok {
+			_ = ac.AutoCompact(ctx)
+		}
 	}
-	mapper := m.mapper(ls)
+	mapper := m.mapper(ls, regenerateOf)
+	broker := m.brokerFor(conv.ID)
 	if !ls.state.Begin(mapper, release) {
 		if release != nil {
 			release()
 		}
-		return ack, fmt.Errorf("%w: conversation is busy", ErrConflict)
+		return fmt.Errorf("%w: conversation is busy", ErrConflict)
 	}
 	mapper.StartRound(broker.Publish)
 	if _, err := ls.rt.Send(ctx, modelParts); err != nil {
@@ -341,9 +356,9 @@ func (m *Manager) SendMessage(ctx context.Context, userID, convID string, req *s
 		if r := ls.state.End(mapper); r != nil {
 			r()
 		}
-		return ack, err
+		return err
 	}
-	return ack, nil
+	return nil
 }
 
 func (m *Manager) MarkRead(ctx context.Context, userID, convID string, seq int64) error {
@@ -368,9 +383,71 @@ func (m *Manager) CancelTurn(ctx context.Context, userID, convID string) error {
 	return ls.rt.Cancel(ctx)
 }
 
-func (m *Manager) Regenerate(context.Context, string, string, string) error { return ErrNotImplemented }
-func (m *Manager) RecallMessage(context.Context, string, string, string) error {
-	return ErrNotImplemented
+// Regenerate starts a new assistant message for the turn that produced or
+// belonged to messageID. The original row is kept; the new assistant row gets
+// regenerate_of=messageID and a fresh seq.
+func (m *Manager) Regenerate(ctx context.Context, userID, convID, messageID string) error {
+	conv, err := m.opts.Store.GetConversation(ctx, userID, convID)
+	if err != nil {
+		return err
+	}
+	original, err := m.opts.Store.GetByID(ctx, convID, messageID)
+	if err != nil {
+		return err
+	}
+	parts, err := m.regenerateParts(ctx, convID, original)
+	if err != nil {
+		return err
+	}
+	return m.startRound(ctx, conv, userID, parts, original.ID)
+}
+
+// regenerateParts picks the input that should be replayed: a user message
+// replays itself, while retrying an assistant (usually failed) message replays
+// the nearest preceding user message. Without that, a retry would feed the
+// model its own partial answer.
+func (m *Manager) regenerateParts(ctx context.Context, convID string, original *sessionproto.Message) ([]sessionproto.AgentMessagePart, error) {
+	parts := sessionproto.UnrollParts(original.Parts)
+	if original.Role != "user" {
+		before := original.Seq
+		rows, _, err := m.opts.Store.GetPage(ctx, convID, nil, &before, 200)
+		if err != nil {
+			return nil, err
+		}
+		for i := len(rows) - 1; i >= 0; i-- {
+			if rows[i].Role == "user" {
+				parts = sessionproto.UnrollParts(rows[i].Parts)
+				break
+			}
+		}
+	}
+	if len(parts) == 0 && original.Content != "" {
+		parts = []sessionproto.AgentMessagePart{{Idx: 0, Type: sessionproto.AgentPartTypeText, Content: original.Content}}
+	}
+	if len(parts) == 0 {
+		return nil, fmt.Errorf("%w: message has no content", ErrInvalid)
+	}
+	return parts, nil
+}
+
+// RecallMessage keeps the seq slot and only changes state, then broadcasts the
+// recall to every subscriber of the conversation.
+func (m *Manager) RecallMessage(ctx context.Context, userID, convID, messageID string) error {
+	if _, err := m.opts.Store.GetConversation(ctx, userID, convID); err != nil {
+		return err
+	}
+	row, err := m.opts.Store.GetByID(ctx, convID, messageID)
+	if err != nil {
+		return err
+	}
+	if row.State == sessionproto.AgentMessageStateRecalled {
+		return nil
+	}
+	if err := m.opts.Store.UpdateState(ctx, messageID, sessionproto.AgentMessageStateRecalled, ""); err != nil {
+		return err
+	}
+	m.brokerFor(convID).Publish(sessionproto.RecallEnvelope(convID, messageID, row.Seq))
+	return nil
 }
 
 func (m *Manager) RespondApproval(requestID string, approved bool) bool {

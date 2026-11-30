@@ -91,6 +91,8 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("DELETE "+h.p("/conversations/{id}"), h.handleDelete)
 	h.mux.HandleFunc("GET "+h.p("/conversations/{id}/messages"), h.handleMessages)
 	h.mux.HandleFunc("POST "+h.p("/conversations/{id}/read"), h.handleRead)
+	h.mux.HandleFunc("POST "+h.p("/conversations/{id}/stop"), h.handleStop)
+	h.mux.HandleFunc("POST "+h.p("/conversations/{id}/questions/{question_id}/answer"), h.handleAnswerQuestion)
 	h.mux.HandleFunc("GET "+h.p("/ws"), h.handleWS)
 }
 
@@ -347,4 +349,55 @@ func (h *Handler) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close()
 	sessionproto.ServeWS(conn, h.opts.WSHost, user, r.URL.Query().Get("v"))
+}
+
+// handleStop cancels the conversation's current turn. It is the HTTP fallback
+// for clients that do not keep a WS connection; the WS message.cancel path is
+// the primary one.
+func (h *Handler) handleStop(w http.ResponseWriter, r *http.Request) {
+	user, err := h.userID(r)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if h.opts.WSHost == nil {
+		h.fail(w, ErrNotImplemented)
+		return
+	}
+	if err := h.opts.WSHost.CancelTurn(r.Context(), user, r.PathValue("id")); err != nil {
+		h.fail(w, err)
+		return
+	}
+	h.ok(w, map[string]any{"stopped": true})
+}
+
+// handleAnswerQuestion is the HTTP fallback for question.respond. The path
+// carries the question id; the body may repeat it (WS shape).
+func (h *Handler) handleAnswerQuestion(w http.ResponseWriter, r *http.Request) {
+	user, err := h.userID(r)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if h.opts.WSHost == nil {
+		h.fail(w, ErrNotImplemented)
+		return
+	}
+	var req sessionproto.QuestionRespondData
+	if err := decodeJSON(r, &req); err != nil {
+		h.fail(w, fmt.Errorf("%w: %v", ErrInvalid, err))
+		return
+	}
+	if req.QuestionID == "" {
+		req.QuestionID = r.PathValue("question_id")
+	}
+	if req.QuestionID == "" {
+		h.fail(w, fmt.Errorf("%w: question_id", ErrInvalid))
+		return
+	}
+	if err := h.opts.WSHost.RespondQuestion(r.Context(), user, r.PathValue("id"), &req); err != nil {
+		h.fail(w, err)
+		return
+	}
+	h.ok(w, map[string]any{"answered": true})
 }

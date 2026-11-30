@@ -50,13 +50,23 @@ func (s *runtimeStore) Append(_ context.Context, conv string, m *sessionproto.Me
 	s.msgs = append(s.msgs, m)
 	return nil
 }
-func (s *runtimeStore) GetByID(context.Context, string, string) (*sessionproto.Message, error) {
+func (s *runtimeStore) GetByID(_ context.Context, conv, id string) (*sessionproto.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if conv != s.conv.ID {
+		return nil, ErrNotFound
+	}
+	for _, m := range s.msgs {
+		if m.ID == id {
+			return m, nil
+		}
+	}
 	return nil, ErrNotFound
 }
 func (s *runtimeStore) GetByClientMsgID(context.Context, string, string) (*sessionproto.Message, error) {
 	return nil, ErrNotFound
 }
-func (s *runtimeStore) GetPage(_ context.Context, _ string, since, _ *int64, limit int) ([]*sessionproto.Message, bool, error) {
+func (s *runtimeStore) GetPage(_ context.Context, _ string, since, before *int64, limit int) ([]*sessionproto.Message, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []*sessionproto.Message{}
@@ -64,7 +74,13 @@ func (s *runtimeStore) GetPage(_ context.Context, _ string, since, _ *int64, lim
 		if since != nil && m.Seq <= *since {
 			continue
 		}
+		if before != nil && m.Seq >= *before {
+			continue
+		}
 		out = append(out, m)
+	}
+	if limit > 0 && len(out) > limit {
+		return out[:limit], true, nil
 	}
 	return out, false, nil
 }
@@ -280,5 +296,110 @@ func TestManagerApprovalSettingsAreResolvedPerRound(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestManagerRegenerateReplaysPrecedingUserMessage(t *testing.T) {
+	store := newRuntimeStore()
+	userRow := &sessionproto.Message{
+		ConversationID: "c1", Role: "user", State: sessionproto.AgentMessageStateFinal,
+		Parts: sessionproto.MustMarshalParts([]sessionproto.AgentMessagePart{
+			{Idx: 0, Type: sessionproto.AgentPartTypeText, Content: "please fix it"},
+		}),
+	}
+	if err := store.Append(context.Background(), "c1", userRow); err != nil {
+		t.Fatal(err)
+	}
+	failed := &sessionproto.Message{
+		ConversationID: "c1", Role: "assistant", State: sessionproto.AgentMessageStateFailed,
+		Parts: sessionproto.MustMarshalParts([]sessionproto.AgentMessagePart{
+			{Idx: 0, Type: sessionproto.AgentPartTypeText, Content: "partial answer"},
+		}),
+	}
+	if err := store.Append(context.Background(), "c1", failed); err != nil {
+		t.Fatal(err)
+	}
+
+	rt := &fakeRuntime{events: make(chan *session.Event, 4)}
+	mgr, err := NewManager(Options{Store: store, Runtime: fakeFactory{rt: rt}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close(context.Background())
+	ch, unsub, err := mgr.Subscribe(context.Background(), "u1", "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsub()
+
+	if err := mgr.Regenerate(context.Background(), "u1", "c1", failed.ID); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case env := <-ch:
+			if env.Type == sessionproto.AgentEventMessageFinalize {
+				goto finalized
+			}
+		case <-deadline:
+			t.Fatal("no finalize after regenerate")
+		}
+	}
+finalized:
+	if len(rt.sent) != 1 || rt.sent[0].Content != "please fix it" {
+		t.Fatalf("replayed parts = %+v, want preceding user message", rt.sent)
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	last := store.msgs[len(store.msgs)-1]
+	if last.Role != "assistant" || last.RegenerateOf != failed.ID {
+		t.Fatalf("new assistant row = %+v", last)
+	}
+	if last.ID == failed.ID {
+		t.Fatal("regenerate must create a new message, not overwrite the original")
+	}
+}
+
+func TestManagerRecallKeepsSeqAndBroadcasts(t *testing.T) {
+	store := newRuntimeStore()
+	row := &sessionproto.Message{
+		ConversationID: "c1", Role: "user", State: sessionproto.AgentMessageStateFinal,
+		Parts: sessionproto.MustMarshalParts([]sessionproto.AgentMessagePart{
+			{Idx: 0, Type: sessionproto.AgentPartTypeText, Content: "secret"},
+		}),
+	}
+	if err := store.Append(context.Background(), "c1", row); err != nil {
+		t.Fatal(err)
+	}
+	rt := &fakeRuntime{events: make(chan *session.Event, 4)}
+	mgr, err := NewManager(Options{Store: store, Runtime: fakeFactory{rt: rt}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close(context.Background())
+	ch, unsub, err := mgr.Subscribe(context.Background(), "u1", "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsub()
+
+	if err := mgr.RecallMessage(context.Background(), "u1", "c1", row.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case env := <-ch:
+		if env.Type != sessionproto.AgentEventMessageRecall || env.Seq == nil || *env.Seq != row.Seq {
+			t.Fatalf("recall frame = %+v", env)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no recall frame")
+	}
+	got, err := store.GetByID(context.Background(), "c1", row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Seq != row.Seq || got.State != sessionproto.AgentMessageStateRecalled {
+		t.Fatalf("recalled row = %+v", got)
 	}
 }

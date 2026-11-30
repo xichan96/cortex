@@ -78,13 +78,6 @@ type ApprovalSettingsExtension interface {
 	ApprovalSettings() (suppressUI bool, scope string)
 }
 
-// ActionExtension lets a host handle protocol actions that need its own
-// conversation manager (regenerate and recall create/rewrite product rows).
-type ActionExtension interface {
-	Regenerate(ctx context.Context, userID, convID, messageID string) error
-	Recall(ctx context.Context, userID, convID, messageID string) error
-}
-
 // Usage is the transport-neutral usage passed to Extensions.
 type Usage struct {
 	Tokens           int64
