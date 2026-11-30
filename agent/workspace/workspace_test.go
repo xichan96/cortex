@@ -40,7 +40,7 @@ func TestListReadSaveAndTraversal(t *testing.T) {
 	if err != nil || saved.Size != 5 {
 		t.Fatalf("save = %+v, %v", saved, err)
 	}
-	if _, err := svc.Save(ctx, "u", "c", "hello.txt", "stale", file.Mtime); !errors.Is(err, ErrConflict) {
+	if _, err := svc.Save(ctx, "u", "c", "hello.txt", "stale", saved.Mtime-1); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale save err = %v", err)
 	}
 	if _, err := svc.Read(ctx, "u", "c", "../outside"); !errors.Is(err, ErrInvalid) {
