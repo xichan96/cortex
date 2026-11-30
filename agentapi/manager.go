@@ -215,6 +215,7 @@ func (m *Manager) mapper(ls *liveSession) *sessionproto.EventMapper {
 			if err := m.opts.Store.Append(context.Background(), ls.conv.ID, row); err != nil {
 				return nil, err
 			}
+			ls.state.SetRoundMessage(ls.state.Current(), row.ID, row.Seq)
 			return &sessionproto.OutboundMessage{ID: row.ID, Seq: row.Seq}, nil
 		},
 		Persist: func(id, content, parts, state, reason string) error {
@@ -226,10 +227,9 @@ func (m *Manager) mapper(ls *liveSession) *sessionproto.EventMapper {
 			return m.opts.Store.UpdateState(ctx, id, state, reason)
 		},
 		OnUsage: func(tokens int64) {
-			msgID := ""
-			if round := ls.state.Current(); round != nil {
-				msgID = round.MessageID()
-			}
+			// Do not call Round.MessageID here: MapEvent already holds the
+			// mapper lock and MessageID would self-deadlock.
+			msgID, _ := ls.state.RoundMessage()
 			if msgID != "" {
 				// Never write usage synchronously inside the mapper lock: a slow
 				// DB write would block the pump before the Done event.
@@ -256,10 +256,7 @@ func (m *Manager) mapper(ls *liveSession) *sessionproto.EventMapper {
 			m.debugMu.Lock()
 			m.debugFinal++
 			m.debugMu.Unlock()
-			messageID := ""
-			if round := ls.state.Current(); round != nil {
-				messageID = round.MessageID()
-			}
+			messageID, _ := ls.state.RoundMessage()
 			release := ls.state.End(ls.state.Current())
 			if release != nil {
 				release()
