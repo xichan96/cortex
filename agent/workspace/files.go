@@ -337,3 +337,56 @@ func (s *Service) Delete(ctx context.Context, userID, convID, rawPath string) (*
 	}
 	return &Trashed{Path: source.rel, TrashPath: TrashDir + "/" + trashName}, nil
 }
+
+// ListDirs lists only directories, for a workspace picker. The uploads root is
+// hidden at the top level because it is an implementation detail of the input
+// attachment flow.
+func (s *Service) ListDirs(ctx context.Context, userID, convID, rawPath string) (*Entries, error) {
+	if err := s.authorize(ctx, userID, convID); err != nil {
+		return nil, err
+	}
+	target, err := s.resolveTarget(rawPath)
+	if err != nil {
+		return nil, err
+	}
+	if !target.info.IsDir() {
+		return nil, ErrInvalid
+	}
+	var parent *string
+	if target.rel != "" {
+		p := path.Dir(target.rel)
+		if p == "." {
+			p = ""
+		}
+		parent = &p
+	}
+	dirEntries, err := os.ReadDir(target.full)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	entries := make([]Entry, 0, len(dirEntries))
+	for _, dirEntry := range dirEntries {
+		if !dirEntry.IsDir() {
+			continue
+		}
+		name := dirEntry.Name()
+		if name == InternalDir || name == TrashDir {
+			continue
+		}
+		if target.rel == "" && name == UploadsDir {
+			continue
+		}
+		rel := name
+		if target.rel != "" {
+			rel = target.rel + "/" + name
+		}
+		entries = append(entries, Entry{Name: name, Path: rel, Kind: "dir"})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
+	})
+	if len(entries) > s.opts.ListLimit {
+		entries = entries[:s.opts.ListLimit]
+	}
+	return &Entries{Path: target.rel, Parent: parent, Entries: entries}, nil
+}

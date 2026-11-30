@@ -1,0 +1,249 @@
+# Cortex 目录结构与分层
+
+> 目的：给 cortex 一个稳定的“机制层”目录边界，避免 agent / dino / agentapi
+> 三套概念继续交叉，也为 Dojo 这类产品提供清晰的注入点。
+>
+> 状态：2026-11-30。§2 是当前实际结构，§3 是目标结构，§4–§6 是整理规则
+> 和迁移顺序。
+
+---
+
+## 1. 四个分层
+
+cortex 按“离产品多远”分四层：
+
+| 层 | 目录 | 职责 | 是否依赖宿主 |
+|---|---|---|---|
+| L1 基础库 | `pkg/` | shell、fs、http、trace、schema 等无业务工具 | 否 |
+| L2 通用 agent 框架 | `agent/` | 单/多轮 agent loop、LLM provider、工具、策略、技能、记忆、工作区、执行面 | 否 |
+| L3 会话栈 | `dino/` | 在 L2 之上增加 session、持久化、预算、审批、子代理、观察 | 否 |
+| L4 会话协议服务 | `agentapi/` | 会话 CRUD、消息协议、WS、EventMapper、broker、看门狗 | 通过接口注入宿主 |
+
+关键边界：
+
+- **L2 不依赖 L3/L4**：`agent/` 不能 import `dino/` 或 `agentapi/`。
+- **L3 可以依赖 L2**：`dino/session` 使用 `agent/engine`、`agent/types`。
+- **L4 只依赖 L2/L3 和接口**：不出现 Dojo/GORM/业务 DTO。
+- **产品只实现 L4 的 Host/Profile 和 L2/L3 的 provider 接口**。
+
+---
+
+## 2. 当前结构
+
+```text
+cortex/
+  agent/                    通用 agent 框架（L2）
+    engine/                 agent loop、消息、工具调度、压缩、重试、review
+    runtime/                独立 session runtime + JSONL RPC（实验性）
+    model/                  LLM provider/model registry
+    providers/              记忆 provider（sqlite/mysql/redis/mongo）
+    tools/                  内置工具 + schema/parser/param/prompt
+    pipeline/               工具调用流水线 + spill
+    policy/                 命令/路径/权限策略
+    approval/               审批 store/sender/registry
+    skills/                 技能索引、加载、prompt
+    question/               结构化提问契约
+    hooks/                  tracer/hook 接口
+    extensions/             扩展面（host/scheduler）
+    home/                   agent home 目录/配置/信任
+    transcript/             会话记录/导出
+    utils/                  budget、loopdetect、permission 等
+    workspace/              工作区文件/目录/上传（已下沉）
+    execution/              本机/边缘执行面、router、manifest（已下沉）
+    conversation/           会话级纯逻辑：export/snapshot（已下沉）
+  agentapi/                 会话协议服务（L4）
+    manager.go              Manager：send/cancel/regenerate/recall/compact
+    http.go                 CRUD/messages/read/stop/question/ws
+    autocompact.go          阈值自动压缩
+    store.go                ConversationStore 接口
+  dino/                     会话栈（L3）
+    session/                Session、proto、runtime、question registry
+    agent/                  SubagentManager/定义
+    tools/                  session 相关工具包装
+    permission/             规则集
+    chatstore/              历史存储接口与实现
+    mem/                    长期记忆
+    task/                   轻量任务抽象
+    trace/                  trace
+    sandbox/                sandbox
+    queue/                  队列
+    verify/                 验证器
+  examples/
+    agentapi/               可运行的 Host 示例
+  docs/
+    design/                 设计文档（本文件）
+  pkg/                      L1 基础库
+```
+
+---
+
+## 3. 目标结构
+
+### 3.1 `agent/`（机制层）
+
+```text
+agent/
+  types/                    # 共享类型（LLM/Message/Tool/Result）
+  engine/                   # agent loop、tool dispatch、compaction
+  model/                    # LLM provider/model registry（建议后续改名 llm/）
+  memory/
+    providers/              # 原 agent/providers
+    recall/                 # 召回算法（从 Dojo 下沉）
+  tools/
+    builtin/                # Read/Write/Bash/Glob/Grep/skill/question...
+    schema/ parser/ param/
+  pipeline/                 # 工具流水线 + spill
+  policy/                   # 命令/路径/权限策略
+  approval/                 # 审批机制
+  skills/                   # 技能索引/加载
+  question/                 # 结构化提问
+  workspace/                # 文件、目录、上传、回收站
+  execution/                # local/edge backend、router、manifest、工具适配
+  conversation/             # fork/export/snapshot/clear/compact 纯逻辑
+  context/                  # preamble、附件、图片预算、上下文拼装
+  subagent/                 # 只读子代理、并行任务表、delegate 工具
+  task/                     # agent.task 的单轮执行/结果收集
+  prompt/                   # 提示词模板/拼装（不含产品文案）
+  transcript/               # 记录/导出
+  home/ hooks/ utils/       # 支撑能力
+  extensions/               # 扩展面
+```
+
+说明：
+
+- `agent/runtime` 不是 L2 必需层。当前是“独立 session runtime + JSONL RPC”的
+  实验实现，与 `dino/session`、`agentapi` 职责重叠。目标：
+  - 若仍需 standalone CLI：移到 `examples/` 或 `cmd/` 的外部示例；
+  - 若只是历史代码：删除。
+- `agent/providers` 建议并入 `agent/memory/providers`，避免和
+  `agent/model/providers` 混淆（一个是记忆，一个是 LLM）。
+- `agent/extensions/scheduler` 是轻量调度适配，保留在 extensions；不要和
+  `dino/task` 混用。
+
+### 3.2 `dino/`（会话栈）
+
+```text
+dino/
+  session/                  # Session + proto + runtime + question registry
+  agent/                    # 子代理定义/调度
+  tools/                    # session 工具包装
+  permission/
+  chatstore/
+  mem/
+  task/
+  trace/
+  sandbox/
+  queue/
+  verify/
+```
+
+规则：
+
+- `dino/session/proto` 只放协议 DTO/帧/EventMapper/broker/store 抽象；
+- `dino/session/runtime` 只放轮次状态机/pump/watchdog；
+- 业务协议（HTTP/WS 路由、conversation CRUD）不放在 dino，放 `agentapi`。
+
+### 3.3 `agentapi/`（协议服务）
+
+```text
+agentapi/
+  types.go        Conversation/Message 视图
+  store.go        ConversationStore 接口
+  options.go      Options / Extensions / ApprovalSettings / Broker
+  manager.go      Manager
+  autocompact.go  自动压缩
+  http.go         HTTP + WS
+  errors.go       错误映射
+```
+
+原则：
+
+- 只做协议与会话生命周期；
+- 不出现产品 DTO、GORM、用户/配额/网关概念；
+- 产品通过 `Host/Profile` 注入 provider、工具、提示词、存储、执行面。
+
+### 3.4 产品层（Dojo）
+
+```text
+internal/app/agent/
+  profile.go       AgentProfile 组装
+  provider.go      LLM 网关/模型路由
+  prompt.go        Dojo 提示词
+  tools_dojo.go    dojo_api / edge_*
+  memory.go        LTM/团队记忆 provider
+  workspace.go     工作区根/生成文件/AGENTS.md
+  quota.go         并发/每日 token
+  attribution.go   归因/成本
+  edge.go          edgeagent 传输
+  task.go          scheduler 注册
+  settings.go      审批/压缩设置
+```
+
+详细设计见 Dojo `docs/design/agent-thin-layer.md`。
+
+---
+
+## 4. 依赖规则
+
+1. `agent/*` 不 import `dino/*`、`agentapi/*`、`pkg/*` 之外的产品代码。
+2. `dino/*` 可以 import `agent/*`；反向禁止。
+3. `agentapi/*` 只 import `agent/types`、`dino/session/proto`、标准库。
+4. 任何包都不 import 产品包（Dojo/GORM/业务 DTO）。
+5. 机制包通过小接口接收宿主能力，不通过包级全局变量取产品状态。
+6. 协议 DTO 只允许在 `dino/session/proto` 或 `agentapi/types.go` 定义；
+   产品 DTO 用 alias 或转换，不反向定义到 cortex。
+
+检查命令（后续可加 CI）：
+
+```bash
+# 反向依赖
+go list -deps ./agent/... | grep 'cortex/dino'
+go list -deps ./agentapi/... | grep -E 'dojo|gorm'
+```
+
+---
+
+## 5. 当前需要整理的边界
+
+| 现状 | 问题 | 目标 |
+|---|---|---|
+| `agent/runtime` | 与 `dino/session`、`agentapi` 重叠，Dojo 未使用 | 移到 examples 或删除 |
+| `agent/providers` | 名字像 LLM provider，实际是记忆 | 并入 `agent/memory/providers` |
+| `agent/tools` vs `dino/tools` | 内置工具与会话包装混看 | 文档标注：L2 工具进 agent/tools，session 包装进 dino/tools |
+| `agent/extensions/scheduler` | 与 `dino/task` 概念接近 | 只保留调度适配，不承载任务执行 |
+| `agent/transcript` | 与 `agent/conversation/export` 有重叠 | transcript 管记录，conversation 管产品导出 |
+| `agent/utils` | budget/loopdetect/permission 混放 | 长期拆到 engine/policy，短期保持 |
+| `pkg/` | 12k 行，边界不清 | 只放无 agent 语义的基础库，agent 相关上移 |
+
+---
+
+## 6. 迁移顺序
+
+1. **文档与依赖规则先落地**（本文件）。
+2. **把 Dojo 仍在用的机制包补齐**：`subagent/`、`task/`、`context/`、`memory/`。
+3. **删/移 `agent/runtime`**：确认是否还有 standalone 使用方。
+4. **重命名 `agent/providers` → `agent/memory/providers`**（一次性 import 替换）。
+5. **`agent/transcript` 与 `agent/conversation` 划界**：记录 vs 产品导出。
+6. **加 CI 依赖检查**：禁止 agent → dino、agentapi → 产品。
+7. **Dojo 薄层验收**：非测试 ≤ 3k 行，详见 Dojo 设计文档 §9。
+
+---
+
+## 7. 与 Dojo 的注入关系
+
+```text
+Dojo AgentProfile
+  ├─ ProviderFactory      → agent/model
+  ├─ PromptBuilder        → agent/prompt + Dojo prompt
+  ├─ ToolRegistry         → agent/tools + dojo tools
+  ├─ MemoryProvider       → agent/memory + Dojo LTM
+  ├─ WorkspaceProvider    → agent/workspace + Dojo root/policy
+  ├─ ExecutionProvider    → agent/execution + Dojo edge
+  ├─ SubagentProvider     → agent/subagent
+  ├─ Policy               → agent/policy/approval + Dojo rules
+  ├─ ConversationStore    → Dojo GORM adapter
+  └─ Hooks                → Dojo quota/attribution/task
+```
+
+cortex 负责把这些能力组装成 Manager、工具集、上下文、子代理、任务执行；
+Dojo 只提供实现与配置。
