@@ -54,6 +54,20 @@ type Config struct {
 	SessionContext func(sessionID string) context.Context
 }
 
+// Count 返回当前保留的任务记录总数（诊断用）。
+func (m *Manager) Count() int {
+	if m == nil {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	total := 0
+	for _, s := range m.sessions {
+		total += len(s.tasks)
+	}
+	return total
+}
+
 // Manager 每会话一个信号量 + task_id 索引。
 type Manager struct {
 	executor           manager.Executor

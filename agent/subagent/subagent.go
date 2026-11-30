@@ -143,6 +143,14 @@ func (s *Subagent) ListTasks(sessionID string) []tasks.TaskInfo {
 	return s.tasks.List(sessionID)
 }
 
+// TaskCount 返回当前保留的子代理任务数（诊断用）。
+func (s *Subagent) TaskCount() int {
+	if s == nil || s.tasks == nil {
+		return 0
+	}
+	return s.tasks.Count()
+}
+
 // Close 运行时停止：取消全部任务并释放 manager。
 func (s *Subagent) Close() {
 	if s == nil {
