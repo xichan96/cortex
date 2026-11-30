@@ -21,14 +21,14 @@ import (
 type AgentTaskExecutor func(ctx context.Context, job *xcron.Job, instruction string, payload xcron.AgentPayload) error
 
 type Service struct {
-	xcronScheduler     *xcron.Scheduler
-	agentTaskExecutor  AgentTaskExecutor
-	llmProvider        types.LLMProvider
-	agentConfig        *types.AgentConfig
-	memoryProvider     types.MemoryProvider
-	memoryFactory      func(sessionID string) types.MemoryProvider
-	toolRegistry       *tools.Registry
-	skillRegistry      *skills.Registry
+	xcronScheduler    *xcron.Scheduler
+	agentTaskExecutor AgentTaskExecutor
+	llmProvider       types.LLMProvider
+	agentConfig       *types.AgentConfig
+	memoryProvider    types.MemoryProvider
+	memoryFactory     func(sessionID string) types.MemoryProvider
+	toolRegistry      *tools.Registry
+	skillRegistry     *skills.Registry
 }
 
 // NewService creates a new scheduler service
@@ -337,13 +337,13 @@ func (s *Service) StopJob(ctx context.Context, jobID string) error {
 
 // ScheduleJobInput defines the input for scheduling a job
 type ScheduleJobInput struct {
-	Name           string      `json:"name"`
-	Type           string      `json:"type"`
-	SessionID      string      `json:"session_id"`
-	Schedule       string      `json:"schedule"`
-	Payload        interface{} `json:"payload"`
-	TaskType       string      `json:"task_type"`
-	ExecutionMode  string      `json:"execution_mode"` // "serial" to run one-at-a-time with other serial jobs
+	Name          string      `json:"name"`
+	Type          string      `json:"type"`
+	SessionID     string      `json:"session_id"`
+	Schedule      string      `json:"schedule"`
+	Payload       interface{} `json:"payload"`
+	TaskType      string      `json:"task_type"`
+	ExecutionMode string      `json:"execution_mode"` // "serial" to run one-at-a-time with other serial jobs
 }
 
 // RegisterAgentTaskHandler registers a handler for agent tasks

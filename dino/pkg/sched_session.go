@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"github.com/xichan96/cortex/agent/extensions/scheduler"
 	"github.com/xichan96/cortex/agent/types"
-	"github.com/xichan96/cortex/scheduler"
 )
 
 func cloneInputMap(in map[string]interface{}) map[string]interface{} {

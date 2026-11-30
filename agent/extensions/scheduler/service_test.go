@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"gorm.io/gorm"
 
+	"github.com/xichan96/cortex/agent/extensions/scheduler"
 	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/pkg/xcron"
-	"github.com/xichan96/cortex/scheduler"
 )
 
 // MockLLM for inspecting inputs in service tests

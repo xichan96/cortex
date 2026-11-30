@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/xichan96/cortex/agent/engine"
+	"github.com/xichan96/cortex/agent/extensions/scheduler"
 	"github.com/xichan96/cortex/agent/model"
 	"github.com/xichan96/cortex/agent/model/providers/openai"
 	"github.com/xichan96/cortex/agent/providers"
@@ -22,7 +23,6 @@ import (
 	"github.com/xichan96/cortex/pkg/logger"
 	"github.com/xichan96/cortex/pkg/middle/sql/sqlite"
 	"github.com/xichan96/cortex/pkg/xcron"
-	"github.com/xichan96/cortex/scheduler"
 )
 
 func getLLMProvider() (types.LLMProvider, error) {

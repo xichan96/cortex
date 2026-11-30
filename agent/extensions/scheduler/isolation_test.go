@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"gorm.io/gorm"
 
+	"github.com/xichan96/cortex/agent/extensions/scheduler"
 	"github.com/xichan96/cortex/pkg/xcron"
-	"github.com/xichan96/cortex/scheduler"
 )
 
 // newIsolatedService builds a Service backed by its own private database.
