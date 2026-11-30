@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,10 +20,11 @@ import (
 // Handler is the reusable HTTP surface. It is safe to mount under a host's
 // router (for Gin: gin.WrapH(http.StripPrefix(prefix, api))).
 type Handler struct {
-	opts   Options
-	mux    *http.ServeMux
-	prefix string
-	now    func() time.Time
+	opts    Options
+	mux     *http.ServeMux
+	prefix  string
+	now     func() time.Time
+	manager *Manager
 }
 
 // New validates Options and builds the HTTP handler.
@@ -30,14 +32,31 @@ func New(opts Options) (*Handler, error) {
 	if opts.Store == nil {
 		return nil, fmt.Errorf("sessionapi: Store is required")
 	}
+	if opts.WSHost == nil && opts.Runtime != nil {
+		mgr, err := NewManager(opts)
+		if err != nil {
+			return nil, err
+		}
+		opts.WSHost = mgr
+	}
 	h := &Handler{
 		opts:   opts,
 		mux:    http.NewServeMux(),
 		prefix: strings.TrimRight(opts.BasePath, "/"),
 		now:    time.Now,
 	}
+	if mgr, ok := opts.WSHost.(*Manager); ok {
+		h.manager = mgr
+	}
 	h.routes()
 	return h, nil
+}
+
+// Close releases live runtimes created by the built-in Manager.
+func (h *Handler) Close(ctx context.Context) {
+	if h != nil && h.manager != nil {
+		h.manager.Close(ctx)
+	}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

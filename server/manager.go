@@ -1,0 +1,389 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/xichan96/cortex/dino/sessionproto"
+	"github.com/xichan96/cortex/dino/sessionruntime"
+)
+
+// Manager is the generic conversation runtime used by the server package. It
+// owns message persistence, per-conversation event pumps, the EventMapper and
+// the WebSocket broker; the host supplies the LLM runtime factory, system
+// prompt, authorization and product extensions.
+type Manager struct {
+	opts   Options
+	mu     sync.Mutex
+	live   map[string]*liveSession
+	broker sync.Map // conversation id -> *sessionproto.Broker
+	now    func() time.Time
+}
+
+type liveSession struct {
+	conv   *Conversation
+	userID string
+	rt     SessionRuntime
+	state  *sessionruntime.State
+	broker *sessionproto.Broker
+}
+
+// NewManager builds a generic manager. Options.Store and Options.Runtime are
+// required.
+func NewManager(opts Options) (*Manager, error) {
+	if opts.Store == nil {
+		return nil, fmt.Errorf("server: Store is required")
+	}
+	if opts.Runtime == nil {
+		return nil, fmt.Errorf("server: Runtime is required")
+	}
+	return &Manager{
+		opts: opts,
+		live: make(map[string]*liveSession),
+		now:  time.Now,
+	}, nil
+}
+
+// Close stops all live runtimes.
+func (m *Manager) Close(ctx context.Context) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	live := make([]*liveSession, 0, len(m.live))
+	for _, ls := range m.live {
+		live = append(live, ls)
+	}
+	m.live = make(map[string]*liveSession)
+	m.mu.Unlock()
+	for _, ls := range live {
+		_ = ls.rt.Close(ctx)
+		ls.state.Close()
+	}
+}
+
+func (m *Manager) brokerFor(convID string) *sessionproto.Broker {
+	if v, ok := m.broker.Load(convID); ok {
+		return v.(*sessionproto.Broker)
+	}
+	b, _ := m.broker.LoadOrStore(convID, sessionproto.NewBroker())
+	return b.(*sessionproto.Broker)
+}
+
+func (m *Manager) liveFor(ctx context.Context, conv *Conversation, userID string) (*liveSession, error) {
+	m.mu.Lock()
+	if ls := m.live[conv.ID]; ls != nil {
+		m.mu.Unlock()
+		return ls, nil
+	}
+	m.mu.Unlock()
+
+	prompt := conv.SystemPrompt
+	if m.opts.SystemPrompt != nil {
+		if p := m.opts.SystemPrompt(ctx, conv); p != "" {
+			prompt = p
+		}
+	}
+	rt, err := m.opts.Runtime.NewSession(ctx, SessionConfig{
+		Conversation: conv, UserID: userID, SystemPrompt: prompt,
+	})
+	if err != nil {
+		return nil, err
+	}
+	ls := &liveSession{
+		conv: conv, userID: userID, rt: rt,
+		state: sessionruntime.NewState(), broker: m.brokerFor(conv.ID),
+	}
+	m.mu.Lock()
+	if existing := m.live[conv.ID]; existing != nil {
+		m.mu.Unlock()
+		_ = rt.Close(ctx)
+		return existing, nil
+	}
+	m.live[conv.ID] = ls
+	m.mu.Unlock()
+	go m.pump(ls)
+	return ls, nil
+}
+
+func (m *Manager) pump(ls *liveSession) {
+	for ev := range ls.rt.Events() {
+		if round := ls.state.Current(); round != nil {
+			round.MapEvent(ev, ls.broker.Publish)
+		}
+	}
+	ls.state.Close()
+	m.mu.Lock()
+	if m.live[ls.conv.ID] == ls {
+		delete(m.live, ls.conv.ID)
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) mapper(ls *liveSession) *sessionproto.EventMapper {
+	mapper := sessionproto.NewEventMapper(ls.conv.ID, ls.userID)
+	mapper.Bind(sessionproto.MapperContext{
+		Create: func(parts []sessionproto.AgentMessagePart) (*sessionproto.OutboundMessage, error) {
+			row := &sessionproto.Message{
+				ConversationID: ls.conv.ID,
+				Role:           "assistant",
+				Parts:          sessionproto.MustMarshalParts(parts),
+				State:          sessionproto.AgentMessageStateStreaming,
+				CreatedAt:      m.now(),
+				UpdatedAt:      m.now(),
+			}
+			if err := m.opts.Store.Append(context.Background(), ls.conv.ID, row); err != nil {
+				return nil, err
+			}
+			return &sessionproto.OutboundMessage{ID: row.ID, Seq: row.Seq}, nil
+		},
+		Persist: func(id, content, parts, state, reason string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := m.opts.Store.UpdateContent(ctx, id, content, parts); err != nil {
+				return err
+			}
+			return m.opts.Store.UpdateState(ctx, id, state, reason)
+		},
+		OnUsage: func(tokens int64) {
+			if m.opts.Extensions == nil {
+				return
+			}
+			m.opts.Extensions.OnUsage(context.Background(), ls.conv, Usage{Tokens: tokens})
+		},
+		OnRoundEnd: func(state, reason string) {
+			ls.state.End(ls.state.Current())
+		},
+		ClearQuestions: func(messageID string) {},
+	})
+	return mapper
+}
+
+func (m *Manager) SendMessage(ctx context.Context, userID, convID string, req *sessionproto.MessageSendData) (*sessionproto.AckData, error) {
+	if req == nil || len(req.Parts) == 0 {
+		return nil, fmt.Errorf("%w: parts", ErrInvalid)
+	}
+	conv, err := m.opts.Store.GetConversation(ctx, userID, convID)
+	if err != nil {
+		return nil, err
+	}
+	if req.ClientMsgID != "" {
+		if existing, err := m.opts.Store.GetByClientMsgID(ctx, convID, req.ClientMsgID); err == nil && existing != nil {
+			return &sessionproto.AckData{ClientMsgID: req.ClientMsgID, Seq: existing.Seq, MessageID: existing.ID, Ts: existing.CreatedAt.UnixMilli()}, nil
+		} else if err != nil && !errors.Is(err, ErrNotFound) {
+			return nil, err
+		}
+	}
+	row := &sessionproto.Message{
+		ConversationID: convID,
+		ClientMsgID:    req.ClientMsgID,
+		Role:           "user",
+		Content:        sessionproto.ContentOfParts(req.Parts),
+		Parts:          sessionproto.MustMarshalParts(req.Parts),
+		State:          sessionproto.AgentMessageStateFinal,
+		CreatedAt:      m.now(),
+		UpdatedAt:      m.now(),
+	}
+	if err := m.opts.Store.Append(ctx, convID, row); err != nil {
+		return nil, err
+	}
+	ack := &sessionproto.AckData{ClientMsgID: req.ClientMsgID, Seq: row.Seq, MessageID: row.ID, Ts: row.CreatedAt.UnixMilli()}
+	broker := m.brokerFor(convID)
+	broker.Publish(sessionproto.AckEnvelope(convID, *ack))
+	broker.Publish(sessionproto.Persistent(sessionproto.AgentEventMessageNew, convID, row.Seq,
+		sessionproto.MessageNewData{Message: protocolMessage(row, userID)}))
+
+	ls, err := m.liveFor(ctx, conv, userID)
+	if err != nil {
+		return ack, err
+	}
+	mapper := m.mapper(ls)
+	if !ls.state.Begin(mapper, nil) {
+		return ack, fmt.Errorf("%w: conversation is busy", ErrConflict)
+	}
+	mapper.StartRound(broker.Publish)
+	if _, err := ls.rt.Send(ctx, req.Parts); err != nil {
+		mapper.AbortRound(broker.Publish, sessionproto.AgentFailReasonUnknown)
+		ls.state.End(mapper)
+		return ack, err
+	}
+	return ack, nil
+}
+
+func (m *Manager) MarkRead(ctx context.Context, userID, convID string, seq int64) error {
+	return m.opts.Store.MarkRead(ctx, userID, convID, seq)
+}
+
+func (m *Manager) CancelTurn(ctx context.Context, userID, convID string) error {
+	if _, err := m.opts.Store.GetConversation(ctx, userID, convID); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	ls := m.live[convID]
+	m.mu.Unlock()
+	if ls == nil {
+		return nil
+	}
+	if round := ls.state.Current(); round != nil {
+		if c, ok := round.(interface{ MarkCancelled() }); ok {
+			c.MarkCancelled()
+		}
+	}
+	return ls.rt.Cancel(ctx)
+}
+
+func (m *Manager) Regenerate(context.Context, string, string, string) error { return ErrNotImplemented }
+func (m *Manager) RecallMessage(context.Context, string, string, string) error {
+	return ErrNotImplemented
+}
+
+func (m *Manager) RespondApproval(requestID string, approved bool) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, ls := range m.live {
+		if r, ok := ls.rt.(interface{ RespondApproval(string, bool) bool }); ok {
+			if r.RespondApproval(requestID, approved) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (m *Manager) RespondQuestion(ctx context.Context, userID, convID string, req *sessionproto.QuestionRespondData) error {
+	if req == nil {
+		return ErrInvalid
+	}
+	if _, err := m.opts.Store.GetConversation(ctx, userID, convID); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	ls := m.live[convID]
+	m.mu.Unlock()
+	if ls == nil {
+		return ErrNotFound
+	}
+	r, ok := ls.rt.(interface {
+		RespondQuestion(context.Context, *sessionproto.QuestionRespondData) error
+	})
+	if !ok {
+		return ErrNotImplemented
+	}
+	return r.RespondQuestion(ctx, req)
+}
+
+func (m *Manager) ConversationIDs(ctx context.Context, userID string) ([]string, error) {
+	convs, err := m.opts.Store.ListConversations(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(convs))
+	for _, c := range convs {
+		out = append(out, c.ID)
+	}
+	return out, nil
+}
+
+func (m *Manager) Subscribe(ctx context.Context, userID, convID string) (<-chan sessionproto.AgentEnvelope, func(), error) {
+	if _, err := m.opts.Store.GetConversation(ctx, userID, convID); err != nil {
+		return nil, nil, err
+	}
+	ch, unsub := m.brokerFor(convID).Subscribe()
+	return ch, unsub, nil
+}
+
+func (m *Manager) SnapshotAll(ctx context.Context, userID string) []sessionproto.AgentEnvelope {
+	convs, err := m.opts.Store.ListConversations(ctx, userID)
+	if err != nil {
+		return nil
+	}
+	out := make([]sessionproto.AgentEnvelope, 0, len(convs))
+	for _, c := range convs {
+		maxSeq, err := m.opts.Store.MaxSeq(ctx, c.ID)
+		if err != nil {
+			continue
+		}
+		out = append(out, sessionproto.SnapshotFrame(c.ID, maxSeq))
+	}
+	return out
+}
+
+func (m *Manager) ListMessagesPage(ctx context.Context, userID, convID string, sinceSeq, beforeSeq *int64, limit int) (*sessionproto.AgentMessagesPage, error) {
+	if _, err := m.opts.Store.GetConversation(ctx, userID, convID); err != nil {
+		return nil, err
+	}
+	rows, hasMore, err := m.opts.Store.GetPage(ctx, convID, sinceSeq, beforeSeq, limit)
+	if err != nil {
+		return nil, err
+	}
+	msgs := make([]sessionproto.AgentMessage, 0, len(rows))
+	for _, row := range rows {
+		msgs = append(msgs, protocolMessage(row, userID))
+	}
+	next := int64(1)
+	if len(rows) > 0 {
+		next = rows[len(rows)-1].Seq + 1
+	} else if sinceSeq != nil {
+		next = *sinceSeq + 1
+	}
+	return &sessionproto.AgentMessagesPage{Messages: msgs, NextSeq: next, HasMore: hasMore}, nil
+}
+
+func (m *Manager) ErrorFrame(convID *string, err error, ref *string) sessionproto.AgentEnvelope {
+	code := 500
+	msg := "服务端内部错误"
+	switch {
+	case errors.Is(err, ErrUnauthorized):
+		code, msg = 401, "未登录"
+	case errors.Is(err, ErrForbidden):
+		code, msg = 403, "无权访问"
+	case errors.Is(err, ErrNotFound):
+		code, msg = 404, "资源不存在"
+	case errors.Is(err, ErrInvalid):
+		code, msg = 400, "参数不合法"
+	case errors.Is(err, ErrConflict):
+		code, msg = 409, "会话正在生成"
+	}
+	if err != nil && code >= 500 {
+		msg = err.Error()
+	}
+	return sessionproto.ErrorEnvelope(convID, code, msg, ref)
+}
+
+func protocolMessage(row *sessionproto.Message, userID string) sessionproto.AgentMessage {
+	parts := sessionproto.UnrollParts(row.Parts)
+	if parts == nil {
+		parts = []sessionproto.AgentMessagePart{}
+	}
+	sender := sessionproto.AgentPrincipal{Type: sessionproto.AgentPrincipalUser, ID: userID}
+	if row.Role == "assistant" {
+		sender = sessionproto.AgentPrincipal{Type: sessionproto.AgentPrincipalAgent, ID: "agent"}
+	}
+	clientMsgID := row.ClientMsgID
+	if clientMsgID == "" {
+		clientMsgID = "srv:" + row.ID
+	}
+	msg := sessionproto.AgentMessage{
+		ID: row.ID, ConvID: row.ConversationID, Seq: row.Seq,
+		Sender: sender, ClientMsgID: clientMsgID, Parts: parts, State: row.State,
+		CreatedAt: row.CreatedAt.UnixMilli(), UpdatedAt: row.UpdatedAt.UnixMilli(),
+	}
+	if row.Reason != "" {
+		reason := row.Reason
+		msg.Reason = &reason
+	}
+	if row.ReplyTo != "" {
+		v := row.ReplyTo
+		msg.ReplyTo = &v
+	}
+	if row.RegenerateOf != "" {
+		v := row.RegenerateOf
+		msg.RegenerateOf = &v
+	}
+	return msg
+}
+
+var _ sessionproto.WSHost = (*Manager)(nil)
