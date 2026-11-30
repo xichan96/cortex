@@ -17,14 +17,18 @@ import (
 // the WebSocket broker; the host supplies the LLM runtime factory, system
 // prompt, authorization and product extensions.
 type Manager struct {
-	opts      Options
-	mu        sync.Mutex
-	live      map[string]*liveSession
-	broker    sync.Map // conversation id -> *sessionproto.Broker
-	now       func() time.Time
-	idleLimit time.Duration
-	stop      chan struct{}
-	stopOnce  sync.Once
+	opts        Options
+	mu          sync.Mutex
+	live        map[string]*liveSession
+	broker      sync.Map // conversation id -> *sessionproto.Broker
+	now         func() time.Time
+	idleLimit   time.Duration
+	stop        chan struct{}
+	stopOnce    sync.Once
+	debugMu     sync.Mutex
+	debugEvents int64
+	debugLast   string
+	debugFinal  int64
 }
 
 type liveSession struct {
@@ -110,6 +114,25 @@ func (m *Manager) watchdog() {
 	}
 }
 
+// Debug returns protocol-loop counters for diagnostics.
+func (m *Manager) Debug() map[string]any {
+	if m == nil {
+		return nil
+	}
+	m.debugMu.Lock()
+	defer m.debugMu.Unlock()
+	return map[string]any{
+		"live": m.liveCount(), "events": m.debugEvents,
+		"last_event": m.debugLast, "round_ends": m.debugFinal,
+	}
+}
+
+func (m *Manager) liveCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.live)
+}
+
 func (m *Manager) brokerFor(convID string) *sessionproto.Broker {
 	if v, ok := m.broker.Load(convID); ok {
 		return v.(*sessionproto.Broker)
@@ -156,6 +179,10 @@ func (m *Manager) liveFor(ctx context.Context, conv *Conversation, userID string
 
 func (m *Manager) pump(ls *liveSession) {
 	for ev := range ls.rt.Events() {
+		m.debugMu.Lock()
+		m.debugEvents++
+		m.debugLast = string(ev.Type)
+		m.debugMu.Unlock()
 		if round := ls.state.Current(); round != nil {
 			round.MapEvent(ev, ls.broker.Publish)
 		}
@@ -213,6 +240,9 @@ func (m *Manager) mapper(ls *liveSession) *sessionproto.EventMapper {
 			}
 		},
 		OnRoundEnd: func(state, reason string) {
+			m.debugMu.Lock()
+			m.debugFinal++
+			m.debugMu.Unlock()
 			messageID := ""
 			if round := ls.state.Current(); round != nil {
 				messageID = round.MessageID()

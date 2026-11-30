@@ -52,6 +52,14 @@ func New(opts Options) (*Handler, error) {
 	return h, nil
 }
 
+// Debug exposes the manager counters to a host's diagnostics endpoint.
+func (h *Handler) Debug() map[string]any {
+	if h == nil || h.manager == nil {
+		return nil
+	}
+	return h.manager.Debug()
+}
+
 // Close releases live runtimes created by the built-in Manager.
 func (h *Handler) Close(ctx context.Context) {
 	if h != nil && h.manager != nil {
