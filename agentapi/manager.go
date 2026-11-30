@@ -17,18 +17,19 @@ import (
 // the WebSocket broker; the host supplies the LLM runtime factory, system
 // prompt, authorization and product extensions.
 type Manager struct {
-	opts        Options
-	mu          sync.Mutex
-	live        map[string]*liveSession
-	broker      sync.Map // conversation id -> *sessionproto.Broker
-	now         func() time.Time
-	idleLimit   time.Duration
-	stop        chan struct{}
-	stopOnce    sync.Once
-	debugMu     sync.Mutex
-	debugEvents int64
-	debugLast   string
-	debugFinal  int64
+	opts           Options
+	mu             sync.Mutex
+	live           map[string]*liveSession
+	broker         sync.Map // conversation id -> *sessionproto.Broker
+	now            func() time.Time
+	idleLimit      time.Duration
+	stop           chan struct{}
+	stopOnce       sync.Once
+	debugMu        sync.Mutex
+	debugEvents    int64
+	debugLast      string
+	debugProcessed string
+	debugFinal     int64
 }
 
 type liveSession struct {
@@ -123,7 +124,8 @@ func (m *Manager) Debug() map[string]any {
 	defer m.debugMu.Unlock()
 	return map[string]any{
 		"live": m.liveCount(), "events": m.debugEvents,
-		"last_event": m.debugLast, "round_ends": m.debugFinal,
+		"last_event": m.debugLast, "last_processed": m.debugProcessed,
+		"round_ends": m.debugFinal,
 	}
 }
 
@@ -186,6 +188,9 @@ func (m *Manager) pump(ls *liveSession) {
 		if round := ls.state.Current(); round != nil {
 			round.MapEvent(ev, ls.broker.Publish)
 		}
+		m.debugMu.Lock()
+		m.debugProcessed = string(ev.Type)
+		m.debugMu.Unlock()
 	}
 	ls.state.Close()
 	m.mu.Lock()
