@@ -3,6 +3,7 @@ package agentapi
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/gorilla/websocket"
 
@@ -94,6 +95,9 @@ type Options struct {
 	// WSHost enables GET /ws?v=1. A nil host returns 501 for that route.
 	WSHost     sessionproto.WSHost
 	WSUpgrader *websocket.Upgrader
+	// RoundIdleTimeout finalizes a live round that produced no events for this
+	// long. Zero uses 12 minutes.
+	RoundIdleTimeout time.Duration
 	// BasePath is only used by hosts that mount the handler themselves; it is
 	// not stripped by the handler.
 	BasePath string

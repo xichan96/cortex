@@ -16,11 +16,14 @@ import (
 // the WebSocket broker; the host supplies the LLM runtime factory, system
 // prompt, authorization and product extensions.
 type Manager struct {
-	opts   Options
-	mu     sync.Mutex
-	live   map[string]*liveSession
-	broker sync.Map // conversation id -> *sessionproto.Broker
-	now    func() time.Time
+	opts      Options
+	mu        sync.Mutex
+	live      map[string]*liveSession
+	broker    sync.Map // conversation id -> *sessionproto.Broker
+	now       func() time.Time
+	idleLimit time.Duration
+	stop      chan struct{}
+	stopOnce  sync.Once
 }
 
 type liveSession struct {
@@ -40,11 +43,19 @@ func NewManager(opts Options) (*Manager, error) {
 	if opts.Runtime == nil {
 		return nil, fmt.Errorf("agentapi: Runtime is required")
 	}
-	return &Manager{
-		opts: opts,
-		live: make(map[string]*liveSession),
-		now:  time.Now,
-	}, nil
+	idle := opts.RoundIdleTimeout
+	if idle <= 0 {
+		idle = 12 * time.Minute
+	}
+	m := &Manager{
+		opts:      opts,
+		live:      make(map[string]*liveSession),
+		now:       time.Now,
+		idleLimit: idle,
+		stop:      make(chan struct{}),
+	}
+	go m.watchdog()
+	return m, nil
 }
 
 // Close stops all live runtimes.
@@ -59,9 +70,42 @@ func (m *Manager) Close(ctx context.Context) {
 	}
 	m.live = make(map[string]*liveSession)
 	m.mu.Unlock()
+	m.stopOnce.Do(func() { close(m.stop) })
 	for _, ls := range live {
 		_ = ls.rt.Close(ctx)
 		ls.state.Close()
+	}
+}
+
+func (m *Manager) watchdog() {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-m.stop:
+			return
+		case now := <-ticker.C:
+			m.mu.Lock()
+			items := make([]*liveSession, 0, len(m.live))
+			for _, ls := range m.live {
+				items = append(items, ls)
+			}
+			m.mu.Unlock()
+			for _, ls := range items {
+				round := ls.state.Current()
+				if round == nil {
+					continue
+				}
+				idle, ok := round.TryIdleFor(now)
+				if !ok || idle <= m.idleLimit {
+					continue
+				}
+				if round.FinalizeIfIdle(now, m.idleLimit, ls.broker.Publish,
+					sessionproto.AgentMessageStateFailed, sessionproto.AgentFailReasonTimeout) {
+					_ = ls.rt.Cancel(context.Background())
+				}
+			}
+		}
 	}
 }
 
