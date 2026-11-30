@@ -66,7 +66,10 @@ type Extensions interface {
 // row keeps the original parts).
 type TurnExtension interface {
 	PrepareTurn(ctx context.Context, conv *Conversation, userID string, parts []sessionproto.AgentMessagePart) (sendParts []sessionproto.AgentMessagePart, release func(), err error)
-	OnTurnEnd(ctx context.Context, conv *Conversation, userID, state, reason string)
+	// OnTurnStart runs after the assistant placeholder exists, before the
+	// runtime is fed, so hosts can bind request attribution to the turn id.
+	OnTurnStart(ctx context.Context, conv *Conversation, userID, messageID string)
+	OnTurnEnd(ctx context.Context, conv *Conversation, userID, messageID, state, reason string)
 }
 
 // ActionExtension lets a host handle protocol actions that need its own

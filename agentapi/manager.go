@@ -207,13 +207,22 @@ func (m *Manager) mapper(ls *liveSession) *sessionproto.EventMapper {
 				m.opts.Extensions.OnUsage(context.Background(), ls.conv, Usage{Tokens: tokens})
 			}
 		},
+		OnRoundStart: func(messageID string) {
+			if te, ok := m.opts.Extensions.(TurnExtension); ok {
+				te.OnTurnStart(context.Background(), ls.conv, ls.userID, messageID)
+			}
+		},
 		OnRoundEnd: func(state, reason string) {
+			messageID := ""
+			if round := ls.state.Current(); round != nil {
+				messageID = round.MessageID()
+			}
 			release := ls.state.End(ls.state.Current())
 			if release != nil {
 				release()
 			}
 			if te, ok := m.opts.Extensions.(TurnExtension); ok {
-				te.OnTurnEnd(context.Background(), ls.conv, ls.userID, state, reason)
+				te.OnTurnEnd(context.Background(), ls.conv, ls.userID, messageID, state, reason)
 			}
 		},
 		ClearQuestions: func(messageID string) {},
