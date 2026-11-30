@@ -1,6 +1,7 @@
 // Package-level mapper: dino session events -> protocol frames + local
-// assistant-message state. Extracted from Dojo so any host can reuse the
-// message.new/delta/tool_call/finalize state machine.
+// assistant-message state. Hosts supply persistence and side-effect callbacks
+// through MapperContext, so the message.new/delta/tool_call/finalize state
+// machine is shared by every host that speaks the session protocol.
 package sessionproto
 
 import (
@@ -541,7 +542,7 @@ func (m *EventMapper) MapEvent(ev *cortexsession.Event, emit func(AgentEnvelope)
 
 	case cortexsession.EventTypeCompaction:
 		// 引擎后台按条数压缩完成（threshold / compact_after_turns）。手动/自动
-		// 压缩由 Dojo 自己推；这里只把异步压缩也变成同一种提示事件。
+		// 压缩由宿主自己推；这里只把异步压缩也变成同一种提示事件。
 		if ev.Compaction == nil {
 			return
 		}
@@ -869,7 +870,7 @@ func stringifyToolOutput(output any) string {
 
 // ParseImageDataURL 解析 `data:image/<mime>;base64,<payload>`。
 //
-// 只接受内联 base64：Dojo 的对象存储在容器内网，上游模型服务取不到 URL，
+// 只接受内联 base64：对象存储通常在宿主内网，上游模型服务取不到 URL，
 // 所以图片必须随请求体一起走。前端上传前已压缩，服务端仍按体积上限兜底。
 
 func (m *EventMapper) fireToolHook(tool, state, args string) {
