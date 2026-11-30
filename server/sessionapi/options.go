@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/gorilla/websocket"
+
 	"github.com/xichan96/cortex/agent/types"
 	cortexsession "github.com/xichan96/cortex/dino/session"
 	"github.com/xichan96/cortex/dino/sessionproto"
@@ -28,6 +30,9 @@ func (f AuthorizerFunc) Authorize(ctx context.Context, r *http.Request) (string,
 type RuntimeFactory interface {
 	NewSession(ctx context.Context, cfg SessionConfig) (SessionRuntime, error)
 }
+
+// WSHost is the generic protocol connection host (implemented by the app).
+// WSUpgrader is optional; hosts with browser-specific origin rules can supply it.
 
 // SessionConfig is passed to RuntimeFactory when a conversation needs its dino
 // session created.
@@ -77,6 +82,9 @@ type Options struct {
 	Authorize    Authorizer
 	SystemPrompt SystemPromptFunc
 	Extensions   Extensions
+	// WSHost enables GET /ws?v=1. A nil host returns 501 for that route.
+	WSHost     sessionproto.WSHost
+	WSUpgrader *websocket.Upgrader
 	// BasePath is only used by hosts that mount the handler themselves; it is
 	// not stripped by the handler.
 	BasePath string

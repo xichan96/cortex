@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gorilla/websocket"
 
 	"github.com/xichan96/cortex/dino/sessionproto"
 )
@@ -51,6 +54,7 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("DELETE "+h.p("/conversations/{id}"), h.handleDelete)
 	h.mux.HandleFunc("GET "+h.p("/conversations/{id}/messages"), h.handleMessages)
 	h.mux.HandleFunc("POST "+h.p("/conversations/{id}/read"), h.handleRead)
+	h.mux.HandleFunc("GET "+h.p("/ws"), h.handleWS)
 }
 
 // NewHandler is a convenience for hosts that only need the CRUD/message layer.
@@ -265,4 +269,45 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(envelope{Code: code, Msg: msg})
+}
+
+var defaultWSUpgrader = websocket.Upgrader{
+	ReadBufferSize:  4096,
+	WriteBufferSize: 4096,
+	Subprotocols:    []string{"dojo-agent"},
+	CheckOrigin:     sameOrigin,
+}
+
+func sameOrigin(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host)
+}
+
+func (h *Handler) handleWS(w http.ResponseWriter, r *http.Request) {
+	if h.opts.WSHost == nil {
+		h.fail(w, ErrNotImplemented)
+		return
+	}
+	user, err := h.userID(r)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	upgrader := defaultWSUpgrader
+	if h.opts.WSUpgrader != nil {
+		upgrader = *h.opts.WSUpgrader
+	}
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	sessionproto.ServeWS(conn, h.opts.WSHost, user, r.URL.Query().Get("v"))
 }
