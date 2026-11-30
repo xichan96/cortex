@@ -21,7 +21,7 @@ type Emitter = func(sessionproto.AgentEnvelope)
 // Round is the per-turn protocol state machine. *sessionproto.EventMapper
 // satisfies it directly.
 type Round interface {
-	Start(emit Emitter) bool
+	StartRound(emit Emitter) bool
 	MapEvent(ev *cortexsession.Event, emit Emitter)
 	TryIdleFor(now time.Time) (time.Duration, bool)
 	MessageID() string

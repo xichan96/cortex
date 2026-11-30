@@ -18,7 +18,7 @@ type fakeRound struct {
 	finalize int
 }
 
-func (f *fakeRound) Start(Emitter) bool { f.started++; return true }
+func (f *fakeRound) StartRound(Emitter) bool { f.started++; return true }
 func (f *fakeRound) MapEvent(*cortexsession.Event, Emitter) {
 	f.mapped++
 }
