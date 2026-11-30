@@ -226,9 +226,17 @@ func (m *Manager) mapper(ls *liveSession) *sessionproto.EventMapper {
 				msgID = round.MessageID()
 			}
 			if msgID != "" {
-				if raw, err := json.Marshal(map[string]any{"tokens": tokens}); err == nil {
-					_ = m.opts.Store.UpdateUsage(context.Background(), msgID, string(raw))
-				}
+				// Never write usage synchronously inside the mapper lock: a slow
+				// DB write would block the pump before the Done event.
+				go func(id string, n int64) {
+					raw, err := json.Marshal(map[string]any{"tokens": n})
+					if err != nil {
+						return
+					}
+					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+					defer cancel()
+					_ = m.opts.Store.UpdateUsage(ctx, id, string(raw))
+				}(msgID, tokens)
 			}
 			if m.opts.Extensions != nil {
 				m.opts.Extensions.OnUsage(context.Background(), ls.conv, Usage{Tokens: tokens})
