@@ -43,7 +43,7 @@ Designed for production environments, CORTEX prioritizes reliability, configurab
 - **Dynamic Skills**: File-system-based skills with lazy loading; YAML frontmatter supports `paths`, `when_to_use`, and `allowed_tools`, with path-Glob filtering (`doublestar`) and optional symlink resolve / real-path dedupe in the loader.
 - **Extensible Tooling**: `agent/tools/builtin` spans fs, search, shell/background jobs, web, tasks, and `mcp_client`; register custom `types.Tool` as needed.
 - **Real-Time Streaming**: Full support for response streaming, enabling interactive, low-latency user experiences.
-- **Hybrid Memory Architecture**: Full history plus rolling summaries, with asynchronous compression (mutex-serialized, turn-aware via `CompactAfterTurns`) so compress work does not overlap. Prompt assembly can trim recent chat to a rough token budget (`MaxBudgetTokens`, `RemainPromptTokens`). Providers may expose cheap `StoredMessageCount` for smarter gating. Compatible with LangChain, MongoDB, Redis, MySQL, and SQLite.
+- **Hybrid Memory Architecture**: Full history plus rolling summaries, with asynchronous compression (mutex-serialized, turn-aware via `CompactAfterTurns`) so compress work does not overlap. Prompt assembly can trim recent chat to a rough token budget (`MaxBudgetTokens`, `RemainPromptTokens`). Providers may expose cheap `StoredMessageCount` for smarter gating. Compatible with MongoDB, Redis, MySQL, and SQLite.
 - **Granular Configuration**: Extensive options to fine-tune agent behavior and performance.
 - **Parallel Execution**: Efficiently execute multiple tool calls concurrently to minimize wait times.
 - **Production-Grade Reliability**: Comprehensive error handling and retry mechanisms built for stability.

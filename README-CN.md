@@ -43,7 +43,7 @@ CORTEX 旨在融合轻量级框架的易用性与 Go 语言的稳健性能。它
 - **动态技能 (Skills)**：基于文件系统的技能与懒加载；YAML 头可配置 `paths`、`when_to_use`、`allowed_tools`，支持路径 Glob（`doublestar`）过滤，加载器可选解析符号链接与按真实路径去重。
 - **开放工具生态**：`agent/tools/builtin` 覆盖文件、搜索、Shell/后台任务、网络与 Web、Docker、邮件、数学及 `mcp_client`；可自注册工具扩展。
 - **实时流式响应**：全链路支持流式 (Streaming) 传输，为交互式应用提供丝滑的用户体验。
-- **混合记忆架构**：“全量记录 + 滚动摘要”，异步压缩经互斥与按轮计数（`CompactAfterTurns`）避免重叠；组 prompt 时可按粗略 Token 预算裁剪近期对话（`MaxBudgetTokens`、`RemainPromptTokens`）；Provider 可实现廉价 `StoredMessageCount` 辅助门控。支持 LangChain、MongoDB、Redis、MySQL 及 SQLite。
+- **混合记忆架构**：“全量记录 + 滚动摘要”，异步压缩经互斥与按轮计数（`CompactAfterTurns`）避免重叠；组 prompt 时可按粗略 Token 预算裁剪近期对话（`MaxBudgetTokens`、`RemainPromptTokens`）；Provider 可实现廉价 `StoredMessageCount` 辅助门控。支持 MongoDB、Redis、MySQL 及 SQLite。
 - **灵活配置**：提供细粒度的配置选项，满足对 Agent 行为的精准控制需求。
 - **高并发工具调用**：支持并行执行多个工具调用，显著提升任务处理效率。
 - **企业级错误处理**：内置完善的错误重试与降级机制，确保系统稳健运行。
@@ -436,7 +436,7 @@ Cortex 引入了先进的**混合记忆架构 (Hybrid Memory Architecture)**，�
 
 支持多种持久化存储方案，只需简单配置即可切换：
 
-- **Memory (默认)**: 基于 LangChain 的内存实现，适用于测试。
+- **Memory (默认)**: 进程内实现，适用于测试。
 - **Redis**: 高性能键值存储，推荐生产环境使用。
 - **MongoDB**: 灵活的文档存储。
 - **MySQL / SQLite**: 传统关系型数据库支持。
