@@ -279,6 +279,9 @@ func (m *Manager) SendMessage(ctx context.Context, userID, convID string, req *s
 		}
 		return ack, err
 	}
+	if ac, ok := ls.rt.(interface{ AutoCompact(context.Context) error }); ok {
+		_ = ac.AutoCompact(ctx)
+	}
 	mapper := m.mapper(ls)
 	if !ls.state.Begin(mapper, release) {
 		if release != nil {
