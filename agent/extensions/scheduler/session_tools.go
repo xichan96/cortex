@@ -1,10 +1,9 @@
-package pkg
+package scheduler
 
 import (
 	"context"
 	"strings"
 
-	"github.com/xichan96/cortex/agent/extensions/scheduler"
 	"github.com/xichan96/cortex/agent/types"
 )
 
@@ -19,12 +18,12 @@ func cloneInputMap(in map[string]interface{}) map[string]interface{} {
 	return out
 }
 
-func SchedulerToolsForSession(svc *scheduler.Service, chatSessionID string) []types.Tool {
+func SchedulerToolsForSession(svc *Service, chatSessionID string) []types.Tool {
 	if svc == nil {
 		return nil
 	}
 	bind := strings.TrimSpace(chatSessionID)
-	raw := scheduler.NewTools(svc)
+	raw := NewTools(svc)
 	out := make([]types.Tool, 0, len(raw))
 	for _, t := range raw {
 		switch t.Name() {
