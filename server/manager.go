@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/xichan96/cortex/dino/sessionproto"
-	"github.com/xichan96/cortex/dino/sessionruntime"
+	"github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/dino/session/runtime"
 )
 
 // Manager is the generic conversation runtime used by the server package. It

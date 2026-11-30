@@ -7,7 +7,7 @@ package server
 import (
 	"time"
 
-	"github.com/xichan96/cortex/dino/sessionproto"
+	"github.com/xichan96/cortex/dino/session/proto"
 )
 
 // Conversation is the host-visible conversation metadata. Product-only fields

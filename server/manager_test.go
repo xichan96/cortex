@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/xichan96/cortex/dino/session"
-	"github.com/xichan96/cortex/dino/sessionproto"
+	"github.com/xichan96/cortex/dino/session/proto"
 )
 
 type runtimeStore struct {
