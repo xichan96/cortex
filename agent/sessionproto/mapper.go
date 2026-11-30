@@ -126,6 +126,8 @@ type PendingQuestion struct {
 	Questions  []AgentQuestion
 	ExpiresAt  time.Time
 	Blocking   bool
+	// State is owned by QuestionRegistry: pending | answering.
+	State string
 }
 
 // FailureInfo is the content-free attribution recorded for a failed round.
