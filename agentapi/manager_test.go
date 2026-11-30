@@ -2,10 +2,12 @@ package agentapi
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/dino/session"
 	"github.com/xichan96/cortex/dino/session/proto"
 )
@@ -171,5 +173,112 @@ func TestManagerSendAndFinalize(t *testing.T) {
 	}
 	if store.msgs[1].Role != "assistant" || store.msgs[1].Content != "hi" || store.msgs[1].State != sessionproto.AgentMessageStateFinal {
 		t.Fatalf("assistant = %+v", store.msgs[1])
+	}
+}
+
+type approvalSettingsExt struct {
+	suppress bool
+	scope    string
+}
+
+func (approvalSettingsExt) Tools(context.Context, *Conversation) []types.Tool { return nil }
+func (approvalSettingsExt) OnUsage(context.Context, *Conversation, Usage)     {}
+func (e approvalSettingsExt) ApprovalSettings() (bool, string) {
+	return e.suppress, e.scope
+}
+
+type approvalRuntime struct {
+	events chan *session.Event
+}
+
+func (r *approvalRuntime) ID() string { return "approval" }
+func (r *approvalRuntime) Send(context.Context, []sessionproto.AgentMessagePart) (string, error) {
+	go func() {
+		r.events <- &session.Event{
+			Type: session.EventTypeApproval, ApprovalPending: true,
+			RequestID: "req-1", ToolCallID: "call-1", ToolName: "Write", Content: "{}",
+		}
+		r.events <- &session.Event{Type: session.EventTypeDone}
+	}()
+	return "", nil
+}
+func (r *approvalRuntime) Cancel(context.Context) error  { return nil }
+func (r *approvalRuntime) Events() <-chan *session.Event { return r.events }
+func (r *approvalRuntime) Close(context.Context) error   { return nil }
+
+type approvalFactory struct{ rt *approvalRuntime }
+
+func (f approvalFactory) NewSession(context.Context, SessionConfig) (SessionRuntime, error) {
+	return f.rt, nil
+}
+
+// TestManagerApprovalSettingsAreResolvedPerRound verifies the host can switch
+// approval mode at runtime: the extension overrides the static Options value
+// used at construction.
+func TestManagerApprovalSettingsAreResolvedPerRound(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		static   bool
+		dynamic  bool
+		scope    string
+		wantCard bool
+	}{
+		{name: "dynamic manual overrides static auto", static: true, dynamic: false, scope: "session", wantCard: true},
+		{name: "dynamic auto overrides static manual", static: false, dynamic: true, wantCard: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := &approvalRuntime{events: make(chan *session.Event, 4)}
+			mgr, err := NewManager(Options{
+				Store: newRuntimeStore(), Runtime: approvalFactory{rt: rt},
+				SuppressApprovalUI: tc.static,
+				Extensions:         approvalSettingsExt{suppress: tc.dynamic, scope: tc.scope},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer mgr.Close(context.Background())
+
+			ch, unsub, err := mgr.Subscribe(context.Background(), "u1", "c1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer unsub()
+			if _, err := mgr.SendMessage(context.Background(), "u1", "c1", &sessionproto.MessageSendData{
+				ClientMsgID: "cm-approval", ConvID: "c1",
+				Parts: []sessionproto.AgentMessagePart{{Idx: 0, Type: sessionproto.AgentPartTypeText, Content: "write"}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			var card *sessionproto.AgentEnvelope
+			deadline := time.After(2 * time.Second)
+		loop:
+			for {
+				select {
+				case env := <-ch:
+					switch env.Type {
+					case sessionproto.AgentEventApprovalRequest:
+						e := env
+						card = &e
+					case sessionproto.AgentEventMessageFinalize:
+						break loop
+					}
+				case <-deadline:
+					break loop
+				}
+			}
+			if tc.wantCard != (card != nil) {
+				t.Fatalf("approval card = %v, want %v", card != nil, tc.wantCard)
+			}
+			if card != nil && tc.scope != "" {
+				var data sessionproto.ApprovalRequestData
+				if err := json.Unmarshal(card.Data, &data); err != nil {
+					t.Fatal(err)
+				}
+				if data.Scope != tc.scope {
+					t.Fatalf("scope = %q, want %q", data.Scope, tc.scope)
+				}
+			}
+		})
 	}
 }
