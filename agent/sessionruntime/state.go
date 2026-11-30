@@ -16,7 +16,7 @@ import (
 )
 
 // Emitter publishes one protocol frame.
-type Emitter func(sessionproto.AgentEnvelope)
+type Emitter = func(sessionproto.AgentEnvelope)
 
 // Round is the per-turn protocol state machine. *sessionproto.EventMapper
 // satisfies it directly.
