@@ -26,7 +26,7 @@ type Round interface {
 	TryIdleFor(now time.Time) (time.Duration, bool)
 	MessageID() string
 	FinalizeIfIdle(now time.Time, threshold time.Duration, emit Emitter, state, reason string) bool
-	Abort(emit Emitter, reason string)
+	AbortRound(emit Emitter, reason string)
 }
 
 // State owns the round slot and the concurrency-gate release callback for one

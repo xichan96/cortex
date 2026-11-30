@@ -28,7 +28,7 @@ func (f *fakeRound) FinalizeIfIdle(time.Time, time.Duration, Emitter, string, st
 	f.finalize++
 	return true
 }
-func (f *fakeRound) Abort(Emitter, string) { f.aborted++ }
+func (f *fakeRound) AbortRound(Emitter, string) { f.aborted++ }
 
 func TestStateBeginPumpRelease(t *testing.T) {
 	s := NewState()
