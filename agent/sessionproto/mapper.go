@@ -132,12 +132,12 @@ type PendingQuestion struct {
 
 // FailureInfo is the content-free attribution recorded for a failed round.
 type FailureInfo struct {
-	At        time.Time
-	SessionID string
-	MessageID string
-	Reason    string
-	LastTool  string
-	StopCause string
+	At        time.Time `json:"at"`
+	SessionID string    `json:"session_id"`
+	MessageID string    `json:"message_id,omitempty"`
+	Reason    string    `json:"reason"`
+	LastTool  string    `json:"last_tool,omitempty"`
+	StopCause string    `json:"stop_cause,omitempty"`
 }
 
 // StartRound 轮次启动时就创建占位消息并广播 message.new{state=streaming}。
