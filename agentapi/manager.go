@@ -1,4 +1,4 @@
-package server
+package agentapi
 
 import (
 	"context"
@@ -35,10 +35,10 @@ type liveSession struct {
 // required.
 func NewManager(opts Options) (*Manager, error) {
 	if opts.Store == nil {
-		return nil, fmt.Errorf("server: Store is required")
+		return nil, fmt.Errorf("agentapi: Store is required")
 	}
 	if opts.Runtime == nil {
-		return nil, fmt.Errorf("server: Runtime is required")
+		return nil, fmt.Errorf("agentapi: Runtime is required")
 	}
 	return &Manager{
 		opts: opts,

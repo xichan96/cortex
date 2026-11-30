@@ -2,7 +2,7 @@
 // layer. It sits above dino: hosts inject persistence, an LLM runtime factory,
 // system prompts and optional product extensions, while the wire contract and
 // conversation state machine stay in cortex.
-package server
+package agentapi
 
 import (
 	"time"
