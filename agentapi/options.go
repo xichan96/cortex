@@ -106,6 +106,10 @@ type Options struct {
 	WSUpgrader *websocket.Upgrader
 	// RoundIdleTimeout finalizes a live round that produced no events for this
 	// long. Zero uses 12 minutes.
+	// Broker optionally shares one broker between managers (for example an
+	// interactive manager and a background task manager writing to the same
+	// conversations). When nil the manager owns a broker per conversation.
+	Broker func(convID string) *sessionproto.Broker
 	// SuppressApprovalUI mirrors Dojo's auto mode: policy decisions are made
 	// by the host and should not produce approval.request cards.
 	SuppressApprovalUI bool

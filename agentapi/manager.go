@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	cortexsession "github.com/xichan96/cortex/dino/session"
 	"github.com/xichan96/cortex/dino/session/proto"
 	"github.com/xichan96/cortex/dino/session/runtime"
 )
@@ -115,6 +116,39 @@ func (m *Manager) watchdog() {
 	}
 }
 
+// Stats is a snapshot of runtime gauges for host diagnostics.
+type Stats struct {
+	LiveSessions  int
+	ActiveTurns   int
+	Events        int64
+	RoundEnds     int64
+	LastEvent     string
+	LastProcessed string
+}
+
+// Stats returns current manager gauges.
+func (m *Manager) Stats() Stats {
+	if m == nil {
+		return Stats{}
+	}
+	m.mu.Lock()
+	live := len(m.live)
+	active := 0
+	for _, ls := range m.live {
+		if ls.state.Busy() {
+			active++
+		}
+	}
+	m.mu.Unlock()
+	m.debugMu.Lock()
+	defer m.debugMu.Unlock()
+	return Stats{
+		LiveSessions: live, ActiveTurns: active,
+		Events: m.debugEvents, RoundEnds: m.debugFinal,
+		LastEvent: m.debugLast, LastProcessed: m.debugProcessed,
+	}
+}
+
 // Debug returns protocol-loop counters for diagnostics.
 func (m *Manager) Debug() map[string]any {
 	if m == nil {
@@ -135,7 +169,14 @@ func (m *Manager) liveCount() int {
 	return len(m.live)
 }
 
+// BrokerFor returns the conversation broker. Hosts use it to share one broker
+// between managers (see Options.Broker).
+func (m *Manager) BrokerFor(convID string) *sessionproto.Broker { return m.brokerFor(convID) }
+
 func (m *Manager) brokerFor(convID string) *sessionproto.Broker {
+	if m.opts.Broker != nil {
+		return m.opts.Broker(convID)
+	}
 	if v, ok := m.broker.Load(convID); ok {
 		return v.(*sessionproto.Broker)
 	}
@@ -359,6 +400,99 @@ func (m *Manager) startRound(ctx context.Context, conv *Conversation, userID str
 		return err
 	}
 	return nil
+}
+
+// Busy reports whether a turn is currently running for the conversation.
+func (m *Manager) Busy(convID string) bool {
+	m.mu.Lock()
+	ls := m.live[convID]
+	m.mu.Unlock()
+	return ls != nil && ls.state.Busy()
+}
+
+// CloseConversation stops and forgets the conversation runtime. The persisted
+// conversation is untouched; the next Send creates a fresh runtime.
+func (m *Manager) CloseConversation(ctx context.Context, convID string) error {
+	m.mu.Lock()
+	ls := m.live[convID]
+	delete(m.live, convID)
+	m.mu.Unlock()
+	var broker *sessionproto.Broker
+	if m.opts.Broker == nil {
+		if v, ok := m.broker.LoadAndDelete(convID); ok {
+			broker = v.(*sessionproto.Broker)
+		}
+	}
+	if ls != nil {
+		_ = ls.rt.Close(ctx)
+		ls.state.Close()
+	}
+	if broker != nil {
+		broker.Close()
+	}
+	return nil
+}
+
+// Publish sends one transient protocol frame to the conversation's
+// subscribers. Hosts use it for product events (cost backfill, compaction)
+// without reaching into the broker.
+func (m *Manager) Publish(convID, eventType string, data any) {
+	if m == nil || convID == "" || eventType == "" {
+		return
+	}
+	m.brokerFor(convID).Publish(sessionproto.Transient(eventType, convID, data))
+}
+
+// ClearMemoryRuntime is implemented by runtimes that can drop their in-memory
+// (and provider-backed) conversation summary after a product-level clear.
+type ClearMemoryRuntime interface {
+	ClearMemory(ctx context.Context) error
+}
+
+// ClearMemory clears the live runtime's memory. A conversation without a live
+// runtime is already clean from the manager's point of view; the host clears
+// its persisted summary separately.
+func (m *Manager) ClearMemory(ctx context.Context, userID, convID string) error {
+	if _, err := m.opts.Store.GetConversation(ctx, userID, convID); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	ls := m.live[convID]
+	m.mu.Unlock()
+	if ls == nil {
+		return nil
+	}
+	if rt, ok := ls.rt.(ClearMemoryRuntime); ok {
+		return rt.ClearMemory(ctx)
+	}
+	return nil
+}
+
+// CompactRuntime is implemented by runtimes that can compact their context on
+// demand. The manager uses it for the manual /compact path.
+type CompactRuntime interface {
+	Compact(ctx context.Context, instructions string) (*cortexsession.CompactResult, error)
+}
+
+// CompactConversation compacts the conversation context. A live runtime is
+// created on demand, so manual compaction works after a process restart too.
+func (m *Manager) CompactConversation(ctx context.Context, userID, convID, instructions string) (*cortexsession.CompactResult, error) {
+	conv, err := m.opts.Store.GetConversation(ctx, userID, convID)
+	if err != nil {
+		return nil, err
+	}
+	ls, err := m.liveFor(ctx, conv, userID)
+	if err != nil {
+		return nil, err
+	}
+	if ls.state.Busy() {
+		return nil, fmt.Errorf("%w: conversation is busy", ErrConflict)
+	}
+	rt, ok := ls.rt.(CompactRuntime)
+	if !ok {
+		return nil, ErrNotImplemented
+	}
+	return rt.Compact(ctx, instructions)
 }
 
 func (m *Manager) MarkRead(ctx context.Context, userID, convID string, seq int64) error {
