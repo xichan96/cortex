@@ -7,7 +7,7 @@ package sessionapi
 import (
 	"time"
 
-	"github.com/xichan96/cortex/agent/sessionproto"
+	"github.com/xichan96/cortex/dino/sessionproto"
 )
 
 // Conversation is the host-visible conversation metadata. Product-only fields

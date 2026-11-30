@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/xichan96/cortex/agent/sessionproto"
+	"github.com/xichan96/cortex/dino/sessionproto"
 )
 
 // Handler is the reusable HTTP surface. It is safe to mount under a host's

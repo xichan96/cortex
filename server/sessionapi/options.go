@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/xichan96/cortex/agent/sessionproto"
 	"github.com/xichan96/cortex/agent/types"
 	cortexsession "github.com/xichan96/cortex/dino/session"
+	"github.com/xichan96/cortex/dino/sessionproto"
 )
 
 // Authorizer resolves the caller identity from an HTTP request. Hosts with

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/xichan96/cortex/agent/sessionproto"
+	"github.com/xichan96/cortex/dino/sessionproto"
 )
 
 // ConversationStore is the persistence contract the host must implement.
