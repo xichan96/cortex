@@ -59,6 +59,15 @@ type Extensions interface {
 	OnUsage(ctx context.Context, conv *Conversation, usage Usage)
 }
 
+// TurnExtension is an optional product hook around one turn. PrepareTurn may
+// acquire a quota slot and return a release callback; the manager calls it on
+// every terminal path. SendParts is what the runtime receives (the protocol
+// row keeps the original parts).
+type TurnExtension interface {
+	PrepareTurn(ctx context.Context, conv *Conversation, userID string, parts []sessionproto.AgentMessagePart) (sendParts []sessionproto.AgentMessagePart, release func(), err error)
+	OnTurnEnd(ctx context.Context, conv *Conversation, userID, state, reason string)
+}
+
 // Usage is the transport-neutral usage passed to Extensions.
 type Usage struct {
 	Tokens           int64

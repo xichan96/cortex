@@ -155,7 +155,13 @@ func (m *Manager) mapper(ls *liveSession) *sessionproto.EventMapper {
 			m.opts.Extensions.OnUsage(context.Background(), ls.conv, Usage{Tokens: tokens})
 		},
 		OnRoundEnd: func(state, reason string) {
-			ls.state.End(ls.state.Current())
+			release := ls.state.End(ls.state.Current())
+			if release != nil {
+				release()
+			}
+			if te, ok := m.opts.Extensions.(TurnExtension); ok {
+				te.OnTurnEnd(context.Background(), ls.conv, ls.userID, state, reason)
+			}
 		},
 		ClearQuestions: func(messageID string) {},
 	})
@@ -196,18 +202,34 @@ func (m *Manager) SendMessage(ctx context.Context, userID, convID string, req *s
 	broker.Publish(sessionproto.Persistent(sessionproto.AgentEventMessageNew, convID, row.Seq,
 		sessionproto.MessageNewData{Message: protocolMessage(row, userID)}))
 
+	modelParts := req.Parts
+	var release func()
+	if te, ok := m.opts.Extensions.(TurnExtension); ok {
+		modelParts, release, err = te.PrepareTurn(ctx, conv, userID, req.Parts)
+		if err != nil {
+			return ack, err
+		}
+	}
 	ls, err := m.liveFor(ctx, conv, userID)
 	if err != nil {
+		if release != nil {
+			release()
+		}
 		return ack, err
 	}
 	mapper := m.mapper(ls)
-	if !ls.state.Begin(mapper, nil) {
+	if !ls.state.Begin(mapper, release) {
+		if release != nil {
+			release()
+		}
 		return ack, fmt.Errorf("%w: conversation is busy", ErrConflict)
 	}
 	mapper.StartRound(broker.Publish)
-	if _, err := ls.rt.Send(ctx, req.Parts); err != nil {
+	if _, err := ls.rt.Send(ctx, modelParts); err != nil {
 		mapper.AbortRound(broker.Publish, sessionproto.AgentFailReasonUnknown)
-		ls.state.End(mapper)
+		if r := ls.state.End(mapper); r != nil {
+			r()
+		}
 		return ack, err
 	}
 	return ack, nil
