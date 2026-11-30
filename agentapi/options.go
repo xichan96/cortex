@@ -69,6 +69,13 @@ type TurnExtension interface {
 	OnTurnEnd(ctx context.Context, conv *Conversation, userID, state, reason string)
 }
 
+// ActionExtension lets a host handle protocol actions that need its own
+// conversation manager (regenerate and recall create/rewrite product rows).
+type ActionExtension interface {
+	Regenerate(ctx context.Context, userID, convID, messageID string) error
+	Recall(ctx context.Context, userID, convID, messageID string) error
+}
+
 // Usage is the transport-neutral usage passed to Extensions.
 type Usage struct {
 	Tokens           int64
