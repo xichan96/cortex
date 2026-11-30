@@ -44,6 +44,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mux.ServeHTTP(w, r)
 }
 
+// Handles reports whether this request is owned by sessionapi. Hosts use it to
+// intercept matching paths before falling through to product routes.
+func (h *Handler) Handles(r *http.Request) bool {
+	if h == nil || r == nil {
+		return false
+	}
+	_, pattern := h.mux.Handler(r)
+	return pattern != ""
+}
+
 func (h *Handler) p(path string) string { return h.prefix + path }
 
 func (h *Handler) routes() {
