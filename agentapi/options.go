@@ -72,6 +72,12 @@ type TurnExtension interface {
 	OnTurnEnd(ctx context.Context, conv *Conversation, userID, messageID, state, reason string)
 }
 
+// ApprovalSettingsExtension lets a host report live approval settings. When
+// implemented it overrides Options.SuppressApprovalUI/ApprovalScope per round.
+type ApprovalSettingsExtension interface {
+	ApprovalSettings() (suppressUI bool, scope string)
+}
+
 // ActionExtension lets a host handle protocol actions that need its own
 // conversation manager (regenerate and recall create/rewrite product rows).
 type ActionExtension interface {
