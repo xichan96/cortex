@@ -77,8 +77,11 @@ func newFakeRuntime() *fakeRuntime {
 	return &fakeRuntime{settled: make(chan struct{})}
 }
 
-func (f *fakeRuntime) Prompt(_ context.Context, _ runtime.PromptInput) (runtime.Disposition, error) {
+func (f *fakeRuntime) Prompt(_ context.Context, in runtime.PromptInput) (runtime.Disposition, error) {
+	payload, _ := json.Marshal(map[string]any{"delta": "echo:" + in.Text})
 	f.emit(runtime.Event{Type: runtime.EventAgentStart, SessionID: "fake", Seq: 1})
+	f.emit(runtime.Event{Type: runtime.EventMessageUpdate, SessionID: "fake", Seq: 2, Payload: payload})
+	f.emit(runtime.Event{Type: runtime.EventAgentSettled, SessionID: "fake", Seq: 3})
 	f.once.Do(func() { close(f.settled) })
 	return runtime.DispositionStarted, nil
 }

@@ -143,12 +143,67 @@ go run ./cmd/cortex -prompt "纽约天气怎么样？" -provider openai -model g
 
 # 在 stdin/stdout 上使用 JSONL RPC
 go run ./cmd/cortex -mode rpc
+
+# 独立 HTTP/SSE/WebSocket 后端（开箱即用）
+go run ./cmd/cortex -mode serve
 ```
 
 API Key 会从 `CORTEX_API_KEY`，或按 provider 从 `OPENAI_API_KEY`
 （OpenAI-compatible 协议，含 DeepSeek / 火山引擎）/ `ANTHROPIC_API_KEY` /
 `ANTHROPIC_AUTH_TOKEN` 读取。通过 `-config` 传入的 YAML 会叠加在
 `dino.DefaultConfig()` 之上。
+
+### 独立后端（serve）
+
+`-mode serve` 启动一个多会话 HTTP 后端，默认监听 `127.0.0.1:8080`，会话持久化到
+`./.cortex/sessions`，工作区为当前目录。最简用法：
+
+```bash
+export ANTHROPIC_API_KEY=...            # 或 OPENAI_API_KEY / CORTEX_API_KEY
+go run ./cmd/cortex -mode serve
+
+# 一次性 SSE 对话（推荐；流结束自动断开）
+curl -N -X POST http://127.0.0.1:8080/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"用一句话介绍这个目录"}'
+
+# 多会话
+curl -s -X POST http://127.0.0.1:8080/sessions -d '{"id":"demo"}'
+curl -N -X POST http://127.0.0.1:8080/sessions/demo/chat \
+  -H 'Content-Type: application/json' -d '{"text":"继续"}'
+curl -s http://127.0.0.1:8080/sessions
+```
+
+端点：
+
+- `GET /health` 健康检查
+- `GET|POST /sessions`、`GET|DELETE /sessions/{id}` 会话管理
+- `POST /chat`、`POST /sessions/{id}/chat` 一次性 SSE 对话
+- `POST /sessions/{id}/rpc`、`GET /sessions/{id}/events`、`GET /sessions/{id}/ws`
+  复用 `agent/runtime/gateway` 的完整命令/事件协议（`/rpc`、`/events`、`/ws`
+  默认作用于 `default` 会话）
+
+配置项（flag / 环境变量）：
+
+| flag | 环境变量 | 默认 | 说明 |
+|---|---|---|---|
+| `-addr` | `CORTEX_ADDR` | `127.0.0.1:8080` | 监听地址 |
+| `-workspace` | `CORTEX_WORKSPACE` | `.` | 工作区根 |
+| `-provider` | `CORTEX_PROVIDER` | 自动识别 | `openai` / `anthropic` |
+| `-model` | `CORTEX_MODEL` | 按 provider | 默认模型 |
+| `-base-url` | `CORTEX_BASE_URL` | 按 provider | 上游地址 |
+| `-session-dir` | `CORTEX_SESSION_DIR` | `./.cortex/sessions` | 会话持久化目录 |
+| `-persist` | `CORTEX_PERSIST` | `true` | 是否落盘 |
+| `-approval` | `CORTEX_APPROVAL` | `auto` | `auto` / `allow` / `deny` |
+| `-http-token` | `CORTEX_HTTP_TOKEN` | 空 | 可选的 Bearer Token |
+
+审批策略：`auto`（默认）只自动放行**只读 Bash**与**工作区内写入**，危险命令、
+凭据路径和工作区外写入会被拒绝；`allow` 全部放行（仅限可信本地环境）；
+`deny` 全部拒绝。服务默认只监听回环地址；如果要暴露到非回环地址，请设置
+`CORTEX_HTTP_TOKEN`。
+
+> 注意：`/chat` 在客户端断开时会中止当前轮次；需要后台长任务请使用
+> `/sessions/{id}/rpc` + `/events`，并在完成后停止。
 
 ## 核心组件
 

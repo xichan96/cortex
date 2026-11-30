@@ -143,12 +143,44 @@ go run ./cmd/cortex -prompt "What is the weather in New York?" -provider openai 
 
 # JSONL RPC on stdin/stdout
 go run ./cmd/cortex -mode rpc
+
+# Standalone HTTP/SSE/WebSocket backend (batteries included)
+go run ./cmd/cortex -mode serve
 ```
 
 The API key is read from `CORTEX_API_KEY`, or from the provider-specific
 `OPENAI_API_KEY` (the OpenAI-compatible protocol, including DeepSeek/Volcengine)
 / `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN`. A YAML file passed with
 `-config` is overlaid on `dino.DefaultConfig()`.
+
+### Standalone server
+
+`-mode serve` runs a multi-session HTTP backend on `127.0.0.1:8080` (sessions
+persisted under `./.cortex/sessions`, workspace `.`):
+
+```bash
+export ANTHROPIC_API_KEY=...   # or OPENAI_API_KEY / CORTEX_API_KEY
+go run ./cmd/cortex -mode serve
+
+# One-shot SSE chat (ends when the turn settles)
+curl -N -X POST http://127.0.0.1:8080/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Describe this directory in one sentence."}'
+```
+
+Endpoints: `GET /health`, `GET|POST /sessions`, `GET|DELETE /sessions/{id}`,
+`POST /chat`, `POST /sessions/{id}/chat`, plus the full
+`agent/runtime/gateway` protocol at `POST /sessions/{id}/rpc`,
+`GET /sessions/{id}/events`, `GET /sessions/{id}/ws` (the same paths without a
+session id target `default`).
+
+Env/flags: `CORTEX_ADDR`, `CORTEX_WORKSPACE`, `CORTEX_PROVIDER`, `CORTEX_MODEL`,
+`CORTEX_BASE_URL`, `CORTEX_SESSION_DIR`, `CORTEX_PERSIST`, `CORTEX_APPROVAL`
+(`auto|allow|deny`), `CORTEX_HTTP_TOKEN`.
+
+`auto` approval allows only read-only Bash and writes inside the workspace;
+dangerous commands and credential paths are denied. The server binds to
+loopback by default—set `CORTEX_HTTP_TOKEN` before exposing it.
 
 ## Core Components
 
