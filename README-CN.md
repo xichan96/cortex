@@ -142,6 +142,7 @@ go run ./examples/basic     # 最小 agent 循环
 go run ./examples/dino      # dino 会话、预算、审批
 go run ./examples/skills    # 动态技能
 go run ./examples/scheduler # 定时智能体任务
+go run ./examples/agentapi  # 内存存储的 HTTP/WS 服务
 ```
 
 需要 HTTP/WS 产品时，import `server/sessionapi`，注入持久层、LLM runtime

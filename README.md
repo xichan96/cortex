@@ -143,6 +143,7 @@ go run ./examples/basic     # minimal agent loop
 go run ./examples/dino      # dino sessions, budget, approval
 go run ./examples/skills    # dynamic skills
 go run ./examples/scheduler # scheduled agent tasks
+go run ./examples/agentapi  # HTTP/WS server with in-memory store
 ```
 
 For an HTTP/WS product, import `server/sessionapi` and inject persistence, an
