@@ -202,6 +202,20 @@ curl -s http://127.0.0.1:8080/sessions
 `deny` 全部拒绝。服务默认只监听回环地址；如果要暴露到非回环地址，请设置
 `CORTEX_HTTP_TOKEN`。
 
+容器直接跑后端：
+
+```bash
+docker build -t cortex -f build/Dockerfile .
+docker run --rm -p 8080:8080 \
+  -e ANTHROPIC_API_KEY=... \
+  -v "$PWD/workspace:/workspace" \
+  -v cortex-data:/data \
+  cortex
+```
+
+镜像默认 `-mode serve`、监听 `0.0.0.0:8080`、工作区 `/workspace`、会话目录
+`/data/sessions`；对外暴露前请加 `-e CORTEX_HTTP_TOKEN=...`。
+
 > 注意：`/chat` 在客户端断开时会中止当前轮次；需要后台长任务请使用
 > `/sessions/{id}/rpc` + `/events`，并在完成后停止。
 

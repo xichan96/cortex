@@ -182,6 +182,20 @@ Env/flags: `CORTEX_ADDR`, `CORTEX_WORKSPACE`, `CORTEX_PROVIDER`, `CORTEX_MODEL`,
 dangerous commands and credential paths are denied. The server binds to
 loopback by default—set `CORTEX_HTTP_TOKEN` before exposing it.
 
+Run the backend in a container:
+
+```bash
+docker build -t cortex -f build/Dockerfile .
+docker run --rm -p 8080:8080 \
+  -e ANTHROPIC_API_KEY=... \
+  -v "$PWD/workspace:/workspace" \
+  -v cortex-data:/data \
+  cortex
+```
+
+The image runs `-mode serve`, listens on `0.0.0.0:8080`, uses `/workspace` and
+persists sessions in `/data/sessions`.
+
 ## Core Components
 
 ### The `agent` package (baseline)
