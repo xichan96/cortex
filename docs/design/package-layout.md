@@ -233,6 +233,38 @@ go list -deps ./agentapi/... | grep -E 'dojo|gorm'
 
 ---
 
+## 5.1 目录平铺上限与热点拆分
+
+规则：**一个目录的非测试 `.go` 文件不超过 10 个**；超过就按职责拆子包，
+原目录保留一个 facade（类型别名/转发），避免一次性改所有 import。
+
+当前超标/接近上限的目录：
+
+| 目录 | 根目录文件数 | 拆分建议 |
+|---|---:|---|
+| `agent/engine` | 13 | `engine/loop`、`engine/compact`、`engine/history`、`engine/retry`、`engine/trace`，`engine` 保留 facade |
+| `agent/model` | 10 | `model/auth`、`model/normalize`、`model/providers`，根只留 ModelSpec/registry |
+| `agent/transcript` | 9 | `transcript/record`、`transcript/export` |
+| `dino/session` | 7 | `session/core`、`session/compaction`、`session/question`，保留 proto/runtime 子包 |
+| `agent/extensions` | 5 | `extensions/registry`、`extensions/dispatch`、`extensions/events` |
+| `agent/utils` | 4 | `utils/budget`、`utils/loopdetect`、`utils/permission`，或并入 engine/policy |
+
+拆分原则：
+
+1. 先建子包 + facade，再逐个改 import；不在一夜之间重命名所有调用点。
+2. 子包只依赖更底层包，禁止循环：facade 可以 import 子包，子包不 import facade。
+3. 每次只拆一个热点，用 `go test ./...` + `go list -deps` 做门禁。
+4. 新建包从第一天起按子目录组织，避免形成新的平铺目录。
+5. 可在 CI 加脚本：统计目录下非测试 `.go` 数，>10 打印 warning。
+
+拆分顺序（低风险优先）：
+
+1. `agent/utils` → 子包或并入 `agent/policy`；
+2. `agent/transcript` → `record/export`；
+3. `agent/extensions` → `registry/dispatch/events`；
+4. `agent/model` → `auth/normalize/providers`；
+5. `agent/engine` → `loop/compact/history/retry/trace`（最后做，耦合最高）。
+
 ## 6. 迁移顺序
 
 1. **文档与依赖规则先落地**（本文件）。
