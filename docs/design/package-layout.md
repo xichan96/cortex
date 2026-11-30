@@ -98,10 +98,26 @@ agent/
   skills/                   # 技能索引/加载
   question/                 # 结构化提问
   workspace/                # 文件、目录、上传、回收站
-  execution/                # local/edge backend、router、manifest、工具适配
-  conversation/             # fork/export/snapshot/clear/compact 纯逻辑
-  context/                  # preamble、附件、图片预算、上下文拼装
-  subagent/                 # 只读子代理、并行任务表、delegate 工具
+  execution/                # 执行面共享类型
+    local/                  # 本机 backend
+    edge/                   # 边缘 backend
+    router/                 # 路由与 device 解析
+    manifest/               # 能力探测
+    tools/                  # Bash/Read/Write/Edit/Glob/Grep 的执行适配
+  conversation/             # 会话级纯逻辑
+    export/                 # Markdown/JSON 导出
+    snapshot/               # 上下文快照
+    fork/                   # 分支复制
+  context/                  # 上下文拼装
+    attachment/             # 附件、引用、图片预算
+    preamble/               # 引用文件/技能/执行面说明
+  memory/                   # 记忆召回
+    recall/                 # 拆词、合并、重排、预算
+    providers/              # 可选存储实现
+  subagent/                 # 只读子代理
+    manager/                # 规则收窄/SubagentManager
+    tasks/                  # spawn/wait/list/cancel
+    tool/                   # delegate_to_agent
   task/                     # agent.task 的单轮执行/结果收集
   prompt/                   # 提示词模板/拼装（不含产品文案）
   transcript/               # 记录/导出
