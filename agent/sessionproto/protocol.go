@@ -83,6 +83,16 @@ type AgentMessageUsage struct {
 	Currency         string  `json:"currency,omitempty"`
 }
 
+// AgentCompactionData is the payload of agent.compaction.
+type AgentCompactionData struct {
+	Reason       string `json:"reason"` // auto | manual
+	Compacted    int    `json:"compacted"`
+	Kept         int    `json:"kept"`
+	SummaryLen   int    `json:"summary_len"`
+	UsedLLM      bool   `json:"used_llm"`
+	TokensBefore int    `json:"tokens_before,omitempty"`
+}
+
 // AgentMessagesPage 历史 / 补洞的一页（protocol §7.2）。
 // 两个方向都按 seq 升序返回，客户端可直接按 seq 合并。
 type AgentMessagesPage struct {
