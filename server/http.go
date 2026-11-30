@@ -1,4 +1,4 @@
-package sessionapi
+package server
 
 import (
 	"encoding/json"
