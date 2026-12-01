@@ -1,5 +1,12 @@
 package session
 
+import (
+	"log/slog"
+
+	"github.com/xichan96/cortex/agent/types"
+	"github.com/xichan96/cortex/pkg/logger"
+)
+
 // B2 turn 唤醒（S4，subagent-s3s4 §7）。session/session 不依赖 session/agent（§1.4 包解耦）：
 // session 只见纯数据 WakePayload + WakeSource 接口，mailbox 的 DrainAll/Truncated 全在
 // session/factory/factory.go 的 sessionWakeSource 适配器完成。
@@ -37,3 +44,34 @@ func NoWakeSource() WakeSource { return (*noWake)(nil) }
 
 func (*noWake) Wake() <-chan struct{}  { return nil }
 func (*noWake) Collect() []WakePayload { return nil }
+
+// onSubagentCompletion（S4/B2，subagent-s3s4 §7.5）：收到唤醒信号 → 从唤醒源 Collect
+// 全部未读完成 → 每个 payload 注入一个新 turn（父代理自主继续，非用户输入响应）。
+// 评审修正：
+//   - 只在 idle 时可达（turn 内 select 循环不服务本分支；wait_agent 只在 turn 内阻塞）
+//     → Collect（DrainAll）与 wait_agent 的 Drain(taskID) 结构互斥（BLOCKER-2）。
+//   - 唤醒可重入：payload 由 Collect 从 mailbox 取走，若预算耗尽被跳过，消息已消费，
+//     不重复注入（评审 RECOMMENDED-6：注入前查 budget，避免刷屏）。
+func (s *Session) onSubagentCompletion() {
+	if s.wake == nil || !s.IsRunning() {
+		return
+	}
+	payloads := s.wake.Collect()
+	if len(payloads) == 0 {
+		return
+	}
+	for _, p := range payloads {
+		if s.budget != nil && !s.budget.CanExecute(s.id) {
+			logger.Warn("[session] subagent completion skipped: budget exhausted",
+				slog.String("session_id", s.id),
+				slog.String("task_id", p.TaskID))
+			continue
+		}
+		s.executeWithInput(s.ctx, types.NewAgentInput(p.Text), subagentCompletionDisplay)
+	}
+}
+
+// subagentCompletionDisplay 唤醒 turn 的 displayContent 标记（S4/B2，subagent-s3s4 §7.7）。
+// executeWithInput 用它在 EventTypeMessage 上打 Source=subagent，消费方（client.go /
+// turn_observe.go）据此折叠，避免"幽灵用户消息"喷到 UI 与 assistant-text 统计。
+const subagentCompletionDisplay = "[subagent-completion]"

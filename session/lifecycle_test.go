@@ -66,7 +66,7 @@ func (m *blockingMemory) didFinish() bool {
 // TestSessionOwnsBackgroundManager verifies every session resolves a manager
 // from its context (or creates one), and that Close terminates its shells.
 func TestSessionOwnsBackgroundManager(t *testing.T) {
-	s := NewSession("bg-close", nil, fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, NoWakeSource())
+	s := NewSession(SessionOptions{ID: "bg-close", Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: NoWakeSource()})
 	if s.bgManager == nil {
 		t.Fatal("session should own a background manager")
 	}
@@ -95,7 +95,7 @@ func TestSessionUsesInjectedBackgroundManager(t *testing.T) {
 	mgr := shell.NewBackgroundShellManager()
 	ctx := shell.WithBackgroundShellManager(context.Background(), mgr)
 
-	s := NewSession("bg-inject", nil, fakeFactory{}, ctx, DefaultConfig(), nil, nil, NoWakeSource())
+	s := NewSession(SessionOptions{ID: "bg-inject", Factory: fakeFactory{}, Ctx: ctx, Config: DefaultConfig(), Wake: NoWakeSource()})
 	if s.bgManager != mgr {
 		t.Fatal("session should adopt the injected manager")
 	}
@@ -119,7 +119,7 @@ func TestSessionCloseWaitsForInFlightCompression(t *testing.T) {
 	cfg.MemoryCompressThreshold = 1
 	eng := mustEngine(t, &streamProvider{}, engine.Options{Config: cfg, Memory: mem})
 
-	s := NewSession("compress-drain", eng, fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, NoWakeSource())
+	s := NewSession(SessionOptions{ID: "compress-drain", Agent: eng, Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: NoWakeSource()})
 	s.Start()
 
 	s.Input() <- "hello"

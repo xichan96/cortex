@@ -122,7 +122,13 @@ func (f *fakeFactory) CreateSession(ctx context.Context, sessionID string, opts 
 	if err != nil {
 		return nil, err
 	}
-	sess := session.NewSession(sessionID, eng, nil, ctx, cfg, nil, nil, session.NoWakeSource())
+	sess := session.NewSession(session.SessionOptions{
+		ID:     sessionID,
+		Agent:  eng,
+		Ctx:    ctx,
+		Config: cfg,
+		Wake:   session.NoWakeSource(),
+	})
 	sess.Start()
 
 	f.mu.Lock()
@@ -401,9 +407,12 @@ func TestClientSessionConcurrentClose(t *testing.T) {
 // the session run loop is gone and its input buffer is full, handleInput used
 // to block on a bare channel send, so Close's wg.Wait never returned.
 func TestClientSessionCloseDoesNotHangWithPendingInput(t *testing.T) {
-	sess := session.NewSession("pending", nil, nil, context.Background(),
-		&session.Config{InputBufferSize: 1, OutputBufferSize: 1, QueueSize: 1, MaxPending: 1},
-		nil, nil, session.NoWakeSource())
+	sess := session.NewSession(session.SessionOptions{
+		ID:     "pending",
+		Ctx:    context.Background(),
+		Config: &session.Config{InputBufferSize: 1, OutputBufferSize: 1, QueueSize: 1, MaxPending: 1},
+		Wake:   session.NoWakeSource(),
+	})
 	// Pre-fill the session input so the next forwarded message blocks.
 	sess.Input() <- NewAgentInput("blocker")
 
