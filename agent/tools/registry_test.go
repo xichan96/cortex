@@ -13,9 +13,9 @@ type exposureMockTool struct {
 	exposure types.ToolExposure
 }
 
-func (t *exposureMockTool) Name() string                    { return t.name }
-func (t *exposureMockTool) Description() string             { return "mock " + t.name }
-func (t *exposureMockTool) Schema() map[string]interface{}  { return map[string]interface{}{} }
+func (t *exposureMockTool) Name() string                   { return t.name }
+func (t *exposureMockTool) Description() string            { return "mock " + t.name }
+func (t *exposureMockTool) Schema() map[string]interface{} { return map[string]interface{}{} }
 func (t *exposureMockTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	return nil, nil
 }
@@ -49,10 +49,10 @@ func TestRegistry_GetAllVisible_FiltersExposure(t *testing.T) {
 			t.Fatalf("register %s: %v", tool.Name(), err)
 		}
 	}
-	must(&exposureMockTool{name: "a_direct"})                                    // default exposure -> direct
-	must(&exposureMockTool{name: "b_direct", exposure: types.ExposureDirect})    // explicit direct
+	must(&exposureMockTool{name: "a_direct"})                                     // default exposure -> direct
+	must(&exposureMockTool{name: "b_direct", exposure: types.ExposureDirect})     // explicit direct
 	must(&exposureMockTool{name: "c_deferred", exposure: types.ExposureDeferred}) // deferred
-	must(&exposureMockTool{name: "d_hidden", exposure: types.ExposureHidden})    // hidden
+	must(&exposureMockTool{name: "d_hidden", exposure: types.ExposureHidden})     // hidden
 
 	visible := reg.GetAllVisible()
 	if len(visible) != 2 {

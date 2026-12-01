@@ -48,7 +48,7 @@ type SpawnHandle struct {
 
 // SpawnOptions 覆盖 spawn 默认参数（subagent-s3s4 §5.1）。
 type SpawnOptions struct {
-	TimeoutMS int64 // 覆盖 watchdog（默认 SpawnTimeout / 3min）
+	TimeoutMS int64  // 覆盖 watchdog（默认 SpawnTimeout / 3min）
 	Model     string // 模型覆盖，"" = 继承（S3 仅支持继承，非空时 Spawn 拒绝）
 	TaskName  string // 可选 run 名（roadmap list_agents 用）
 }
@@ -471,4 +471,3 @@ func (t *SubagentTool) maybeReplayToParentMemory(ctx context.Context, agentName,
 			slog.String("error", err.Error()))
 	}
 }
-

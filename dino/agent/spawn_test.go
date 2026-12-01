@@ -261,7 +261,7 @@ func (b *blockingMockProvider) ChatWithToolsStream(ctx context.Context, messages
 	return ch, nil
 }
 
-func (b *blockingMockProvider) GetModelName() string          { return "blocking-mock" }
+func (b *blockingMockProvider) GetModelName() string { return "blocking-mock" }
 func (b *blockingMockProvider) GetModelMetadata() types.ModelMetadata {
 	return types.ModelMetadata{Name: "blocking-mock"}
 }

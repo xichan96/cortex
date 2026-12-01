@@ -9,7 +9,7 @@ func TestRedactSecrets(t *testing.T) {
 	cases := []struct {
 		name      string
 		in        string
-		redacted  bool // 期望是否发生脱敏
+		redacted  bool   // 期望是否发生脱敏
 		leakToken string // 若非空，断言该 token 不再出现
 	}{
 		{"api_key eq", "api_key=sk-abc123", true, "sk-abc123"},

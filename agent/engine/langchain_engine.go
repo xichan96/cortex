@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/xichan96/cortex/agent/hooks"
-	"github.com/xichan96/cortex/agent/utils"
 	"github.com/xichan96/cortex/agent/types"
+	"github.com/xichan96/cortex/agent/utils"
 	"github.com/xichan96/cortex/pkg/errors"
 	"github.com/xichan96/cortex/pkg/logger"
 )

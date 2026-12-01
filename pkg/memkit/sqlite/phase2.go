@@ -20,10 +20,10 @@ import (
 // 一个慢的 Phase 2 只会占住短租约，不会因为冷却而阻塞其它实例 6h。
 
 const (
-	Phase2LockID     = 1
-	Phase2Lease      = 10 * time.Minute // 租约：认领后最长持有时间
-	Phase2Cooldown   = 6 * time.Hour    // 成功冷却：成功后 6h 内不再跑
-	phase2LockTable  = "memory_phase2_lock"
+	Phase2LockID    = 1
+	Phase2Lease     = 10 * time.Minute // 租约：认领后最长持有时间
+	Phase2Cooldown  = 6 * time.Hour    // 成功冷却：成功后 6h 内不再跑
+	phase2LockTable = "memory_phase2_lock"
 )
 
 // TryClaimPhase2 以 SQLite 方言认领全局锁。仅当「无持有者 / 租约过期 / 冷却已过」

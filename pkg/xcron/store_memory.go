@@ -24,7 +24,7 @@ func NewMemoryJobStore() *MemoryJobStore {
 func (s *MemoryJobStore) Save(ctx context.Context, job *Job) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	
+
 	// Create a copy to store
 	storedJob := *job
 	s.jobs[job.ID] = &storedJob
@@ -39,7 +39,7 @@ func (s *MemoryJobStore) Get(ctx context.Context, id string) (*Job, error) {
 	if !ok {
 		return nil, fmt.Errorf("job not found: %s", id)
 	}
-	
+
 	// Return a copy
 	retJob := *job
 	return &retJob, nil
@@ -48,11 +48,11 @@ func (s *MemoryJobStore) Get(ctx context.Context, id string) (*Job, error) {
 func (s *MemoryJobStore) Delete(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	
+
 	if _, ok := s.jobs[id]; !ok {
 		return fmt.Errorf("job not found: %s", id)
 	}
-	
+
 	delete(s.jobs, id)
 	return nil
 }
@@ -60,19 +60,19 @@ func (s *MemoryJobStore) Delete(ctx context.Context, id string) error {
 func (s *MemoryJobStore) List(ctx context.Context, offset, limit int) ([]*Job, int64, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	
+
 	var jobs []*Job
 	for _, job := range s.jobs {
 		// Return copies
 		j := *job
 		jobs = append(jobs, &j)
 	}
-	
+
 	// Sort by CreatedAt desc
 	sort.Slice(jobs, func(i, j int) bool {
 		return jobs[i].CreatedAt.After(jobs[j].CreatedAt)
 	})
-	
+
 	count := int64(len(jobs))
 	if limit <= 0 {
 		limit = 50
@@ -84,7 +84,7 @@ func (s *MemoryJobStore) List(ctx context.Context, offset, limit int) ([]*Job, i
 	if end > len(jobs) {
 		end = len(jobs)
 	}
-	
+
 	return jobs[offset:end], count, nil
 }
 
@@ -150,7 +150,7 @@ func (s *MemoryJobStore) ListWithOptions(ctx context.Context, opts ListOptions) 
 func (s *MemoryJobStore) GetPendingJobs(ctx context.Context) ([]*Job, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	
+
 	var jobs []*Job
 	for _, job := range s.jobs {
 		if job.Status != JobStatusCompleted && job.Status != JobStatusStopped && job.Status != JobStatusFailed {
@@ -164,16 +164,16 @@ func (s *MemoryJobStore) GetPendingJobs(ctx context.Context) ([]*Job, error) {
 func (s *MemoryJobStore) UpdateStatus(ctx context.Context, id string, status JobStatus, lastRun *time.Time, nextRun time.Time, lastDuration time.Duration, lastError string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	
+
 	job, ok := s.jobs[id]
 	if !ok {
 		return fmt.Errorf("job not found: %s", id)
 	}
-	
+
 	job.Status = status
 	job.UpdatedAt = time.Now()
 	job.NextRunAt = nextRun
-	
+
 	if lastRun != nil {
 		job.LastRunAt = lastRun
 	}
@@ -183,23 +183,23 @@ func (s *MemoryJobStore) UpdateStatus(ctx context.Context, id string, status Job
 	if lastError != "" {
 		job.LastError = lastError
 	}
-	
+
 	if status == JobStatusRunning {
 		now := time.Now()
 		job.RunningAt = &now
 	} else {
 		job.RunningAt = nil
 	}
-	
+
 	return nil
 }
 
 func (s *MemoryJobStore) ResetStuckJobs(ctx context.Context, timeout time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	
+
 	threshold := time.Now().Add(-timeout)
-	
+
 	for _, job := range s.jobs {
 		if job.Status == JobStatusRunning && job.RunningAt != nil && job.RunningAt.Before(threshold) {
 			job.Status = JobStatusFailed

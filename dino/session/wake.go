@@ -35,5 +35,5 @@ type noWake struct{}
 // NoWakeSource 返回永不产出的唤醒源。
 func NoWakeSource() WakeSource { return (*noWake)(nil) }
 
-func (*noWake) Wake() <-chan struct{}      { return nil }
-func (*noWake) Collect() []WakePayload     { return nil }
+func (*noWake) Wake() <-chan struct{}  { return nil }
+func (*noWake) Collect() []WakePayload { return nil }

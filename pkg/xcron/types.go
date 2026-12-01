@@ -58,9 +58,9 @@ type Job struct {
 	LastError    string        `json:"last_error,omitempty"`
 	Enabled      bool          `json:"enabled" gorm:"default:true"`
 
-	CreatedAt   time.Time      `json:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at"`
-	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
+	DeletedAt     gorm.DeletedAt `gorm:"index" json:"-"`
 	CronEntryID   int            `gorm:"-" json:"-"` // Internal cron entry ID
 	ExecutionMode string         `json:"execution_mode" gorm:"column:execution_mode;default:''"`
 }

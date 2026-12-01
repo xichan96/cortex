@@ -25,9 +25,9 @@ type SearchInfo struct {
 
 // token weights: name hits outrank keyword hits outrank description hits.
 const (
-	weightName  = 3
-	weightKw    = 2
-	weightDesc  = 1
+	weightName = 3
+	weightKw   = 2
+	weightDesc = 1
 )
 
 // indexedTool is one searchable document.
@@ -37,9 +37,9 @@ type indexedTool struct {
 	category string
 
 	// Token buckets per field; the score of a query is the weighted sum of hits.
-	nameTokens   []string
+	nameTokens    []string
 	keywordTokens []string
-	descTokens   []string
+	descTokens    []string
 }
 
 // docHit records one token occurrence inside a document.
@@ -165,12 +165,12 @@ func indexTool(t types.Tool) *indexedTool {
 	}
 
 	doc := &indexedTool{
-		name:           name,
-		desc:           desc,
-		category:       category,
-		nameTokens:     tokenize(name),
-		keywordTokens:  tokenize(strings.Join(keywords, " ")),
-		descTokens:     tokenize(desc),
+		name:          name,
+		desc:          desc,
+		category:      category,
+		nameTokens:    tokenize(name),
+		keywordTokens: tokenize(strings.Join(keywords, " ")),
+		descTokens:    tokenize(desc),
 	}
 	if len(doc.nameTokens) == 0 && len(doc.keywordTokens) == 0 && len(doc.descTokens) == 0 {
 		return nil

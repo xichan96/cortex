@@ -42,12 +42,12 @@ type ReducedIteration struct {
 
 // ReducedLLMCall is one model call within an iteration.
 type ReducedLLMCall struct {
-	Output     string             `json:"output"`
-	Reasoning  string             `json:"reasoning,omitempty"`
-	Usage      types.Usage        `json:"usage"`
-	DurationMS int64              `json:"duration_ms"`
-	Tools      []string           `json:"tools,omitempty"`
-	Error      string             `json:"error,omitempty"`
+	Output     string      `json:"output"`
+	Reasoning  string      `json:"reasoning,omitempty"`
+	Usage      types.Usage `json:"usage"`
+	DurationMS int64       `json:"duration_ms"`
+	Tools      []string    `json:"tools,omitempty"`
+	Error      string      `json:"error,omitempty"`
 }
 
 // ReducedToolCall is one tool execution within an iteration (paired by
@@ -138,7 +138,7 @@ func reduceTrace(evts []TraceEvent) *ReducedTurn {
 	var curIter *ReducedIteration
 	// tool_call start map: callID -> (input, startIteration)
 	type toolStart struct {
-		iter *ReducedIteration
+		iter  *ReducedIteration
 		input any
 	}
 	toolStarts := make(map[string]toolStart)

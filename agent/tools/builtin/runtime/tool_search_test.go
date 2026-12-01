@@ -16,9 +16,9 @@ type searchableMockTool struct {
 	category string
 }
 
-func (t *searchableMockTool) Name() string                    { return t.name }
-func (t *searchableMockTool) Description() string             { return t.desc }
-func (t *searchableMockTool) Schema() map[string]interface{}  { return map[string]interface{}{} }
+func (t *searchableMockTool) Name() string                   { return t.name }
+func (t *searchableMockTool) Description() string            { return t.desc }
+func (t *searchableMockTool) Schema() map[string]interface{} { return map[string]interface{}{} }
 func (t *searchableMockTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	return nil, nil
 }

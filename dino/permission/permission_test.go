@@ -115,10 +115,10 @@ func TestBuildAgentRulesetExplore(t *testing.T) {
 	rs := BuildAgentRuleset(ModeExplore)
 
 	allowedTools := map[string]bool{
-		"Grep":       true,
-		"Glob":       true,
-		"Bash":       true,
-		"WebFetch":   true,
+		"Grep":      true,
+		"Glob":      true,
+		"Bash":      true,
+		"WebFetch":  true,
 		"WebSearch": true,
 		"read":      true,
 	}

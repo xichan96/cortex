@@ -62,7 +62,7 @@ func (p *streamProvider) streamCount() int {
 	return p.streams
 }
 
-func (p *streamProvider) GetModelName() string          { return "stream-mock" }
+func (p *streamProvider) GetModelName() string { return "stream-mock" }
 func (p *streamProvider) GetModelMetadata() types.ModelMetadata {
 	return types.ModelMetadata{Name: "stream-mock"}
 }
@@ -102,7 +102,7 @@ func (f *fakeWakeSource) fire(payloads ...WakePayload) {
 type fakeFactory struct{}
 
 func (fakeFactory) RecordLoop(sessionID string, action agentutils.LoopDetectAction) {}
-func (fakeFactory) RecordTokens(ctx context.Context, sessionID string, tokens int) {}
+func (fakeFactory) RecordTokens(ctx context.Context, sessionID string, tokens int)  {}
 func (fakeFactory) Detect(ctx context.Context, sessionID string, action agentutils.LoopDetectAction) *agentutils.LoopDetectResult {
 	return nil
 }

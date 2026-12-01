@@ -51,17 +51,17 @@ type Event struct {
 // Event type constants. Payload contract documented per constant.
 const (
 	// Engine layer (recorded in agent/engine).
-	EventTurnStart   = "turn_start"   // Payload: TurnStartPayload
-	EventTurnEnd     = "turn_end"     // Payload: TurnEndPayload
-	EventLLMCall     = "llm_call"     // Payload: LLMCallPayload
-	EventLLMCallEnd  = "llm_call_end" // Payload: LLMCallEndPayload
-	EventLLMChunk    = "llm_chunk"    // Payload: ChunkPayload (default off)
-	EventToolCall    = "tool_call"    // Payload: ToolCallPayload
-	EventToolResult  = "tool_result"  // Payload: ToolResultPayload
-	EventToolError   = "tool_error"   // Payload: ToolErrorPayload
-	EventCompaction  = "compaction"   // Payload: CompactionPayload
-	EventMemorySave  = "memory_save"  // Payload: MemorySavePayload
-	EventError       = "error"        // Payload: ErrorPayload
+	EventTurnStart  = "turn_start"   // Payload: TurnStartPayload
+	EventTurnEnd    = "turn_end"     // Payload: TurnEndPayload
+	EventLLMCall    = "llm_call"     // Payload: LLMCallPayload
+	EventLLMCallEnd = "llm_call_end" // Payload: LLMCallEndPayload
+	EventLLMChunk   = "llm_chunk"    // Payload: ChunkPayload (default off)
+	EventToolCall   = "tool_call"    // Payload: ToolCallPayload
+	EventToolResult = "tool_result"  // Payload: ToolResultPayload
+	EventToolError  = "tool_error"   // Payload: ToolErrorPayload
+	EventCompaction = "compaction"   // Payload: CompactionPayload
+	EventMemorySave = "memory_save"  // Payload: MemorySavePayload
+	EventError      = "error"        // Payload: ErrorPayload
 
 	// dino orchestration layer (session Observer).
 	EventOrchestration = "orchestration" // Payload: *session.Event
@@ -78,29 +78,29 @@ type TurnStartPayload struct {
 
 // TurnEndPayload records the end of one agent execution.
 type TurnEndPayload struct {
-	Output     string              `json:"output"`
-	Usage      types.Usage         `json:"usage"`
-	Iterations int                 `json:"iterations"`
+	Output     string               `json:"output"`
+	Usage      types.Usage          `json:"usage"`
+	Iterations int                  `json:"iterations"`
 	StopCause  types.AgentStopCause `json:"stop_cause,omitempty"`
-	WallMS     int64               `json:"wall_ms"` // turn wall clock
+	WallMS     int64                `json:"wall_ms"` // turn wall clock
 }
 
 // LLMCallPayload records one model call start (messages captured at call time).
 type LLMCallPayload struct {
-	Messages     []types.Message `json:"messages"`      // engine's actual input (volume-controlled, §4.3)
-	Tools        []string        `json:"tools,omitempty"`
-	EstTokensIn  int             `json:"est_tokens_in"` // types.RoughTokenEstimate
+	Messages    []types.Message `json:"messages"` // engine's actual input (volume-controlled, §4.3)
+	Tools       []string        `json:"tools,omitempty"`
+	EstTokensIn int             `json:"est_tokens_in"` // types.RoughTokenEstimate
 }
 
 // LLMCallEndPayload records one model call end with usage/duration.
 type LLMCallEndPayload struct {
-	Usage      types.Usage               `json:"usage"`
-	DurationMS int64                     `json:"duration_ms"`
-	OutputLen  int                       `json:"output_len"`
-	Reasoning  string                    `json:"reasoning,omitempty"`
-	ToolCalls  []types.ToolCallRequest   `json:"tool_calls,omitempty"`
-	HasError   bool                      `json:"has_error,omitempty"`
-	Error      string                    `json:"error,omitempty"`
+	Usage      types.Usage             `json:"usage"`
+	DurationMS int64                   `json:"duration_ms"`
+	OutputLen  int                     `json:"output_len"`
+	Reasoning  string                  `json:"reasoning,omitempty"`
+	ToolCalls  []types.ToolCallRequest `json:"tool_calls,omitempty"`
+	HasError   bool                    `json:"has_error,omitempty"`
+	Error      string                  `json:"error,omitempty"`
 }
 
 // ChunkPayload records merged chunk text (default off, §4.3).
@@ -152,6 +152,6 @@ type MemorySavePayload struct {
 
 // ErrorPayload records a stream/iteration error.
 type ErrorPayload struct {
-	Message   string              `json:"message"`
+	Message   string               `json:"message"`
 	StopCause types.AgentStopCause `json:"stop_cause,omitempty"`
 }

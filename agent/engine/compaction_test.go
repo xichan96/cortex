@@ -330,7 +330,7 @@ func TestCompaction_EdgeCases(t *testing.T) {
 		{Role: "user", Content: "u0"},
 		{Role: "assistant", Content: "a0", ToolCalls: []types.ToolCall{{ID: "c0", Type: "function", Function: types.ToolFunction{Name: "f0"}}}},
 		{Role: "tool", Content: "r0", ToolCallID: "c0"},
-		{Role: "user", Content: "u1"}, // head boundary here
+		{Role: "user", Content: "u1"},                       // head boundary here
 		{Role: "tool", Content: "orphan", ToolCallID: "cX"}, // orphan tool in tail
 		{Role: "user", Content: "u2"},
 	}

@@ -152,18 +152,18 @@ func (s *Scheduler) AddJobWithOptions(ctx context.Context, name string, jobType 
 	}
 
 	job := &Job{
-		ID:              uuid.New().String(),
-		Name:            name,
-		Type:            jobType,
-		SessionID:       sessionID,
-		Schedule:        schedule,
-		Status:          JobStatusPending,
-		Payload:         string(payloadBytes),
-		TaskType:        taskType,
-		MaxRetries:      maxRetries,
-		CreatedAt:       time.Now(),
-		UpdatedAt:       time.Now(),
-		ExecutionMode:   executionMode,
+		ID:            uuid.New().String(),
+		Name:          name,
+		Type:          jobType,
+		SessionID:     sessionID,
+		Schedule:      schedule,
+		Status:        JobStatusPending,
+		Payload:       string(payloadBytes),
+		TaskType:      taskType,
+		MaxRetries:    maxRetries,
+		CreatedAt:     time.Now(),
+		UpdatedAt:     time.Now(),
+		ExecutionMode: executionMode,
 	}
 
 	// Pre-calculate NextRunAt for OneShot to ensure consistency across restarts

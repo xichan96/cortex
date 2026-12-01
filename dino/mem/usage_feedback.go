@@ -17,7 +17,7 @@ import (
 // 才算一次使用（usage_count + 1）。语义是「模型实际引用」，而非「被检索」。
 
 const (
-	usageProbeMaxPerSession = 64  // 每 session 最多保留的候选条目
+	usageProbeMaxPerSession = 64 // 每 session 最多保留的候选条目
 	usageProbeTTL           = 10 * time.Minute
 	usageProbeContentLen    = 160 // 匹配用的内容片段长度（足够辨识、避免长文误命中）
 )
@@ -30,7 +30,7 @@ type usageProbeEntry struct {
 }
 
 var (
-	usageProbeMu       sync.Mutex
+	usageProbeMu        sync.Mutex
 	usageProbeBySession = map[string][]usageProbeEntry{}
 )
 
@@ -111,8 +111,8 @@ func ObserveAssistantFeedback(ctx context.Context, sessionID, assistantText stri
 // probePersistDir / probePersistFile 由 LongTermMem 构造时注入，
 // 以便 ObserveAssistantFeedback 在无句柄时也能找到进程内单例 Manager。
 var (
-	probePathsMu     sync.RWMutex
-	probePersistDirV = "./dino_sessions"
+	probePathsMu      sync.RWMutex
+	probePersistDirV  = "./dino_sessions"
 	probePersistFileV = "shared_chat.db"
 )
 

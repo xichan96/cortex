@@ -5,12 +5,12 @@ import (
 )
 
 type Info struct {
-	ID        string     `json:"id"`
-	Title     string     `json:"title"`
-	Summary   *Summary   `json:"summary,omitempty"`
-	Time      Time       `json:"time"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	Summary   *Summary  `json:"summary,omitempty"`
+	Time      Time      `json:"time"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type Summary struct {

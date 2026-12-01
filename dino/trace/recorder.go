@@ -49,16 +49,16 @@ type Config struct {
 // DefaultConfig returns a Config with the design's default values.
 func DefaultConfig() Config {
 	return Config{
-		Dir:                  "./dino_sessions/traces",
-		QueueSize:            256,
-		FlushInterval:        200 * time.Millisecond,
-		BatchSize:            512,
-		CaptureFullMessages:  false,
+		Dir:                   "./dino_sessions/traces",
+		QueueSize:             256,
+		FlushInterval:         200 * time.Millisecond,
+		BatchSize:             512,
+		CaptureFullMessages:   false,
 		CaptureFullToolOutput: false,
-		CaptureChunks:        false,
-		MaxBytes:             512 << 20, // 512MB
-		MessageContentMaxLen: 4096,
-		ToolOutputMaxLen:     60000,
+		CaptureChunks:         false,
+		MaxBytes:              512 << 20, // 512MB
+		MessageContentMaxLen:  4096,
+		ToolOutputMaxLen:      60000,
 	}
 }
 

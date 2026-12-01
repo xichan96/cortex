@@ -60,7 +60,7 @@ func (e *echoMockProvider) ChatWithToolsStream(ctx context.Context, messages []t
 	close(ch)
 	return ch, nil
 }
-func (e *echoMockProvider) GetModelName() string          { return "echo-mock" }
+func (e *echoMockProvider) GetModelName() string { return "echo-mock" }
 func (e *echoMockProvider) GetModelMetadata() types.ModelMetadata {
 	return types.ModelMetadata{Name: "echo-mock"}
 }

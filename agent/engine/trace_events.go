@@ -11,16 +11,16 @@ import (
 // payload types by name; keeping them here avoids an agent/engine -> dino/trace
 // import (design §3.2④).
 const (
-	traceTurnStart   = "turn_start"
-	traceTurnEnd     = "turn_end"
-	traceLLMCall     = "llm_call"
-	traceLLMCallEnd  = "llm_call_end"
-	traceToolCall    = "tool_call"
-	traceToolResult  = "tool_result"
-	traceToolError   = "tool_error"
-	traceCompaction  = "compaction"
-	traceMemorySave  = "memory_save"
-	traceError       = "error"
+	traceTurnStart  = "turn_start"
+	traceTurnEnd    = "turn_end"
+	traceLLMCall    = "llm_call"
+	traceLLMCallEnd = "llm_call_end"
+	traceToolCall   = "tool_call"
+	traceToolResult = "tool_result"
+	traceToolError  = "tool_error"
+	traceCompaction = "compaction"
+	traceMemorySave = "memory_save"
+	traceError      = "error"
 )
 
 // recordTrace emits an event when a tracer is attached; no-op otherwise
