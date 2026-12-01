@@ -12,6 +12,9 @@ const (
 	PriorityLow    = 0
 	PriorityNormal = 1
 	PriorityHigh   = 2
+
+	// priorityLevels 是三档优先级的数量（Low/Normal/High）。
+	priorityLevels = int(PriorityHigh) - int(PriorityLow) + 1
 )
 
 type Priority int
@@ -47,6 +50,11 @@ func DefaultConfig() *Config {
 	}
 }
 
+// Interface 是任务队列的对外契约。
+//
+// 调度策略（Starvation policy）：严格优先级 High > Normal > Low，
+// 同档 FIFO。run() 每次取当前最高非空档位的队首，因此只要 High/Normal
+// 持续有任务到达，Low 就可能饥饿；当前不实现 aging/配额公平调度。
 type Interface interface {
 	Enqueue(ctx context.Context, content string, priority Priority) (<-chan *Result, error)
 	EnqueueBatch(ctx context.Context, items []string, priority Priority) ([]<-chan *Result, error)
@@ -68,8 +76,11 @@ type Stats struct {
 }
 
 type queue struct {
-	config        *Config
-	inputChan     chan *Item
+	config *Config
+	// queues 保存各档待消费条目；下标 = Priority - PriorityLow。每档独立 FIFO。
+	queues [priorityLevels][]*Item
+	// size 是 queues 中所有档位条目总数，用于一次性判断 MaxSize。
+	size          int
 	outputChan    chan *Item
 	processing    map[string]*Item
 	mu            sync.RWMutex
@@ -78,33 +89,37 @@ type queue struct {
 	waitTimesMu   sync.Mutex
 	totalWaitTime int64
 	waitTimeCount int64
-	done          chan struct{}
-	doneWg        sync.WaitGroup
+	// wake 在 Enqueue 后非阻塞唤醒 run()；容量 1 即可（有信号就会重新尝试出队）。
+	wake   chan struct{}
+	done   chan struct{}
+	doneWg sync.WaitGroup
 }
 
 func New(cfg *Config) Interface {
 	if cfg == nil {
 		cfg = DefaultConfig()
 	}
-	if cfg.MaxSize <= 0 {
-		cfg.MaxSize = 1000
+	// 拷贝后再填默认值：调用方可能复用同一个 *Config，不能被 New 修改。
+	copied := *cfg
+	if copied.MaxSize <= 0 {
+		copied.MaxSize = 1000
 	}
-	if cfg.MaxPending <= 0 {
-		cfg.MaxPending = 10
+	if copied.MaxPending <= 0 {
+		copied.MaxPending = 10
 	}
-	if cfg.Timeout <= 0 {
-		cfg.Timeout = 5 * time.Minute
+	if copied.Timeout <= 0 {
+		copied.Timeout = 5 * time.Minute
 	}
 
 	q := &queue{
-		config:     cfg,
-		inputChan:  make(chan *Item, cfg.MaxSize),
-		outputChan: make(chan *Item, cfg.MaxPending),
+		config:     &copied,
+		outputChan: make(chan *Item, copied.MaxPending),
 		processing: make(map[string]*Item),
 		stats:      Stats{},
+		wake:       make(chan struct{}, 1),
 		done:       make(chan struct{}),
 	}
-	if !cfg.DisableProcessor {
+	if !copied.DisableProcessor {
 		q.doneWg.Add(1)
 		go q.run()
 	}
@@ -112,28 +127,78 @@ func New(cfg *Config) Interface {
 	return q
 }
 
+// normalizePriority 把越界的 Priority 收敛到三档之一，避免数组越界。
+func normalizePriority(p Priority) Priority {
+	switch {
+	case p >= PriorityHigh:
+		return PriorityHigh
+	case p <= PriorityLow:
+		return PriorityLow
+	default:
+		return PriorityNormal
+	}
+}
+
 func (q *queue) run() {
 	defer q.doneWg.Done()
 	for {
-		select {
-		case <-q.done:
+		if q.isClosed() {
 			return
-		case item := <-q.inputChan:
-			q.mu.Lock()
-			q.processing[item.ID] = item
-			q.stats.Size = len(q.inputChan)
-			q.stats.Pending = len(q.processing)
-			q.mu.Unlock()
+		}
+
+		item, ok := q.popAndClaim()
+		if !ok {
 			select {
-			case q.outputChan <- item:
 			case <-q.done:
-				q.mu.Lock()
-				delete(q.processing, item.ID)
-				q.mu.Unlock()
 				return
+			case <-q.wake:
+				continue
 			}
 		}
+
+		select {
+		case q.outputChan <- item:
+		case <-q.done:
+			q.mu.Lock()
+			delete(q.processing, item.ID)
+			q.mu.Unlock()
+			return
+		}
 	}
+}
+
+// popAndClaim 按严格优先级从高到低取队首条目，并在同一把锁内登记到
+// processing，保证并发 Enqueue 观察到的 Size/Pending 与 MaxSize/MaxPending
+// 判断一致。
+func (q *queue) popAndClaim() (*Item, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if q.closed {
+		return nil, false
+	}
+	for level := len(q.queues) - 1; level >= 0; level-- {
+		entries := q.queues[level]
+		if len(entries) == 0 {
+			continue
+		}
+		item := entries[0]
+		entries[0] = nil // 允许 GC 回收已出队的条目
+		q.queues[level] = entries[1:]
+		if len(q.queues[level]) == 0 {
+			q.queues[level] = nil
+		}
+		q.size--
+		q.processing[item.ID] = item
+		return item, true
+	}
+	return nil, false
+}
+
+func (q *queue) isClosed() bool {
+	q.mu.RLock()
+	defer q.mu.RUnlock()
+	return q.closed
 }
 
 func (q *queue) Enqueue(ctx context.Context, content string, priority Priority) (<-chan *Result, error) {
@@ -143,8 +208,13 @@ func (q *queue) Enqueue(ctx context.Context, content string, priority Priority) 
 	if q.closed {
 		return nil, ErrClosed
 	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
 
-	if q.config.MaxSize > 0 && len(q.inputChan) >= q.config.MaxSize {
+	if q.config.MaxSize > 0 && q.size >= q.config.MaxSize {
 		return nil, ErrFull
 	}
 
@@ -155,19 +225,23 @@ func (q *queue) Enqueue(ctx context.Context, content string, priority Priority) 
 	item := &Item{
 		ID:        generateID(),
 		Content:   content,
-		Priority:  priority,
+		Priority:  normalizePriority(priority),
 		CreatedAt: time.Now(),
 		Ch:        make(chan *Result, 1),
 	}
 
 	q.stats.TotalEnqueued++
 
+	level := int(item.Priority) - int(PriorityLow)
+	q.queues[level] = append(q.queues[level], item)
+	q.size++
+
 	select {
-	case q.inputChan <- item:
-		return item.Ch, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	case q.wake <- struct{}{}:
+	default:
 	}
+
+	return item.Ch, nil
 }
 
 func (q *queue) EnqueueBatch(ctx context.Context, contents []string, priority Priority) ([]<-chan *Result, error) {
@@ -213,7 +287,7 @@ func (q *queue) Complete(item *Item, result *Result) {
 func (q *queue) Size() int {
 	q.mu.RLock()
 	defer q.mu.RUnlock()
-	return len(q.inputChan)
+	return q.size
 }
 
 func (q *queue) Pending() int {
@@ -226,36 +300,42 @@ func (q *queue) GetStats() Stats {
 	q.mu.RLock()
 	defer q.mu.RUnlock()
 	stats := q.stats
-	stats.Size = len(q.inputChan)
+	stats.Size = q.size
 	stats.Pending = len(q.processing)
 	return stats
+}
+
+// drainQueuedLocked 清空所有优先级档位的待消费条目（调用方必须持有 q.mu）。
+func (q *queue) drainQueuedLocked(err error) {
+	for level := range q.queues {
+		for _, item := range q.queues[level] {
+			select {
+			case item.Ch <- &Result{Error: err}:
+			default:
+			}
+		}
+		q.queues[level] = nil
+	}
+	q.size = 0
+}
+
+// drainProcessingLocked 清空处理中条目（调用方必须持有 q.mu）。
+func (q *queue) drainProcessingLocked(err error) {
+	for _, item := range q.processing {
+		select {
+		case item.Ch <- &Result{Error: err}:
+		default:
+		}
+	}
+	q.processing = make(map[string]*Item)
 }
 
 func (q *queue) Clear() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
-DrainInput:
-	for {
-		select {
-		case item := <-q.inputChan:
-			select {
-			case item.Ch <- &Result{Error: ErrCleared}:
-			default:
-			}
-		default:
-			break DrainInput
-		}
-	}
-
-	for _, item := range q.processing {
-		select {
-		case item.Ch <- &Result{Error: ErrCleared}:
-		default:
-		}
-	}
-
-	q.processing = make(map[string]*Item)
+	q.drainQueuedLocked(ErrCleared)
+	q.drainProcessingLocked(ErrCleared)
 	q.stats = Stats{}
 }
 
@@ -273,26 +353,8 @@ func (q *queue) Close() {
 	close(q.outputChan)
 
 	q.mu.Lock()
-DrainCloseInput:
-	for {
-		select {
-		case item := <-q.inputChan:
-			select {
-			case item.Ch <- &Result{Error: ErrClosed}:
-			default:
-			}
-		default:
-			break DrainCloseInput
-		}
-	}
-	close(q.inputChan)
-	for _, item := range q.processing {
-		select {
-		case item.Ch <- &Result{Error: ErrClosed}:
-		default:
-		}
-	}
-	q.processing = make(map[string]*Item)
+	q.drainQueuedLocked(ErrClosed)
+	q.drainProcessingLocked(ErrClosed)
 	q.mu.Unlock()
 }
 
