@@ -817,9 +817,66 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 	// NewAgentEngine via types.AgentConfig.PromptCaching.
 	ConfigurePromptCache(llmProvider, cfg.PromptCacheOptions())
 
+	toolRegistry, skillIndex, skillTool, skillGrants, err := buildSessionResources(cfg, homeEnv)
+	if err != nil {
+		return nil, err
+	}
+
+	// 审批等待上限：0 = 永不超时（手动模式），负值 = 默认 5 分钟。
+	approvalTimeout := time.Duration(-1)
+	if cfg.ApprovalTimeout != 0 {
+		approvalTimeout = cfg.ApprovalTimeout
+	}
+	approvalStore := NewApprovalStore(approvalTimeout)
+
+	f := &dinoFactory{
+		config:        cfg,
+		llmProvider:   llmProvider,
+		tools:         toolRegistry,
+		skillTool:     skillTool,
+		commandPolicy: cfg.CommandPolicy,
+		skillGrants:   skillGrants,
+		home:          homeEnv,
+		loopDetector: agentutils.NewLoopDetector(&agentutils.LoopDetectConfig{
+			Enabled:             cfg.LoopDetection.Enabled,
+			MaxRepeats:          cfg.LoopDetection.MaxRepeats,
+			SimilarityThreshold: cfg.LoopDetection.SimilarityThreshold,
+		}),
+		budget:                 NewBudget(&cfg.Budget),
+		skillIndex:             skillIndex,
+		approvalStore:          approvalStore,
+		sessions:               make(map[string]*session.Session),
+		bus:                    NewBus(),
+		sessionMailboxes:       make(map[string]*dinoAgent.Mailbox),
+		sessionWakes:           make(map[string]*sessionWakeSource),
+		sessionDeferredTools:   make(map[string]map[string]types.Tool),
+		sessionDiscoveredTools: make(map[string][]string),
+		sessionTracers:         make(map[string]hooks.Tracer),
+		extensionEventSinks:    make(map[string]*extensionEventSink),
+	}
+
+	f.setupToolPipeline(cfg, approvalTimeout, approvalStore)
+	f.setupSubagents(cfg)
+	f.setupMCP(cfg)
+	f.setupLongTermMemory(cfg)
+
+	for _, opt := range opts {
+		opt(f)
+	}
+	if _, stats := f.renderSkillCatalog(); stats.Degraded {
+		logger.Warn("[DinoFactory] skill catalog degraded to fit the prompt budget",
+			slog.String("stats", stats.String()))
+	}
+	f.registerExtensionTools()
+	return f, nil
+}
+
+// buildSessionResources loads the builtin tool registry and the lazy skill
+// index. Skill bodies are read on demand; only metadata is indexed here.
+func buildSessionResources(cfg *Config, homeEnv *homeEnv) (*dinoTools.Registry, *agentskills.Index, *dinoTools.LazySkillTool, *skillGrantStore, error) {
 	toolRegistry := dinoTools.NewRegistry()
 	if err := loadBuiltinTools(toolRegistry, cfg.WorkspaceRoot); err != nil {
-		return nil, fmt.Errorf("load builtin tools: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("load builtin tools: %w", err)
 	}
 
 	var skillIndex *agentskills.Index
@@ -865,185 +922,161 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 			}
 		}
 	}
+	return toolRegistry, skillIndex, skillTool, skillGrants, nil
+}
 
-	// 审批等待上限：0 = 永不超时（手动模式），负值 = 默认 5 分钟。
-	approvalTimeout := time.Duration(-1)
-	if cfg.ApprovalTimeout != 0 {
-		approvalTimeout = cfg.ApprovalTimeout
+// setupToolPipeline builds the shared tool pipeline, including the approval
+// authorizer when configured.
+func (f *dinoFactory) setupToolPipeline(cfg *Config, approvalTimeout time.Duration, approvalStore *ApprovalStore) {
+	if !cfg.ToolPipeline.Enabled {
+		return
 	}
-	approvalStore := NewApprovalStore(approvalTimeout)
-
-	f := &dinoFactory{
-		config:        cfg,
-		llmProvider:   llmProvider,
-		tools:         toolRegistry,
-		skillTool:     skillTool,
-		commandPolicy: cfg.CommandPolicy,
-		skillGrants:   skillGrants,
-		home:          homeEnv,
-		loopDetector: agentutils.NewLoopDetector(&agentutils.LoopDetectConfig{
-			Enabled:             cfg.LoopDetection.Enabled,
-			MaxRepeats:          cfg.LoopDetection.MaxRepeats,
-			SimilarityThreshold: cfg.LoopDetection.SimilarityThreshold,
-		}),
-		budget:                 NewBudget(&cfg.Budget),
-		skillIndex:             skillIndex,
-		approvalStore:          approvalStore,
-		sessions:               make(map[string]*session.Session),
-		bus:                    NewBus(),
-		sessionMailboxes:       make(map[string]*dinoAgent.Mailbox),
-		sessionWakes:           make(map[string]*sessionWakeSource),
-		sessionDeferredTools:   make(map[string]map[string]types.Tool),
-		sessionDiscoveredTools: make(map[string][]string),
-		sessionTracers:         make(map[string]hooks.Tracer),
-		extensionEventSinks:    make(map[string]*extensionEventSink),
-	}
-
-	if cfg.ToolPipeline.Enabled {
-		// Authorizer modes:
-		//   allow_all (default) — the dino wrapper stack remains the gate; the
-		//     pipeline adds validation, lifecycle hooks, normalization, and
-		//     sanitization.
-		//   approval — the pipeline's authorize stage evaluates the shared
-		//     permission ruleset and routes ask decisions to the approval
-		//     broker; CreateSession then stops adding the legacy ApprovalTool
-		//     wrapper (see pipelineHandlesApproval).
-		authorizer := pipeline.Authorizer(pipeline.AllowAllAuthorizer{})
-		switch cfg.ToolPipeline.Authorizer {
-		case "", ToolPipelineAuthorizerAllowAll:
-		case ToolPipelineAuthorizerApproval:
-			brokerTimeout := approvalTimeout
-			if brokerTimeout < 0 {
-				// ApprovalStore already applies its 5-minute default; do not add
-				// a second, different bound here.
-				brokerTimeout = 0
-			}
-			scope := cfg.ToolPipeline.EffectiveApprovalScope()
-			if raw := strings.TrimSpace(cfg.ToolPipeline.ApprovalScope); raw != "" && !approval.ApprovalScope(raw).IsValid() {
-				logger.Warn("[DinoFactory] Unknown tool_pipeline.approval_scope, falling back to once",
-					slog.String("approval_scope", raw))
-			}
-			// The store-backed broker is the default approval channel. A host
-			// UI bridge replaced it later through WithUIBridge (options are
-			// applied after construction); storeBroker is retained so nil can
-			// restore it.
-			f.storeBroker = &approvalStoreBroker{store: approvalStore, scope: scope}
-			permissionAuth := &permissionAuthorizer{
-				evaluator:     permission.NewEvaluator(f.permissionRuleset()),
-				broker:        f.storeBroker,
-				timeout:       brokerTimeout,
-				store:         newApprovalScopeStore(homeEnv),
-				grants:        skillGrants,
-				scopes:        []approval.ApprovalScope{scope},
-				rule:          approvalRule,
-				commandPolicy: cfg.CommandPolicy,
-			}
-			f.approvalAuthorizer = permissionAuth
-			authorizer = permissionAuth
-			logger.Info("[DinoFactory] Tool pipeline approval authorizer enabled",
-				slog.String("approval_scope", string(scope)))
-		default:
-			logger.Warn("[DinoFactory] Unknown tool_pipeline.authorizer, falling back to allow_all",
-				slog.String("authorizer", cfg.ToolPipeline.Authorizer))
+	// Authorizer modes:
+	//   allow_all (default) — the dino wrapper stack remains the gate; the
+	//     pipeline adds validation, lifecycle hooks, normalization, and
+	//     sanitization.
+	//   approval — the pipeline's authorize stage evaluates the shared
+	//     permission ruleset and routes ask decisions to the approval
+	//     broker; CreateSession then stops adding the legacy ApprovalTool
+	//     wrapper (see pipelineHandlesApproval).
+	authorizer := pipeline.Authorizer(pipeline.AllowAllAuthorizer{})
+	switch cfg.ToolPipeline.Authorizer {
+	case "", ToolPipelineAuthorizerAllowAll:
+	case ToolPipelineAuthorizerApproval:
+		brokerTimeout := approvalTimeout
+		if brokerTimeout < 0 {
+			// ApprovalStore already applies its 5-minute default; do not add
+			// a second, different bound here.
+			brokerTimeout = 0
 		}
-		f.toolPipeline = pipeline.New(pipeline.Config{
-			Authorizer: authorizer,
-			// Host-injected runtime hooks: nil keeps pipeline.New's defaults
-			// (ToolExecutor, in-context truncation, no events).
-			Executor:  cfg.ToolPipeline.Executor,
-			EventSink: cfg.ToolPipeline.EventSink,
-			Limits: pipeline.Limits{
-				MaxConcurrent:  cfg.ToolPipeline.MaxConcurrent,
-				DefaultTimeout: cfg.ToolPipeline.DefaultTimeout,
-				Retries:        cfg.ToolPipeline.Retries,
-			},
-			Truncation: pipeline.Truncation{
-				DefaultMaxBytes: pipelineTruncationBudget(cfg),
-				Spill:           cfg.ToolPipeline.SpillWriter,
-			},
-		})
+		scope := cfg.ToolPipeline.EffectiveApprovalScope()
+		if raw := strings.TrimSpace(cfg.ToolPipeline.ApprovalScope); raw != "" && !approval.ApprovalScope(raw).IsValid() {
+			logger.Warn("[DinoFactory] Unknown tool_pipeline.approval_scope, falling back to once",
+				slog.String("approval_scope", raw))
+		}
+		// The store-backed broker is the default approval channel. A host
+		// UI bridge replaced it later through WithUIBridge (options are
+		// applied after construction); storeBroker is retained so nil can
+		// restore it.
+		f.storeBroker = &approvalStoreBroker{store: approvalStore, scope: scope}
+		permissionAuth := &permissionAuthorizer{
+			evaluator:     permission.NewEvaluator(f.permissionRuleset()),
+			broker:        f.storeBroker,
+			timeout:       brokerTimeout,
+			store:         newApprovalScopeStore(f.home),
+			grants:        f.skillGrants,
+			scopes:        []approval.ApprovalScope{scope},
+			rule:          approvalRule,
+			commandPolicy: cfg.CommandPolicy,
+		}
+		f.approvalAuthorizer = permissionAuth
+		authorizer = permissionAuth
+		logger.Info("[DinoFactory] Tool pipeline approval authorizer enabled",
+			slog.String("approval_scope", string(scope)))
+	default:
+		logger.Warn("[DinoFactory] Unknown tool_pipeline.authorizer, falling back to allow_all",
+			slog.String("authorizer", cfg.ToolPipeline.Authorizer))
 	}
+	f.toolPipeline = pipeline.New(pipeline.Config{
+		Authorizer: authorizer,
+		// Host-injected runtime hooks: nil keeps pipeline.New's defaults
+		// (ToolExecutor, in-context truncation, no events).
+		Executor:  cfg.ToolPipeline.Executor,
+		EventSink: cfg.ToolPipeline.EventSink,
+		Limits: pipeline.Limits{
+			MaxConcurrent:  cfg.ToolPipeline.MaxConcurrent,
+			DefaultTimeout: cfg.ToolPipeline.DefaultTimeout,
+			Retries:        cfg.ToolPipeline.Retries,
+		},
+		Truncation: pipeline.Truncation{
+			DefaultMaxBytes: pipelineTruncationBudget(cfg),
+			Spill:           cfg.ToolPipeline.SpillWriter,
+		},
+	})
+}
 
+// setupSubagents creates the subagent manager and completion notifier.
+func (f *dinoFactory) setupSubagents(cfg *Config) {
 	f.subagentManager = dinoAgent.NewSubagentManager(&cfg.Subagent, f)
-	if f.subagentManager != nil {
-		// S3/S4 接线（评审 BLOCKER-1：notifier 拆成纯数据 + factory 注入回调，
-		// dino/agent 不引根 dino 包）。
-		subCfg := cfg.Subagent
-		f.subagentManager.SetMaxConcurrentSpawns(subCfg.MaxConcurrentSpawns)
-		f.notifier = dinoAgent.NewCompletionNotifier(
-			// getMailbox：按父 session 取 mailbox。
-			func(sessionID string) *dinoAgent.Mailbox {
-				f.mu.RLock()
-				defer f.mu.RUnlock()
-				return f.sessionMailboxes[sessionID]
-			},
-			// publish：实例级 Bus 旁路事件（subagent.completed），UI/审计用，不进 LLM 上下文。
-			func(eventType string, sessionID string, data interface{}) {
-				f.bus.Publish(eventType, sessionID, data)
-			},
-			subCfg.NotifyCompletion,
-		)
-		f.subagentManager.SetNotifier(f.notifier)
+	if f.subagentManager == nil {
+		return
 	}
+	// S3/S4 接线（评审 BLOCKER-1：notifier 拆成纯数据 + factory 注入回调，
+	// dino/agent 不引根 dino 包）。
+	subCfg := cfg.Subagent
+	f.subagentManager.SetMaxConcurrentSpawns(subCfg.MaxConcurrentSpawns)
+	f.notifier = dinoAgent.NewCompletionNotifier(
+		// getMailbox：按父 session 取 mailbox。
+		func(sessionID string) *dinoAgent.Mailbox {
+			f.mu.RLock()
+			defer f.mu.RUnlock()
+			return f.sessionMailboxes[sessionID]
+		},
+		// publish：实例级 Bus 旁路事件（subagent.completed），UI/审计用，不进 LLM 上下文。
+		func(eventType string, sessionID string, data interface{}) {
+			f.bus.Publish(eventType, sessionID, data)
+		},
+		subCfg.NotifyCompletion,
+	)
+	f.subagentManager.SetNotifier(f.notifier)
+}
 
-	if cfg.MCP.Enabled {
-		f.mcpManager = dinoTools.NewMCPManager()
-		for name, serverCfg := range cfg.MCP.Servers {
-			if serverCfg.Enabled {
-				logger.Info("[DinoFactory] Initializing MCP server", slog.String("name", name), slog.String("type", serverCfg.Type))
-				serverConfig := &dinoTools.ServerConfig{
-					Name:      name,
-					URL:       serverCfg.URL,
-					Transport: serverCfg.Type,
-					Headers:   serverCfg.Headers,
-					Type:      serverCfg.Type,
-					Command:   parseShellCommand(serverCfg.Command),
-					Env:       serverCfg.Env,
-				}
-				if err := f.mcpManager.AddServer(context.Background(), name, serverConfig); err != nil {
-					logger.Warn("[DinoFactory] Failed to add MCP server", slog.String("name", name), slog.String("error", err.Error()))
-				}
+// setupMCP connects configured MCP servers and registers their tools.
+func (f *dinoFactory) setupMCP(cfg *Config) {
+	if !cfg.MCP.Enabled {
+		return
+	}
+	f.mcpManager = dinoTools.NewMCPManager()
+	for name, serverCfg := range cfg.MCP.Servers {
+		if serverCfg.Enabled {
+			logger.Info("[DinoFactory] Initializing MCP server", slog.String("name", name), slog.String("type", serverCfg.Type))
+			serverConfig := &dinoTools.ServerConfig{
+				Name:      name,
+				URL:       serverCfg.URL,
+				Transport: serverCfg.Type,
+				Headers:   serverCfg.Headers,
+				Type:      serverCfg.Type,
+				Command:   parseShellCommand(serverCfg.Command),
+				Env:       serverCfg.Env,
 			}
-		}
-		// Register tools discovered from all connected MCP servers so the agent
-		// can call them directly without going through the generic mcp_client tool.
-		// E1：MCPDeferred=true 时给所有 MCP 工具打 ExposureDeferred（不进初始
-		// 工具列表，靠 tool_search 发现）。MCPTool 是 *pkg/mcp.MCPTool，支持
-		// 改名包装（deferredMCPTool）。
-		for _, t := range f.mcpManager.GetAllMCPTools() {
-			if cfg.Tools.MCPDeferred {
-				t = dinoTools.NewDeferredMCPTool(t)
-			}
-			if err := toolRegistry.Register(t); err != nil {
-				logger.Warn("[DinoFactory] Failed to register MCP tool", slog.String("tool", t.Name()), slog.String("error", err.Error()))
-			} else {
-				logger.Info("[DinoFactory] Registered MCP tool", slog.String("tool", t.Name()), slog.Bool("deferred", cfg.Tools.MCPDeferred))
+			if err := f.mcpManager.AddServer(context.Background(), name, serverConfig); err != nil {
+				logger.Warn("[DinoFactory] Failed to add MCP server", slog.String("name", name), slog.String("error", err.Error()))
 			}
 		}
 	}
-	if cfg.LongTermMemory.Enabled {
-		ltm, err := dinoMem.NewLongTermMem(context.Background(), &cfg.LongTermMemory, llmProvider, logger.GetLogger().Slog(),
-			cfg.Memory.PersistDirectory, cfg.Memory.PersistFileName)
-		if err != nil {
-			logger.Warn("[DinoFactory] long-term memory disabled", slog.String("error", err.Error()))
+	// Register tools discovered from all connected MCP servers so the agent
+	// can call them directly without going through the generic mcp_client tool.
+	// E1：MCPDeferred=true 时给所有 MCP 工具打 ExposureDeferred（不进初始
+	// 工具列表，靠 tool_search 发现）。MCPTool 是 *pkg/mcp.MCPTool，支持
+	// 改名包装（deferredMCPTool）。
+	for _, t := range f.mcpManager.GetAllMCPTools() {
+		if cfg.Tools.MCPDeferred {
+			t = dinoTools.NewDeferredMCPTool(t)
+		}
+		if err := f.tools.Register(t); err != nil {
+			logger.Warn("[DinoFactory] Failed to register MCP tool", slog.String("tool", t.Name()), slog.String("error", err.Error()))
 		} else {
-			f.longTermMem = ltm
-			f.longTermMem.Start()
-			logger.Info("[DinoFactory] long-term memory enabled",
-				slog.String("persist_dir", cfg.Memory.PersistDirectory),
-				slog.String("persist_file", cfg.Memory.PersistFileName))
+			logger.Info("[DinoFactory] Registered MCP tool", slog.String("tool", t.Name()), slog.Bool("deferred", cfg.Tools.MCPDeferred))
 		}
 	}
+}
 
-	for _, opt := range opts {
-		opt(f)
+// setupLongTermMemory starts the long-term memory subsystem when enabled.
+func (f *dinoFactory) setupLongTermMemory(cfg *Config) {
+	if !cfg.LongTermMemory.Enabled {
+		return
 	}
-	if _, stats := f.renderSkillCatalog(); stats.Degraded {
-		logger.Warn("[DinoFactory] skill catalog degraded to fit the prompt budget",
-			slog.String("stats", stats.String()))
+	ltm, err := dinoMem.NewLongTermMem(context.Background(), &cfg.LongTermMemory, f.llmProvider, logger.GetLogger().Slog(),
+		cfg.Memory.PersistDirectory, cfg.Memory.PersistFileName)
+	if err != nil {
+		logger.Warn("[DinoFactory] long-term memory disabled", slog.String("error", err.Error()))
+		return
 	}
-	f.registerExtensionTools()
-	return f, nil
+	f.longTermMem = ltm
+	f.longTermMem.Start()
+	logger.Info("[DinoFactory] long-term memory enabled",
+		slog.String("persist_dir", cfg.Memory.PersistDirectory),
+		slog.String("persist_file", cfg.Memory.PersistFileName))
 }
 
 func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts ...session.Option) (*session.Session, error) {

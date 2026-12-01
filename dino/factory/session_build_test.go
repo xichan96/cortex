@@ -88,6 +88,53 @@ func TestBuildSessionSystemPromptComposesAndResolvesUser(t *testing.T) {
 	}
 }
 
+func TestBuildSessionResourcesLoadsSkills(t *testing.T) {
+	root := t.TempDir()
+	writeSkill(t, root, "alpha", "alpha skill")
+
+	cfg := getTestConfig()
+	cfg.Skills = SkillsConfig{Paths: []string{root}, AutoLoad: true, PreApproveAllowedTools: true}
+
+	reg, index, skillTool, grants, err := buildSessionResources(cfg, nil)
+	if err != nil {
+		t.Fatalf("buildSessionResources: %v", err)
+	}
+	if reg == nil {
+		t.Fatal("nil tool registry")
+	}
+	if index == nil || len(index.All()) != 1 {
+		t.Fatalf("skill index = %+v, want one entry", index)
+	}
+	if skillTool == nil {
+		t.Fatal("skill tool not created")
+	}
+	if grants == nil {
+		t.Fatal("skill grants store not created")
+	}
+}
+
+func TestSetupToolPipelineDisabledByConfig(t *testing.T) {
+	cfg := getTestConfig()
+	cfg.ToolPipeline.Enabled = false
+	f := newTestDinoFactory(t, cfg)
+	if f.toolPipeline != nil {
+		t.Fatal("tool pipeline should be nil when disabled")
+	}
+}
+
+func TestSetupToolPipelineApprovalAuthorizer(t *testing.T) {
+	cfg := getTestConfig()
+	cfg.ToolPipeline.Enabled = true
+	cfg.ToolPipeline.Authorizer = ToolPipelineAuthorizerApproval
+	f := newTestDinoFactory(t, cfg)
+	if f.toolPipeline == nil {
+		t.Fatal("tool pipeline not created")
+	}
+	if f.approvalAuthorizer == nil {
+		t.Fatal("approval authorizer not created")
+	}
+}
+
 func TestConfigureSessionMemoryDisabled(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Memory.MaxHistoryMessages = 0
