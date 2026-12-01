@@ -1,6 +1,12 @@
 package errors
 
-// Error code constant definitions
+// Error code definitions.
+//
+// These are exported variables rather than consts because Go has no const
+// error values. Treat them as immutable: do not reassign an EC_* variable and
+// do not mutate its fields. Derive a specialised error with .Wrap or NewError
+// instead. pkg/errors' EC table test pins every code/message pair to catch
+// accidental mutation.
 var (
 	// Generic errors (1xxx)
 	EC_AGENT_BUSY              = NewError(1001, "agent is already running")                  // 1001
