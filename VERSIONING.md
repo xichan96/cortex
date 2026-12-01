@@ -54,7 +54,7 @@ changelog migration note.
 | `session` | Session type, event model and lifecycle |
 | `session/client`, `session/factory`, `session/config` | Session stack |
 | `session/chatstore` | Chat history providers |
-| `agent/skills`, `agent/memory`, `agent/home`, `agent/transcript` | Host-facing agent capabilities |
+| `agent/skills`, `agent/memory`, `agent/memory/providers`, `agent/home`, `agent/transcript` | Host-facing agent capabilities |
 | `agent/execution`, `agent/context`, `agent/conversation` | Execution plane and context assembly |
 | `pkg/tokencount`, `pkg/errors`, `pkg/logger` | Small shared contracts |
 | `agent/mcp` | MCP client |

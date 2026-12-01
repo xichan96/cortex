@@ -55,7 +55,7 @@ linters:
         path: 'agent/engine/agent_execution\.go'
         text: 'SA1029'
       - linters: [staticcheck]
-        path: 'agent/providers/(mongomemory|redismemory)/'
+        path: 'agent/memory/providers/(mongomemory|redismemory)/'
         text: 'SA9003'
       - linters: [staticcheck]
         path: 'session/trace/replay\.go'

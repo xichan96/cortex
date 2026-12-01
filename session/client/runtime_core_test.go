@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/xichan96/cortex/agent/engine"
-	agentproviders "github.com/xichan96/cortex/agent/providers"
+	agentproviders "github.com/xichan96/cortex/agent/memory/providers"
 	agentruntime "github.com/xichan96/cortex/agent/runtime"
 	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/session"

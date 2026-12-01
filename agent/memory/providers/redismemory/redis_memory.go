@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/xichan96/cortex/agent/providers"
+	"github.com/xichan96/cortex/agent/memory/providers"
 	"github.com/xichan96/cortex/agent/types"
 	credis "github.com/xichan96/cortex/pkg/middle/redis"
 )

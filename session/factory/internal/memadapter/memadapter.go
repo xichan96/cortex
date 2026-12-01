@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	agentproviders "github.com/xichan96/cortex/agent/providers"
+	agentproviders "github.com/xichan96/cortex/agent/memory/providers"
 	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/pkg/logger"
 	"github.com/xichan96/cortex/session/chatstore"
@@ -156,7 +156,7 @@ func (m *Adapter) Clear(ctx context.Context) error {
 }
 
 // GetSummary 转发到 chatstore.Provider.GetSummary（压缩摘要注入）。
-// 不加到 MemoryProvider 接口体（避免破坏 agent/providers 其它实现），
+// 不加到 MemoryProvider 接口体（避免破坏 agent/memory/providers 其它实现），
 // 由 engine 在 prepareMessages 用类型断言探测（评审 R3）。
 //
 // 评审 B1 单一注入源：Hybrid 活跃（EnableLLMCompress 且底层被 Hybrid 包裹）时，

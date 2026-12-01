@@ -12,9 +12,9 @@ import (
 
 	"github.com/xichan96/cortex/agent/engine"
 	"github.com/xichan96/cortex/agent/extensions/scheduler"
+	"github.com/xichan96/cortex/agent/memory/providers"
 	"github.com/xichan96/cortex/agent/model"
 	"github.com/xichan96/cortex/agent/model/providers/openai"
-	"github.com/xichan96/cortex/agent/providers"
 	"github.com/xichan96/cortex/agent/skills"
 	"github.com/xichan96/cortex/agent/tools"
 	"github.com/xichan96/cortex/agent/tools/builtin/fs"
