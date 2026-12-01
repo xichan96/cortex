@@ -1,0 +1,91 @@
+# GoReleaser configuration for Cortex release artifacts.
+#
+# The release workflow (.github/workflows/release.yml) runs this file with
+# `goreleaser release --clean`, generates an SBOM with syft, and then publishes
+# the GitHub Release itself so the notes come from CHANGELOG.md.
+#
+# Validate locally with:
+#
+#   goreleaser check
+#   goreleaser release --snapshot --clean    # builds artifacts, no publish
+#
+# Only cmd/trace-replay is a binary; the library is embedding-first.
+version: 2
+
+project_name: cortex
+
+builds:
+  - id: trace-replay
+    main: ./cmd/trace-replay
+    binary: trace-replay
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    # Reproducible builds: stamp binaries with the commit time, not build time.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: trace-replay
+    ids:
+      - trace-replay
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - LICENSE
+      - README.md
+      - CHANGELOG.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+# SBOMs are generated per archive by syft, which the release workflow installs
+# before invoking GoReleaser. The files land in dist/ as *.sbom.json and are
+# attached to the GitHub Release.
+sboms:
+  - id: archive-sbom
+    artifacts: archive
+
+# Release notes are authored in CHANGELOG.md and extracted by
+# scripts/changelog-section.sh in the workflow; GoReleaser must not generate a
+# competing changelog.
+changelog:
+  disable: true
+
+# Publishing is owned by the workflow (gh release create), because GoReleaser's
+# release publisher cannot read notes from CHANGELOG.md. Build artifacts and
+# checksums are still produced here.
+release:
+  disable: true
+
+# Signing is deliberately not enabled in this round. When the release/signing
+# policy is agreed (cosign keyless with the workflow's OIDC token, or a hardware
+# key for maintainers), enable something like:
+#
+# signs:
+#   - id: checksums
+#     cmd: cosign
+#     artifacts: checksum
+#     signature: "${artifact}.sig"
+#     args:
+#       - sign-blob
+#       - --yes
+#       - --output-signature=${signature}
+#       - ${artifact}
+#
+# Export the matching public key into the release assets as well. See
+# docs/release-automation.md.

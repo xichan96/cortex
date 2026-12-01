@@ -26,8 +26,10 @@ follow semver (see `VERSIONING.md`).
 3. For breaking/risky releases: tag `vX.Y.Z-rc.N`, publish release notes, and
    give downstream hosts a migration window.
 4. Tag the final release from the verified commit.
-5. Publish notes generated from the changelog; attach SBOM/checksums when the
-   release workflow is enabled.
+5. Push the tag. `.github/workflows/release.yml` builds the binaries, attaches
+   SBOM/checksums, and publishes notes extracted from `CHANGELOG.md`. See
+   [docs/release-automation.md](docs/release-automation.md) for the mechanics
+   and the still-manual signing steps.
 6. Announce the migration table for any Stable/Beta break.
 
 ## v1.75.0 checklist

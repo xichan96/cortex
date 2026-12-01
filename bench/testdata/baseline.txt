@@ -1,0 +1,140 @@
+# Cortex benchmark baseline — reference input for .github/workflows/bench.yml.
+#
+# Provenance: captured 2026-12-01 from opt/p9-release @ ba23c9b on a local
+# Apple M6 (darwin/arm64), go1.27.4, GOMAXPROCS=4:
+#
+#   GOMAXPROCS=4 go test -run '^$' -bench . -benchmem -count=6 \
+#     ./agent/engine ./session/queue ./pkg/eventbus
+#
+# The nightly CI runner is ubuntu-latest/amd64 with go1.26.11, so these absolute
+# numbers are NOT comparable across machines. scripts/benchcheck compares the
+# environment fingerprint below and downgrades regressions to warnings until the
+# baseline is re-seeded on a CI runner (workflow_dispatch: update_baseline=true,
+# then commit the uploaded bench-baseline artifact).
+#
+# Re-seed whenever the runner image (CPU class), Go version, or GOMAXPROCS
+# changes; otherwise the comparison is noise. See bench/README.md.
+# baseline-goos: darwin
+# baseline-goarch: arm64
+# baseline-go: go1.27.4
+# baseline-gomaxprocs: 4
+goos: darwin
+goarch: arm64
+pkg: github.com/xichan96/cortex/agent/engine
+cpu: Apple M6
+BenchmarkExecuteStreamSingleTurn-4   	  124598	      9086 ns/op	   16077 B/op	      87 allocs/op
+BenchmarkExecuteStreamSingleTurn-4   	  133162	      9079 ns/op	   16076 B/op	      87 allocs/op
+BenchmarkExecuteStreamSingleTurn-4   	  133734	      9047 ns/op	   16076 B/op	      87 allocs/op
+BenchmarkExecuteStreamSingleTurn-4   	  133098	      8998 ns/op	   16075 B/op	      87 allocs/op
+BenchmarkExecuteStreamSingleTurn-4   	  131151	     10139 ns/op	   16077 B/op	      87 allocs/op
+BenchmarkExecuteStreamSingleTurn-4   	  116433	      9341 ns/op	   16076 B/op	      87 allocs/op
+BenchmarkToolScheduling/parallel_reads-4         	   75800	     15852 ns/op	   22417 B/op	     244 allocs/op
+BenchmarkToolScheduling/parallel_reads-4         	   25912	     53990 ns/op	   22417 B/op	     244 allocs/op
+BenchmarkToolScheduling/parallel_reads-4         	   63265	     27514 ns/op	   22417 B/op	     244 allocs/op
+BenchmarkToolScheduling/parallel_reads-4         	   70618	     16521 ns/op	   22417 B/op	     244 allocs/op
+BenchmarkToolScheduling/parallel_reads-4         	   76026	     15827 ns/op	   22417 B/op	     244 allocs/op
+BenchmarkToolScheduling/parallel_reads-4         	   75987	     15894 ns/op	   22417 B/op	     244 allocs/op
+BenchmarkToolScheduling/serial_barrier-4         	   69434	     18370 ns/op	   20064 B/op	     230 allocs/op
+BenchmarkToolScheduling/serial_barrier-4         	   68876	     17307 ns/op	   20064 B/op	     230 allocs/op
+BenchmarkToolScheduling/serial_barrier-4         	   69588	     17392 ns/op	   20064 B/op	     230 allocs/op
+BenchmarkToolScheduling/serial_barrier-4         	   68359	     17335 ns/op	   20064 B/op	     230 allocs/op
+BenchmarkToolScheduling/serial_barrier-4         	   69034	     18476 ns/op	   20064 B/op	     230 allocs/op
+BenchmarkToolScheduling/serial_barrier-4         	   16011	    118935 ns/op	   20064 B/op	     230 allocs/op
+BenchmarkCompaction/legacy_tail_trim-4           	 1000000	      2768 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCompaction/legacy_tail_trim-4           	 1509592	      1562 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCompaction/legacy_tail_trim-4           	 1304026	       923.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCompaction/legacy_tail_trim-4           	 1463259	       733.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCompaction/legacy_tail_trim-4           	 1660663	       723.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCompaction/legacy_tail_trim-4           	 1653746	       723.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCompaction/prefix_compaction-4          	  222922	      5548 ns/op	   29568 B/op	       6 allocs/op
+BenchmarkCompaction/prefix_compaction-4          	  214262	      5499 ns/op	   29568 B/op	       6 allocs/op
+BenchmarkCompaction/prefix_compaction-4          	  219199	      5510 ns/op	   29568 B/op	       6 allocs/op
+BenchmarkCompaction/prefix_compaction-4          	  208843	      5583 ns/op	   29568 B/op	       6 allocs/op
+BenchmarkCompaction/prefix_compaction-4          	  217317	      5473 ns/op	   29568 B/op	       6 allocs/op
+BenchmarkCompaction/prefix_compaction-4          	  203893	      5571 ns/op	   29568 B/op	       6 allocs/op
+goos: darwin
+goarch: arm64
+pkg: github.com/xichan96/cortex/session/queue
+cpu: Apple M6
+BenchmarkEnqueue/single/High-4         	 8758707	       135.7 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/High-4         	 8790060	       135.3 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/High-4         	 8841564	       135.7 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/High-4         	 8810216	       136.3 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/High-4         	 8655750	       135.9 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/High-4         	 8885731	       135.0 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/batch16/High-4        	  547833	      2206 ns/op	    4701 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/High-4        	  541350	      2201 ns/op	    4701 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/High-4        	  531054	      2220 ns/op	    4701 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/High-4        	  524702	      2197 ns/op	    4701 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/High-4        	  540786	      2217 ns/op	    4701 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/High-4        	  540960	      2220 ns/op	    4700 B/op	      97 allocs/op
+BenchmarkEnqueue/single/Normal-4       	 8778006	       136.5 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/Normal-4       	 8644839	       136.7 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/Normal-4       	 8737195	       140.5 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/Normal-4       	 8874410	       136.2 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/Normal-4       	 8767119	       136.2 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/Normal-4       	 8828690	       137.0 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/batch16/Normal-4      	  506888	      2218 ns/op	    4700 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/Normal-4      	  542764	      2212 ns/op	    4700 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/Normal-4      	  547192	      2224 ns/op	    4701 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/Normal-4      	  513745	      2212 ns/op	    4701 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/Normal-4      	  549664	      2214 ns/op	    4700 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/Normal-4      	  549573	      2290 ns/op	    4701 B/op	      97 allocs/op
+BenchmarkEnqueue/single/Low-4          	 8668449	       138.4 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/Low-4          	 8866722	       137.7 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/Low-4          	 8677462	       136.4 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/Low-4          	 7712311	       145.5 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/Low-4          	 8568270	       136.7 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/single/Low-4          	 8818968	       136.8 ns/op	     285 B/op	       6 allocs/op
+BenchmarkEnqueue/batch16/Low-4         	  550413	      2235 ns/op	    4700 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/Low-4         	  544476	      2221 ns/op	    4701 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/Low-4         	  543338	      2220 ns/op	    4701 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/Low-4         	  539608	      2210 ns/op	    4701 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/Low-4         	  536776	      2209 ns/op	    4701 B/op	      97 allocs/op
+BenchmarkEnqueue/batch16/Low-4         	  547028	      2229 ns/op	    4701 B/op	      97 allocs/op
+BenchmarkComplete/single-4             	33529629	        35.67 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComplete/single-4             	33243414	        35.78 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComplete/single-4             	33108716	        35.77 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComplete/single-4             	33641834	        35.82 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComplete/single-4             	32050774	        35.91 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComplete/single-4             	33837344	        35.79 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComplete/batch16-4            	 2101867	       621.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComplete/batch16-4            	 2101792	       573.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComplete/batch16-4            	 2095491	       572.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComplete/batch16-4            	 2080352	       607.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComplete/batch16-4            	 2068118	       713.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComplete/batch16-4            	 1721365	       590.6 ns/op	       0 B/op	       0 allocs/op
+goos: darwin
+goarch: arm64
+pkg: github.com/xichan96/cortex/pkg/eventbus
+cpu: Apple M6
+BenchmarkEmitSync/handlers=1-4         	13578788	        85.42 ns/op	      64 B/op	       3 allocs/op
+BenchmarkEmitSync/handlers=1-4         	14124382	        87.80 ns/op	      64 B/op	       3 allocs/op
+BenchmarkEmitSync/handlers=1-4         	14104842	        85.35 ns/op	      64 B/op	       3 allocs/op
+BenchmarkEmitSync/handlers=1-4         	14131230	        88.45 ns/op	      64 B/op	       3 allocs/op
+BenchmarkEmitSync/handlers=1-4         	13912202	        86.18 ns/op	      64 B/op	       3 allocs/op
+BenchmarkEmitSync/handlers=1-4         	14033268	        85.24 ns/op	      64 B/op	       3 allocs/op
+BenchmarkEmitSync/handlers=10-4        	 1735135	       708.7 ns/op	     360 B/op	      13 allocs/op
+BenchmarkEmitSync/handlers=10-4        	 1736646	       712.0 ns/op	     360 B/op	      13 allocs/op
+BenchmarkEmitSync/handlers=10-4        	 1711602	       701.3 ns/op	     360 B/op	      13 allocs/op
+BenchmarkEmitSync/handlers=10-4        	 1708802	       788.7 ns/op	     360 B/op	      13 allocs/op
+BenchmarkEmitSync/handlers=10-4        	 1000000	      1995 ns/op	     360 B/op	      13 allocs/op
+BenchmarkEmitSync/handlers=10-4        	 1692100	       898.1 ns/op	     360 B/op	      13 allocs/op
+BenchmarkEmitAsync/handlers=1-4        	 1540597	       767.9 ns/op	     136 B/op	       5 allocs/op
+BenchmarkEmitAsync/handlers=1-4        	 1557356	       776.4 ns/op	     136 B/op	       5 allocs/op
+BenchmarkEmitAsync/handlers=1-4        	 1000000	      1010 ns/op	     136 B/op	       5 allocs/op
+BenchmarkEmitAsync/handlers=1-4        	 1540052	      1004 ns/op	     136 B/op	       5 allocs/op
+BenchmarkEmitAsync/handlers=1-4        	 1190402	      1060 ns/op	     136 B/op	       5 allocs/op
+BenchmarkEmitAsync/handlers=1-4        	 1000000	      1090 ns/op	     136 B/op	       5 allocs/op
+BenchmarkEmitAsync/handlers=10-4       	  126178	     10524 ns/op	    1080 B/op	      33 allocs/op
+BenchmarkEmitAsync/handlers=10-4       	  203619	      5433 ns/op	    1080 B/op	      33 allocs/op
+BenchmarkEmitAsync/handlers=10-4       	  226771	      5336 ns/op	    1080 B/op	      33 allocs/op
+BenchmarkEmitAsync/handlers=10-4       	  233312	      5314 ns/op	    1080 B/op	      33 allocs/op
+BenchmarkEmitAsync/handlers=10-4       	  225379	      5286 ns/op	    1080 B/op	      33 allocs/op
+BenchmarkEmitAsync/handlers=10-4       	  225516	      5677 ns/op	    1080 B/op	      33 allocs/op
+BenchmarkEmit-4                        	 1621755	       765.1 ns/op	     360 B/op	      13 allocs/op
+BenchmarkEmit-4                        	 1507518	       751.7 ns/op	     360 B/op	      13 allocs/op
+BenchmarkEmit-4                        	 1678641	       706.5 ns/op	     360 B/op	      13 allocs/op
+BenchmarkEmit-4                        	 1700229	       706.2 ns/op	     360 B/op	      13 allocs/op
+BenchmarkEmit-4                        	 1674853	       695.3 ns/op	     360 B/op	      13 allocs/op
+BenchmarkEmit-4                        	 1724730	       696.4 ns/op	     360 B/op	      13 allocs/op
