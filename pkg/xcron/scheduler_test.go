@@ -468,6 +468,27 @@ func TestScheduler_OneShot_Restart_Delay_Fix(t *testing.T) {
 	}
 }
 
+func TestOneShotScheduleNext(t *testing.T) {
+	now := time.Now()
+
+	future := now.Add(time.Hour)
+	s := &OneShotSchedule{TargetTime: future}
+	if got := s.Next(now); !got.Equal(future) {
+		t.Fatalf("scheduled target = %v, want %v", got, future)
+	}
+	if got := s.Next(future.Add(time.Millisecond)); !got.IsZero() {
+		t.Fatalf("post-fire next = %v, want zero", got)
+	}
+
+	overdue := &OneShotSchedule{TargetTime: now.Add(-time.Second)}
+	if got := overdue.Next(now); !got.Equal(now) {
+		t.Fatalf("overdue target = %v, want immediate %v", got, now)
+	}
+	if got := overdue.Next(now); !got.IsZero() {
+		t.Fatalf("overdue second next = %v, want zero", got)
+	}
+}
+
 func TestScheduler_SerialExecution(t *testing.T) {
 	db := setupTestDB(t)
 	store := NewGormJobStore(db)
@@ -508,7 +529,7 @@ func TestScheduler_SerialExecution(t *testing.T) {
 	select {
 	case <-done:
 		// success
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(5 * time.Second):
 		t.Fatal("Timeout waiting for serial jobs")
 	}
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -425,11 +426,21 @@ func (s *Scheduler) handleFailure(ctx context.Context, job *Job, err error, dura
 // Custom Schedule for OneShot
 type OneShotSchedule struct {
 	TargetTime time.Time
+	fired      atomic.Bool
 }
 
+// Next reports the one-shot target. If the target has already passed when the
+// cron engine first asks (AddJob's database write can take longer than a short
+// "10ms" schedule), it returns the current time so the job still runs once
+// instead of being cancelled. Subsequent calls after the target return the
+// zero time, which removes the cron entry.
 func (s *OneShotSchedule) Next(t time.Time) time.Time {
-	if t.After(s.TargetTime) {
-		return time.Time{} // Zero time means stop
+	if t.Before(s.TargetTime) {
+		s.fired.Store(true)
+		return s.TargetTime
 	}
-	return s.TargetTime
+	if !s.fired.Swap(true) {
+		return t
+	}
+	return time.Time{}
 }
