@@ -46,10 +46,8 @@ jobs:
             echo "::error::agent (L2) must not import agentapi (L4)"
             fail=1
           fi
-          # pkg/mcp is a time-boxed deprecated shim for the v1 import path.
-          # Every other pkg package must stay independent of agent.
-          if go list -deps $(go list ./pkg/... | grep -v '/pkg/mcp$') | grep -q 'github.com/xichan96/cortex/agent/'; then
-            echo "::error::pkg (L1) must not import agent (L2); pkg/mcp is the only allowed shim"
+          if go list -deps ./pkg/... | grep -q 'github.com/xichan96/cortex/agent/'; then
+            echo "::error::pkg (L1) must not import agent (L2)"
             fail=1
           fi
           exit $fail
@@ -140,30 +138,3 @@ jobs:
           go test ./agent/model -run '^$' -fuzz=FuzzParseToolArguments -fuzztime=20s
           go test ./agent/tools/parser -run '^$' -fuzz=FuzzJSONSchemaParserParse -fuzztime=20s
           go test ./dino/session/proto -run '^$' -fuzz=FuzzParseImageDataURL -fuzztime=20s
-
-  api:
-    name: Stable API compatibility
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: Check out code and tags
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Install gorelease
-        run: go install golang.org/x/exp/cmd/gorelease@v0.0.0-20261128033645-f63ec7c7eed0
-
-      - name: Check Stable API against v1.74.0
-        env:
-          GOFLAGS: -mod=mod
-        run: |
-          go mod download
-          PATH="$PATH:$(go env GOPATH)/bin" scripts/check-api.sh v1.74.0

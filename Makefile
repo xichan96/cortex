@@ -27,14 +27,12 @@ cover:
 layers:
 	@! $(GO) list -deps ./agent/... | grep -q 'github.com/xichan96/cortex/dino'
 	@! $(GO) list -deps ./agent/... | grep -q 'github.com/xichan96/cortex/agentapi'
-	@! $(GO) list -deps $$( $(GO) list ./pkg/... | grep -v '/pkg/mcp$$' ) | grep -q 'github.com/xichan96/cortex/agent/'
-	@echo "layer boundaries OK (pkg/mcp is a time-boxed deprecated shim)"
+	@! $(GO) list -deps ./pkg/... | grep -q 'github.com/xichan96/cortex/agent/'
+	@echo "layer boundaries OK"
 
 vuln:
 	GOFLAGS=-mod=mod $(GO) run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
-api:
-	PATH="$$PATH:$$($(GO) env GOPATH)/bin" scripts/check-api.sh $${BASE:-v1.74.0}
 
 tidy:
 	$(GO) mod tidy

@@ -7,7 +7,10 @@ promise requires a small, boring, stable public surface.
 
 ## Semantic Versioning
 
-From **v1.75.0** onward, on the existing v1 module path:
+**v1.75.0 is a one-time breaking cleanup on the existing v1 module path.** The
+project has low v1 adoption, so it deliberately does not keep v1.74 source
+compatibility and does not open a `/v2` module. From **v1.75.0 onward**, the
+Stable surface follows semver:
 
 - **MAJOR** — not planned for the current line. If a future major is required,
   the module path must move to `github.com/xichan96/cortex/v2` (Go modules
@@ -16,9 +19,8 @@ From **v1.75.0** onward, on the existing v1 module path:
   Beta/Experimental changes require a migration note.
 - **PATCH** — backward-compatible bug/security fixes only.
 
-v1.x tags up to `v1.74.0` were cut before this policy and do not form a
-compatibility promise; `v1.74.0` is the compatibility baseline for `v1.75.0`.
-Stable API removals and signature changes require a future major release.
+Old v1.x tags were cut frequently before this policy. Pin `v1.75.0` exactly if
+you were on an older tag; `v1.75.0` is the new compatibility baseline.
 
 ## Stability tiers
 
