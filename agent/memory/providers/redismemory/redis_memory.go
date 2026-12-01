@@ -14,10 +14,50 @@ import (
 	credis "github.com/xichan96/cortex/pkg/middle/redis"
 )
 
+// redisStore is the subset of Redis commands used by the provider. Keeping it
+// narrow lets tests substitute an in-memory fake without a live Redis server.
+type redisStore interface {
+	LPush(ctx context.Context, key string, values ...interface{}) error
+	LRange(ctx context.Context, key string, start, stop int64) ([]string, error)
+	Get(ctx context.Context, key string) (string, error)
+	Del(ctx context.Context, key string) error
+	LLen(ctx context.Context, key string) (int64, error)
+	Set(ctx context.Context, key string, value interface{}, expiration time.Duration) error
+}
+
+// redisClientAdapter adapts *credis.Client to redisStore.
+type redisClientAdapter struct {
+	client *credis.Client
+}
+
+func (a redisClientAdapter) LPush(ctx context.Context, key string, values ...interface{}) error {
+	return a.client.LPush(ctx, key, values...).Err()
+}
+
+func (a redisClientAdapter) LRange(ctx context.Context, key string, start, stop int64) ([]string, error) {
+	return a.client.LRange(ctx, key, start, stop).Result()
+}
+
+func (a redisClientAdapter) Get(ctx context.Context, key string) (string, error) {
+	return a.client.Get(ctx, key).Result()
+}
+
+func (a redisClientAdapter) Del(ctx context.Context, key string) error {
+	return a.client.Del(ctx, key).Err()
+}
+
+func (a redisClientAdapter) LLen(ctx context.Context, key string) (int64, error) {
+	return a.client.LLen(ctx, key).Result()
+}
+
+func (a redisClientAdapter) Set(ctx context.Context, key string, value interface{}, expiration time.Duration) error {
+	return a.client.Set(ctx, key, value, expiration).Err()
+}
+
 type RedisMemoryProvider struct {
 	mu                 sync.RWMutex
 	compressMu         sync.RWMutex
-	client             *credis.Client
+	store              redisStore
 	sessionID          string
 	maxHistoryMessages int
 	keyPrefix          string
@@ -25,7 +65,7 @@ type RedisMemoryProvider struct {
 
 func NewRedisMemoryProvider(client *credis.Client, sessionID string) *RedisMemoryProvider {
 	return &RedisMemoryProvider{
-		client:             client,
+		store:              redisClientAdapter{client: client},
 		sessionID:          sessionID,
 		maxHistoryMessages: 100,
 		keyPrefix:          "chat_messages",
@@ -34,7 +74,7 @@ func NewRedisMemoryProvider(client *credis.Client, sessionID string) *RedisMemor
 
 func NewRedisMemoryProviderWithLimit(client *credis.Client, sessionID string, maxHistoryMessages int) *RedisMemoryProvider {
 	return &RedisMemoryProvider{
-		client:             client,
+		store:              redisClientAdapter{client: client},
 		sessionID:          sessionID,
 		maxHistoryMessages: maxHistoryMessages,
 		keyPrefix:          "chat_messages",
@@ -84,7 +124,7 @@ func (p *RedisMemoryProvider) AddMessage(ctx context.Context, message types.Mess
 	}
 
 	key := p.getKey()
-	if err := p.client.LPush(ctx, key, msgJSON).Err(); err != nil {
+	if err := p.store.LPush(ctx, key, msgJSON); err != nil {
 		return err
 	}
 
@@ -106,7 +146,7 @@ func (p *RedisMemoryProvider) GetMessages(ctx context.Context, limit int) ([]typ
 
 	key := p.getKey()
 	// Fetch recent messages (LRange 0 is newest)
-	results, err := p.client.LRange(ctx, key, 0, int64(queryLimit-1)).Result()
+	results, err := p.store.LRange(ctx, key, 0, int64(queryLimit-1))
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +155,7 @@ func (p *RedisMemoryProvider) GetMessages(ctx context.Context, limit int) ([]typ
 
 	// Fetch summary
 	summaryKey := key + ":summary"
-	summaryJSON, err := p.client.Get(ctx, summaryKey).Result()
+	summaryJSON, err := p.store.Get(ctx, summaryKey)
 	if err == nil && summaryJSON != "" {
 		var summaryData map[string]interface{}
 		if err := json.Unmarshal([]byte(summaryJSON), &summaryData); err == nil {
@@ -202,7 +242,7 @@ func (p *RedisMemoryProvider) Clear(ctx context.Context) error {
 	p.compressMu.Lock()
 	defer p.compressMu.Unlock()
 	key := p.getKey()
-	return p.client.Del(ctx, key).Err()
+	return p.store.Del(ctx, key)
 }
 
 func (p *RedisMemoryProvider) GetChatHistory(ctx context.Context) ([]types.Message, error) {
@@ -211,7 +251,7 @@ func (p *RedisMemoryProvider) GetChatHistory(ctx context.Context) ([]types.Messa
 
 func (p *RedisMemoryProvider) StoredMessageCount(ctx context.Context) (int, error) {
 	key := p.getKey()
-	n, err := p.client.LLen(ctx, key).Result()
+	n, err := p.store.LLen(ctx, key)
 	if err != nil {
 		return 0, err
 	}
@@ -229,14 +269,16 @@ func (p *RedisMemoryProvider) CompressMemory(ctx context.Context, llm types.LLMP
 
 	p.mu.Lock()
 
-	key := p.getKey()
+	// Compose the key directly: getKey takes p.mu.RLock and would deadlock
+	// while p.mu is held for writing.
+	key := p.keyPrefix + ":" + p.sessionID
 	summaryKey := key + ":summary"
 
 	// 1. Get current summary state
 	var lastSummarizedTimestamp int64 = 0
 	currentSummary := ""
 
-	summaryJSON, err := p.client.Get(ctx, summaryKey).Result()
+	summaryJSON, err := p.store.Get(ctx, summaryKey)
 	if err == nil && summaryJSON != "" {
 		var summaryData map[string]interface{}
 		if err := json.Unmarshal([]byte(summaryJSON), &summaryData); err == nil {
@@ -252,7 +294,7 @@ func (p *RedisMemoryProvider) CompressMemory(ctx context.Context, llm types.LLMP
 	// 2. Get potentially unsummarized messages (those older than maxMessages)
 	// LRange returns [newest, ..., oldest]
 	// We start from maxMessages index (skipping the recent ones)
-	rawMessages, err := p.client.LRange(ctx, key, int64(maxMessages), -1).Result()
+	rawMessages, err := p.store.LRange(ctx, key, int64(maxMessages), -1)
 	if err != nil {
 		p.mu.Unlock()
 		return err
@@ -365,7 +407,7 @@ Please update the summary to include the new information, keeping it concise but
 		return fmt.Errorf("failed to marshal summary data: %w", err)
 	}
 
-	if err := p.client.Set(ctx, summaryKey, newSummaryJSON, 0).Err(); err != nil {
+	if err := p.store.Set(ctx, summaryKey, newSummaryJSON, 0); err != nil {
 		return fmt.Errorf("failed to save summary to Redis: %w", err)
 	}
 
