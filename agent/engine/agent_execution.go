@@ -894,7 +894,10 @@ func (ae *AgentEngine) saveToMemoryAndMaybeCompress(ctx context.Context, inputMa
 	if byTurn && byCount {
 		reason = "threshold_and_turns"
 	}
-	go func() {
+	// Register the compression with the engine's async tracker so Close/Wait
+	// can drain it before the memory provider is released. A closed engine
+	// refuses new compression instead of starting work past shutdown.
+	ae.async.launch(func(baseCtx context.Context) {
 		defer func() {
 			if r := recover(); r != nil {
 				logger.LogError("saveToMemoryAndMaybeCompress", fmt.Errorf("panic in compress memory async: %v", r))
@@ -908,7 +911,10 @@ func (ae *AgentEngine) saveToMemoryAndMaybeCompress(ctx context.Context, inputMa
 		} else if dt < 2*time.Minute {
 			dt = 2 * time.Minute
 		}
-		compressCtx, cancel := context.WithTimeout(context.Background(), dt)
+		// Derive from the engine parent context: it outlives the turn (like the
+		// old context.Background) but Close cancels it so a provider aborts
+		// promptly instead of being waited out on shutdown.
+		compressCtx, cancel := context.WithTimeout(baseCtx, dt)
 		defer cancel()
 		if err := mem.CompressMemory(compressCtx, llm, keepWindow); err != nil {
 			logger.LogError("saveToMemoryAndMaybeCompress", err, slog.String("phase", "compress_memory_async"))
@@ -922,7 +928,7 @@ func (ae *AgentEngine) saveToMemoryAndMaybeCompress(ctx context.Context, inputMa
 				observer(reason, *result)
 			}
 		}
-	}()
+	})
 }
 
 // ==================== Core Execution Methods ====================
