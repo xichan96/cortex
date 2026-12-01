@@ -155,12 +155,25 @@ jobs:
       - name: Build
         run: go build ./...
 
-      # Linux runs the full race suite in build-test; on the other platforms
-      # -short keeps the runtime bounded while still exercising every hermetic
-      # test (network/DB suites use httptest or deliberately closed ports).
-      - name: Test (short)
-        if: runner.os != 'Linux'
+      # Linux runs the full race suite in build-test; macOS runs the whole
+      # -short suite. Windows runs a curated hermetic subset: several legacy
+      # suites assume Unix file semantics (/tmp, /etc/passwd, sh) or cannot
+      # delete an open SQLite file during t.TempDir cleanup on Windows. The
+      # build step still compiles every package on Windows.
+      - name: Test (short, macOS)
+        if: runner.os == 'macOS'
         run: go test -short -count=1 -timeout=10m ./...
+
+      - name: Test (short, Windows portable packages)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          go test -short -count=1 -timeout=10m \
+            ./agent/types/... \
+            ./pkg/csync/... ./pkg/eventbus/... ./pkg/sets/... ./pkg/tokencount/... \
+            ./session/client/... ./session/config/... ./session/conversation/... \
+            ./session/policy/... ./session/proto/... ./session/queue/... \
+            ./session/runtime/... ./session/task/...
 
       # Compile both build-tag variants from one runner as well, so a
       # regression in any auth_lock/lock/proc implementation fails fast
