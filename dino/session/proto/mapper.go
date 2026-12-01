@@ -411,9 +411,8 @@ func (m *EventMapper) FinalParts() []AgentMessagePart {
 	return out
 }
 
-// QuestionResultHasAnswers 判断 question 工具输出是否包含同轮阻塞模式的答案。
-
-// Finalize 收尾：写库（权威正文）→ 发 message.Finalize → 通知轮次结束。
+// MapEvent translates one session event into protocol envelopes and updates the
+// mapper's accumulated message state. Event handlers run with m.Mu held.
 func (m *EventMapper) MapEvent(ev *cortexsession.Event, emit func(AgentEnvelope)) {
 	if ev == nil {
 		return
@@ -428,269 +427,303 @@ func (m *EventMapper) MapEvent(ev *cortexsession.Event, emit func(AgentEnvelope)
 
 	switch ev.Type {
 	case cortexsession.EventTypeMessage:
-		// 用户消息的回声：dino 在 turn 开始时 emit 一条 Source=user 的 message，
-		// 内容是用户输入。它已经在 send 里落库并 ack 过了，不能再当助手正文发出去。
-		if ev.Source == cortexsession.EventSourceUser || ev.Source == cortexsession.EventSourceSubagent {
-			return
-		}
-		if ev.Content == "" || !m.EnsureMessage(emit) {
-			return
-		}
-		idx := m.AppendText(ev.Content, false)
-		emit(Persistent(AgentEventMessageDelta, m.ConvID, m.Seq, MessageDeltaData{
-			MessageID: m.Msg.ID,
-			PartIdx:   int64(idx),
-			Delta:     ev.Content,
-		}))
-
+		m.mapMessage(ev, emit)
 	case cortexsession.EventTypeThinking:
-		text := ev.Content
-		if text == "" {
-			text = ev.Thinking
-		}
-		if text == "" || !m.EnsureMessage(emit) {
-			return
-		}
-		idx := m.AppendText(ThinkingPrefix+text, true)
-		emit(Persistent(AgentEventMessageDelta, m.ConvID, m.Seq, MessageDeltaData{
-			MessageID: m.Msg.ID,
-			PartIdx:   int64(idx),
-			Delta:     text,
-			Thinking:  boolPtr(true),
-		}))
-
+		m.mapThinking(ev, emit)
 	case cortexsession.EventTypeToolInputDelta:
-		// 工具参数的增量片段：先确保消息与工具分片存在，再把这段原文推给前端。
-		// 前端 ToolCallCard 按 args 累加，卡片边收边长（协议 §5.7 说「流式中
-		// 可能不完整」，这里正是那个场景）。
-		//
-		// 不发 tool_call 的完整 args：等参数收完，content_block_stop 之后的
-		// EventTypeToolCall 会带完整参数覆盖一次。
-		if ev.Content == "" || !m.EnsureMessage(emit) {
-			return
-		}
-		idx := m.ToolPartIdx(ev.ToolCallID, ev.ToolName)
-		if args := m.ArgsSoFar(idx); args != "" {
-			m.SetToolArgs(idx, args+ev.Content)
-		} else {
-			m.SetToolArgs(idx, ev.Content)
-		}
-		emit(Persistent(AgentEventToolCall, m.ConvID, m.Seq, ToolCallData{
-			MessageID: m.Msg.ID,
-			PartIdx:   int64(idx),
-			Name:      optStr(ev.ToolName),
-			State:     AgentToolStatePending,
-			Args:      optStr(m.ArgsSoFar(idx)),
-		}))
-
+		m.mapToolInputDelta(ev, emit)
 	case cortexsession.EventTypeToolCall, cortexsession.EventTypeToolStart:
-		// message.new 必须先于 tool_call（protocol §5.7），EnsureMessage 保证这点。
-		if !m.EnsureMessage(emit) {
-			return
-		}
-		if ev.ToolName != "" {
-			m.LastTool = ev.ToolName
-		}
-		state := AgentToolStatePending
-		if ev.Type == cortexsession.EventTypeToolStart {
-			state = AgentToolStateRunning
-		}
-		idx := m.ToolPartIdx(ev.ToolCallID, ev.ToolName)
-		args := marshalToolInput(ev.ToolInput)
-		m.UpdateTool(idx, state, args, "")
-		emit(Persistent(AgentEventToolCall, m.ConvID, m.Seq, ToolCallData{
-			MessageID: m.Msg.ID,
-			PartIdx:   int64(idx),
-			Name:      optStr(ev.ToolName),
-			State:     state,
-			Args:      optStr(args),
-		}))
-
+		m.mapToolCall(ev, emit)
 	case cortexsession.EventTypeQuestion:
-		// 模型调了 question 工具：把问题转成持久事件 question.request，并
-		// 在 registry 里登记一条待办。当前 cortex 只有单个字符串，这里合成
-		// 单题；结构化事件落地后只需改 QuestionsFromEvent。
-		//
-		// 不 Finalize 消息：question 事件发生在轮次中途，Done 随后会来。
-		questions := QuestionsFromEvent(ev)
-		if len(questions) == 0 || !m.EnsureMessage(emit) {
-			return
-		}
-		idx := m.ToolPartIdx(ev.ToolCallID, ev.ToolName)
-		questionID := QuestionRequestID(ev, fmt.Sprintf("q_%d_%d", m.Seq, idx))
-		expiresAt := time.Now().Add(QuestionTTL)
-		if m.Ctx.RegisterQuestion != nil {
-			m.Ctx.RegisterQuestion(&PendingQuestion{
-				QuestionID: questionID,
-				ConvID:     m.ConvID,
-				UserID:     m.UserID,
-				ToolCallID: ev.ToolCallID,
-				MessageID:  m.Msg.ID,
-				PartIdx:    idx,
-				Questions:  questions,
-				ExpiresAt:  expiresAt,
-				Blocking:   ev.QuestionPending,
-			})
-		}
-		emit(Persistent(AgentEventQuestionRequest, m.ConvID, m.Seq, QuestionRequestData{
-			QuestionID:      questionID,
-			MessageID:       m.Msg.ID,
-			PartIdx:         int64(idx),
-			ToolCallID:      ev.ToolCallID,
-			Questions:       questions,
-			QuestionPending: ev.QuestionPending,
-			ExpiresAt:       expiresAt.UnixMilli(),
-		}))
-
+		m.mapQuestion(ev, emit)
 	case cortexsession.EventTypeCompaction:
-		// 引擎后台按条数压缩完成（threshold / compact_after_turns）。手动/自动
-		// 压缩由宿主自己推；这里只把异步压缩也变成同一种提示事件。
-		if ev.Compaction == nil {
-			return
-		}
-		emit(Transient(AgentEventCompaction, m.ConvID, AgentCompactionData{
-			Reason:     ev.Compaction.Reason,
-			Compacted:  ev.Compaction.Compacted,
-			Kept:       ev.Compaction.Kept,
-			SummaryLen: ev.Compaction.SummaryLen,
-			UsedLLM:    ev.Compaction.UsedLLM,
-		}))
-
+		m.mapCompaction(ev, emit)
 	case cortexsession.EventTypeApproval:
-		// 工具需要人工审批（manual 模式）。dino 会**阻塞**在该工具上直到收到
-		// approval.respond——没有答复就一直等，不超时也不静默放行。
-		//
-		// 帧挂在助手消息上（审批是针对"这条消息里的某个工具调用"）。还没有
-		// 消息时先建一条：不建的话前端收到一条无主事件，无法定位卡片。
-		if !ev.ApprovalPending || m.SuppressApprovalUI {
-			// 非「等待中」的 approval 事件是策略已给出结论；
-			// auto 模式下策略也会在 emitter 之后立刻裁决，推给前端只会留下
-			// 一张点不动的死卡片。两条都不经过 UI。
-			return
-		}
-		if !m.EnsureMessage(emit) {
-			return
-		}
-		idx := m.ToolPartIdx(ev.ToolCallID, ev.ToolName)
-		emit(Persistent(AgentEventApprovalRequest, m.ConvID, m.Seq, ApprovalRequestData{
-			ApprovalID: ev.RequestID,
-			MessageID:  m.Msg.ID,
-			PartIdx:    int64(idx),
-			Tool:       ev.ToolName,
-			Args:       ev.Content,
-			Scope:      m.ApprovalScope,
-		}))
-
+		m.mapApproval(ev, emit)
 	case cortexsession.EventTypeToolResult:
+		m.mapToolResult(ev, emit)
+	case cortexsession.EventTypeTokenUsage:
+		m.mapTokenUsage(ev, emit)
+	case cortexsession.EventTypeError:
+		m.mapError(ev, emit)
+	case cortexsession.EventTypeDone:
+		m.mapDone(ev, emit)
+	}
+}
+
+func (m *EventMapper) mapMessage(ev *cortexsession.Event, emit func(AgentEnvelope)) {
+	// 用户消息的回声：dino 在 turn 开始时 emit 一条 Source=user 的 message，
+	// 内容是用户输入。它已经在 send 里落库并 ack 过了，不能再当助手正文发出去。
+	if ev.Source == cortexsession.EventSourceUser || ev.Source == cortexsession.EventSourceSubagent {
+		return
+	}
+	if ev.Content == "" || !m.EnsureMessage(emit) {
+		return
+	}
+	idx := m.AppendText(ev.Content, false)
+	emit(Persistent(AgentEventMessageDelta, m.ConvID, m.Seq, MessageDeltaData{
+		MessageID: m.Msg.ID,
+		PartIdx:   int64(idx),
+		Delta:     ev.Content,
+	}))
+}
+
+func (m *EventMapper) mapThinking(ev *cortexsession.Event, emit func(AgentEnvelope)) {
+	text := ev.Content
+	if text == "" {
+		text = ev.Thinking
+	}
+	if text == "" || !m.EnsureMessage(emit) {
+		return
+	}
+	idx := m.AppendText(ThinkingPrefix+text, true)
+	emit(Persistent(AgentEventMessageDelta, m.ConvID, m.Seq, MessageDeltaData{
+		MessageID: m.Msg.ID,
+		PartIdx:   int64(idx),
+		Delta:     text,
+		Thinking:  boolPtr(true),
+	}))
+}
+
+func (m *EventMapper) mapToolInputDelta(ev *cortexsession.Event, emit func(AgentEnvelope)) {
+	// 工具参数的增量片段：先确保消息与工具分片存在，再把这段原文推给前端。
+	// 前端 ToolCallCard 按 args 累加，卡片边收边长（协议 §5.7 说「流式中
+	// 可能不完整」，这里正是那个场景）。
+	//
+	// 不发 tool_call 的完整 args：等参数收完，content_block_stop 之后的
+	// EventTypeToolCall 会带完整参数覆盖一次。
+	if ev.Content == "" || !m.EnsureMessage(emit) {
+		return
+	}
+	idx := m.ToolPartIdx(ev.ToolCallID, ev.ToolName)
+	if args := m.ArgsSoFar(idx); args != "" {
+		m.SetToolArgs(idx, args+ev.Content)
+	} else {
+		m.SetToolArgs(idx, ev.Content)
+	}
+	emit(Persistent(AgentEventToolCall, m.ConvID, m.Seq, ToolCallData{
+		MessageID: m.Msg.ID,
+		PartIdx:   int64(idx),
+		Name:      optStr(ev.ToolName),
+		State:     AgentToolStatePending,
+		Args:      optStr(m.ArgsSoFar(idx)),
+	}))
+}
+
+func (m *EventMapper) mapToolCall(ev *cortexsession.Event, emit func(AgentEnvelope)) {
+	// message.new 必须先于 tool_call（protocol §5.7），EnsureMessage 保证这点。
+	if !m.EnsureMessage(emit) {
+		return
+	}
+	if ev.ToolName != "" {
+		m.LastTool = ev.ToolName
+	}
+	state := AgentToolStatePending
+	if ev.Type == cortexsession.EventTypeToolStart {
+		state = AgentToolStateRunning
+	}
+	idx := m.ToolPartIdx(ev.ToolCallID, ev.ToolName)
+	args := marshalToolInput(ev.ToolInput)
+	m.UpdateTool(idx, state, args, "")
+	emit(Persistent(AgentEventToolCall, m.ConvID, m.Seq, ToolCallData{
+		MessageID: m.Msg.ID,
+		PartIdx:   int64(idx),
+		Name:      optStr(ev.ToolName),
+		State:     state,
+		Args:      optStr(args),
+	}))
+}
+
+func (m *EventMapper) mapQuestion(ev *cortexsession.Event, emit func(AgentEnvelope)) {
+	// 模型调了 question 工具：把问题转成持久事件 question.request，并
+	// 在 registry 里登记一条待办。当前 cortex 只有单个字符串，这里合成
+	// 单题；结构化事件落地后只需改 QuestionsFromEvent。
+	//
+	// 不 Finalize 消息：question 事件发生在轮次中途，Done 随后会来。
+	questions := QuestionsFromEvent(ev)
+	if len(questions) == 0 || !m.EnsureMessage(emit) {
+		return
+	}
+	idx := m.ToolPartIdx(ev.ToolCallID, ev.ToolName)
+	questionID := QuestionRequestID(ev, fmt.Sprintf("q_%d_%d", m.Seq, idx))
+	expiresAt := time.Now().Add(QuestionTTL)
+	if m.Ctx.RegisterQuestion != nil {
+		m.Ctx.RegisterQuestion(&PendingQuestion{
+			QuestionID: questionID,
+			ConvID:     m.ConvID,
+			UserID:     m.UserID,
+			ToolCallID: ev.ToolCallID,
+			MessageID:  m.Msg.ID,
+			PartIdx:    idx,
+			Questions:  questions,
+			ExpiresAt:  expiresAt,
+			Blocking:   ev.QuestionPending,
+		})
+	}
+	emit(Persistent(AgentEventQuestionRequest, m.ConvID, m.Seq, QuestionRequestData{
+		QuestionID:      questionID,
+		MessageID:       m.Msg.ID,
+		PartIdx:         int64(idx),
+		ToolCallID:      ev.ToolCallID,
+		Questions:       questions,
+		QuestionPending: ev.QuestionPending,
+		ExpiresAt:       expiresAt.UnixMilli(),
+	}))
+}
+
+func (m *EventMapper) mapCompaction(ev *cortexsession.Event, emit func(AgentEnvelope)) {
+	// 引擎后台按条数压缩完成（threshold / compact_after_turns）。手动/自动
+	// 压缩由宿主自己推；这里只把异步压缩也变成同一种提示事件。
+	if ev.Compaction == nil {
+		return
+	}
+	emit(Transient(AgentEventCompaction, m.ConvID, AgentCompactionData{
+		Reason:     ev.Compaction.Reason,
+		Compacted:  ev.Compaction.Compacted,
+		Kept:       ev.Compaction.Kept,
+		SummaryLen: ev.Compaction.SummaryLen,
+		UsedLLM:    ev.Compaction.UsedLLM,
+	}))
+}
+
+func (m *EventMapper) mapApproval(ev *cortexsession.Event, emit func(AgentEnvelope)) {
+	// 工具需要人工审批（manual 模式）。dino 会**阻塞**在该工具上直到收到
+	// approval.respond——没有答复就一直等，不超时也不静默放行。
+	//
+	// 帧挂在助手消息上（审批是针对"这条消息里的某个工具调用"）。还没有
+	// 消息时先建一条：不建的话前端收到一条无主事件，无法定位卡片。
+	if !ev.ApprovalPending || m.SuppressApprovalUI {
+		// 非「等待中」的 approval 事件是策略已给出结论；
+		// auto 模式下策略也会在 emitter 之后立刻裁决，推给前端只会留下
+		// 一张点不动的死卡片。两条都不经过 UI。
+		return
+	}
+	if !m.EnsureMessage(emit) {
+		return
+	}
+	idx := m.ToolPartIdx(ev.ToolCallID, ev.ToolName)
+	emit(Persistent(AgentEventApprovalRequest, m.ConvID, m.Seq, ApprovalRequestData{
+		ApprovalID: ev.RequestID,
+		MessageID:  m.Msg.ID,
+		PartIdx:    int64(idx),
+		Tool:       ev.ToolName,
+		Args:       ev.Content,
+		Scope:      m.ApprovalScope,
+	}))
+}
+
+func (m *EventMapper) mapToolResult(ev *cortexsession.Event, emit func(AgentEnvelope)) {
+	if m.Msg == nil {
+		return
+	}
+	if ev.ToolName != "" {
+		m.LastTool = ev.ToolName
+	}
+	// question 工具的「结果」有两种：
+	//   - 旧模式哨兵 {ok,ask_user,question}：不是真正的答案，跳过（真正的
+	//     答案在 question.respond 时写回）；
+	//   - 同轮阻塞模式 {ok,answered,answers}：就是答案，必须落成分片结果，
+	//     否则历史/补洞会一直显示 pending。
+	if ev.ToolName == "question" && !QuestionResultHasAnswers(ev.ToolOutput) {
+		return
+	}
+	idx := m.ToolPartIdx(ev.ToolCallID, ev.ToolName)
+	result := TruncateToolOutput(stringifyToolOutput(ev.ToolOutput))
+	// 拒绝回答归一化成 `{"declined": true}`：question 工具会把哨兵文本
+	// 原样放进 answers，历史卡片应按「用户拒绝回答」渲染而不是一条普通答案。
+	if ev.ToolName == "question" && QuestionResultDeclined(ev.ToolOutput) {
+		result = MarshalQuestionDeclined()
+	}
+	m.UpdateTool(idx, AgentToolStateCompleted, "", result)
+	m.fireToolHook(ev.ToolName, AgentToolStateCompleted, m.ArgsSoFar(idx))
+	// Name 必须随每一帧带：前端按「最新一帧」合并分片，缺名字会让卡片变成
+	// 「未知工具」（实测 tool_call 全部显示为 None）。
+	emit(Persistent(AgentEventToolCall, m.ConvID, m.Seq, ToolCallData{
+		MessageID: m.Msg.ID,
+		PartIdx:   int64(idx),
+		Name:      optStr(ev.ToolName),
+		State:     AgentToolStateCompleted,
+		Result:    optStr(result),
+	}))
+}
+
+func (m *EventMapper) mapTokenUsage(ev *cortexsession.Event, emit func(AgentEnvelope)) {
+	if ev.Usage == nil {
+		return
+	}
+	tokens := int64(ev.Usage.TotalTokens)
+	if tokens <= 0 {
+		tokens = int64(ev.Usage.PromptTokens + ev.Usage.CompletionTokens)
+	}
+	if tokens <= 0 {
+		return
+	}
+	m.Ctx.OnUsage(tokens)
+	msgID := ""
+	if m.Msg != nil {
+		msgID = m.Msg.ID
+	}
+	emit(Transient(AgentEventUsage, m.ConvID, AgentUsageData{
+		ConvID:           m.ConvID,
+		MessageID:        msgID,
+		Tokens:           tokens,
+		PromptTokens:     int64(ev.Usage.PromptTokens),
+		CompletionTokens: int64(ev.Usage.CompletionTokens),
+		CachedTokens:     int64(ev.Usage.CachedTokens),
+		CacheWriteTokens: int64(ev.Usage.CacheCreationTokens),
+		ReasoningTokens:  int64(ev.Usage.ReasoningTokens),
+	}))
+}
+
+func (m *EventMapper) mapError(ev *cortexsession.Event, emit func(AgentEnvelope)) {
+	// 工具失败以 EventTypeError + ToolName 的形式出现（session.go 的 tool_error
+	// 分支）：那是**单个工具**失败，不是整轮失败，不能 Finalize。
+	if ev.ToolName != "" {
 		if m.Msg == nil {
 			return
 		}
-		if ev.ToolName != "" {
-			m.LastTool = ev.ToolName
-		}
-		// question 工具的「结果」有两种：
-		//   - 旧模式哨兵 {ok,ask_user,question}：不是真正的答案，跳过（真正的
-		//     答案在 question.respond 时写回）；
-		//   - 同轮阻塞模式 {ok,answered,answers}：就是答案，必须落成分片结果，
-		//     否则历史/补洞会一直显示 pending。
-		if ev.ToolName == "question" && !QuestionResultHasAnswers(ev.ToolOutput) {
-			return
-		}
 		idx := m.ToolPartIdx(ev.ToolCallID, ev.ToolName)
-		result := TruncateToolOutput(stringifyToolOutput(ev.ToolOutput))
-		// 拒绝回答归一化成 `{"declined": true}`：question 工具会把哨兵文本
-		// 原样放进 answers，历史卡片应按「用户拒绝回答」渲染而不是一条普通答案。
-		if ev.ToolName == "question" && QuestionResultDeclined(ev.ToolOutput) {
-			result = MarshalQuestionDeclined()
-		}
-		m.UpdateTool(idx, AgentToolStateCompleted, "", result)
-		m.fireToolHook(ev.ToolName, AgentToolStateCompleted, m.ArgsSoFar(idx))
-		// Name 必须随每一帧带：前端按「最新一帧」合并分片，缺名字会让卡片变成
-		// 「未知工具」（实测 tool_call 全部显示为 None）。
+		text := TruncateToolOutput(ev.Content + ev.Error)
+		m.UpdateTool(idx, AgentToolStateFailed, "", text)
+		m.fireToolHook(ev.ToolName, AgentToolStateFailed, m.ArgsSoFar(idx))
 		emit(Persistent(AgentEventToolCall, m.ConvID, m.Seq, ToolCallData{
 			MessageID: m.Msg.ID,
 			PartIdx:   int64(idx),
-			Name:      optStr(ev.ToolName),
-			State:     AgentToolStateCompleted,
-			Result:    optStr(result),
+			State:     AgentToolStateFailed,
+			Result:    optStr(text),
 		}))
-
-	case cortexsession.EventTypeTokenUsage:
-		if ev.Usage == nil {
-			return
-		}
-		tokens := int64(ev.Usage.TotalTokens)
-		if tokens <= 0 {
-			tokens = int64(ev.Usage.PromptTokens + ev.Usage.CompletionTokens)
-		}
-		if tokens <= 0 {
-			return
-		}
-		m.Ctx.OnUsage(tokens)
-		msgID := ""
-		if m.Msg != nil {
-			msgID = m.Msg.ID
-		}
-		emit(Transient(AgentEventUsage, m.ConvID, AgentUsageData{
-			ConvID:           m.ConvID,
-			MessageID:        msgID,
-			Tokens:           tokens,
-			PromptTokens:     int64(ev.Usage.PromptTokens),
-			CompletionTokens: int64(ev.Usage.CompletionTokens),
-			CachedTokens:     int64(ev.Usage.CachedTokens),
-			CacheWriteTokens: int64(ev.Usage.CacheCreationTokens),
-			ReasoningTokens:  int64(ev.Usage.ReasoningTokens),
-		}))
-
-	case cortexsession.EventTypeError:
-		// 工具失败以 EventTypeError + ToolName 的形式出现（session.go 的 tool_error
-		// 分支）：那是**单个工具**失败，不是整轮失败，不能 Finalize。
-		if ev.ToolName != "" {
-			if m.Msg == nil {
-				return
-			}
-			idx := m.ToolPartIdx(ev.ToolCallID, ev.ToolName)
-			text := TruncateToolOutput(ev.Content + ev.Error)
-			m.UpdateTool(idx, AgentToolStateFailed, "", text)
-			m.fireToolHook(ev.ToolName, AgentToolStateFailed, m.ArgsSoFar(idx))
-			emit(Persistent(AgentEventToolCall, m.ConvID, m.Seq, ToolCallData{
-				MessageID: m.Msg.ID,
-				PartIdx:   int64(idx),
-				State:     AgentToolStateFailed,
-				Result:    optStr(text),
-			}))
-			return
-		}
-		// 用户主动停止时上游通常只发一条 Error（"cancelled"）或 Done，
-		// 二者都要落 cancelled 而不是 failed——标记优先于错误文案。
-		if m.Cancelled.Load() {
-			m.Finalize(emit, AgentMessageStateCancelled, "")
-			return
-		}
-		// 空轮次失败时，上游错误文本是这条消息唯一的线索。丢了它，刷新后
-		// 只剩一个空白气泡（实测「回复是空的、像记录没了」）；reason 枚举
-		// 只能给 UI 一个笼统标签，救不回具体原因。有正文时不动，避免把
-		// 半截回复和错误拼在一起。
-		if text := strings.TrimSpace(ev.Content + " " + ev.Error); text != "" && IsEmptyRound(m.FinalParts()) {
-			m.AppendText(TruncateToolOutput(text), false)
-		}
-		m.Finalize(emit, AgentMessageStateFailed, FailReason(ev))
-
-	case cortexsession.EventTypeDone:
-		// 被用户停止的轮次：dino 只发 Done，不带原因，靠 mapper 上的标记。
-		if m.Cancelled.Load() {
-			m.Finalize(emit, AgentMessageStateCancelled, "")
-			return
-		}
-		// 撞迭代上限 / 死循环：dino 会在 Done 上带 StopCause。此时最后一轮的
-		// 工具调用被跳过、正文也常常是空的，用户只看到「停下来了」而不知为何。
-		// 显式落成 failed 并给出可读原因，UI 会显示「重试」。
-		if ev.StopCause == string(types.AgentStopCauseMaxIterations) ||
-			ev.StopCause == string(types.AgentStopCauseDoomLoop) {
-			m.NoteStopCause(ev.StopCause)
-		}
-		m.Finalize(emit, AgentMessageStateFinal, "")
+		return
 	}
+	// 用户主动停止时上游通常只发一条 Error（"cancelled"）或 Done，
+	// 二者都要落 cancelled 而不是 failed——标记优先于错误文案。
+	if m.Cancelled.Load() {
+		m.Finalize(emit, AgentMessageStateCancelled, "")
+		return
+	}
+	// 空轮次失败时，上游错误文本是这条消息唯一的线索。丢了它，刷新后
+	// 只剩一个空白气泡（实测「回复是空的、像记录没了」）；reason 枚举
+	// 只能给 UI 一个笼统标签，救不回具体原因。有正文时不动，避免把
+	// 半截回复和错误拼在一起。
+	if text := strings.TrimSpace(ev.Content + " " + ev.Error); text != "" && IsEmptyRound(m.FinalParts()) {
+		m.AppendText(TruncateToolOutput(text), false)
+	}
+	m.Finalize(emit, AgentMessageStateFailed, FailReason(ev))
+}
+
+func (m *EventMapper) mapDone(ev *cortexsession.Event, emit func(AgentEnvelope)) {
+	// 被用户停止的轮次：dino 只发 Done，不带原因，靠 mapper 上的标记。
+	if m.Cancelled.Load() {
+		m.Finalize(emit, AgentMessageStateCancelled, "")
+		return
+	}
+	// 撞迭代上限 / 死循环：dino 会在 Done 上带 StopCause。此时最后一轮的
+	// 工具调用被跳过、正文也常常是空的，用户只看到「停下来了」而不知为何。
+	// 显式落成 failed 并给出可读原因，UI 会显示「重试」。
+	if ev.StopCause == string(types.AgentStopCauseMaxIterations) ||
+		ev.StopCause == string(types.AgentStopCauseDoomLoop) {
+		m.NoteStopCause(ev.StopCause)
+	}
+	m.Finalize(emit, AgentMessageStateFinal, "")
 }
 
 // Finalize 收尾：写库（权威正文）→ 发 message.Finalize → 通知轮次结束。
