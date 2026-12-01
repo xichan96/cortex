@@ -189,12 +189,14 @@ func (t *WebFetchTool) Execute(ctx context.Context, input map[string]interface{}
 		}
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	// Content-Length can be absent, wrong, or smaller than the actual body
+	// (chunked responses). Always bound the read, not just the advertised size.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize+1))
 	if err != nil {
 		return nil, errors.EC_TOOL_EXECUTION_FAILED.Wrap(err)
 	}
 
-	if len(body) > maxResponseSize {
+	if int64(len(body)) > maxResponseSize {
 		return nil, errors.EC_TOOL_EXECUTION_FAILED.Wrap(fmt.Errorf("response too large (exceeds 5MB limit)"))
 	}
 

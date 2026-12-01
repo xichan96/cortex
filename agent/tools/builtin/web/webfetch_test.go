@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
@@ -198,6 +199,33 @@ func TestWebFetchRejectsForbiddenURLs(t *testing.T) {
 				t.Fatalf("Execute(%q) = %v, want errForbiddenAddress", raw, err)
 			}
 		})
+	}
+}
+
+// TestWebFetchBoundsBodyWithoutContentLength pins the read-side size guard: a
+// chunked response has no Content-Length, so checking the header alone lets an
+// attacker stream an unbounded body into memory.
+func TestWebFetchBoundsBodyWithoutContentLength(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		// Flush before writing so net/http cannot derive a Content-Length.
+		w.(http.Flusher).Flush()
+		chunk := bytes.Repeat([]byte("a"), 32*1024)
+		var written int64
+		for written <= maxResponseSize {
+			n, err := w.Write(chunk)
+			if err != nil {
+				return
+			}
+			written += int64(n)
+		}
+	}))
+	defer srv.Close()
+
+	tool := newWebFetchTool(true)
+	_, err := tool.Execute(context.Background(), map[string]interface{}{"url": srv.URL})
+	if err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("Execute() = %v, want response-too-large error", err)
 	}
 }
 
