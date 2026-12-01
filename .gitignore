@@ -7,7 +7,20 @@
 **/.DS_Store
 
 # build/test artifacts
+/dist/
 /coverage.out
 /quickstart
 *.test
 sbom.json
+
+# mutation testing reports (scripts/mutation.sh)
+/reports/
+
+# local benchmark comparison and release-notes scratch files
+/bench-current.txt
+/bench-baseline.txt
+/benchstat.csv
+/benchstat.txt
+/benchcheck.txt
+/release-notes.md
+/release-notes.err
