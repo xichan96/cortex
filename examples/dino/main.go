@@ -15,23 +15,49 @@ import (
 	"github.com/xichan96/cortex/dino"
 )
 
+// defaultModel is used when OPENAI_MODEL is not set.
+const defaultModel = "gpt-5.2"
+
+// providerSettingsFromEnv resolves the OpenAI-compatible endpoint from the
+// environment. OPENAI_BASE_URL and OPENAI_MODEL are optional; a missing API
+// key is reported with setup instructions.
+func providerSettingsFromEnv() (apiKey, baseURL, modelID string, err error) {
+	apiKey = strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
+	baseURL = strings.TrimSpace(os.Getenv("OPENAI_BASE_URL"))
+	modelID = strings.TrimSpace(os.Getenv("OPENAI_MODEL"))
+	if modelID == "" {
+		modelID = defaultModel
+	}
+	if apiKey == "" {
+		return "", "", "", fmt.Errorf(
+			"OPENAI_API_KEY is not set; export OPENAI_API_KEY (and optionally OPENAI_BASE_URL / OPENAI_MODEL) before running this example")
+	}
+	return apiKey, baseURL, modelID, nil
+}
+
 func main() {
 	fmt.Println("╔═══════════════════════════════════════════════════════════╗")
 	fmt.Println("║          Dino Terminal Chat - Advanced Example            ║")
 	fmt.Println("╚═══════════════════════════════════════════════════════════╝")
 
+	apiKey, baseURL, modelID, err := providerSettingsFromEnv()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
 	cfg := dino.DefaultConfig()
 
 	cfg.Provider = dino.ProviderConfig{
 		Type:    "openai",
-		APIKey:  "",
-		BaseURL: "",
+		APIKey:  apiKey,
+		BaseURL: baseURL,
 		Models: map[string]string{
-			"default": "gpt-5.2",
+			"default": modelID,
 		},
 	}
 
-	cfg.DefaultModel = "gpt-5.2"
+	cfg.DefaultModel = modelID
 	cfg.WorkspaceRoot = "./"
 	cfg.SystemPrompt = `You are Dino, a helpful AI assistant with access to various tools.
 You can execute commands, read/write files, search the web, and use skills.

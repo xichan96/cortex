@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"time"
 
@@ -18,14 +19,34 @@ import (
 	// "github.com/xichan96/cortex/pkg/mongodb"
 )
 
-// getLLMProvider creates an LLM provider (using hardcoded configuration)
-func getLLMProvider() (types.LLMProvider, error) {
-	// Hardcoded configuration
-	apiKey := ""
-	baseURL := ""
-	modelID := "gpt-5.2"
+// defaultModel is used when OPENAI_MODEL is not set.
+const defaultModel = "gpt-5.2"
 
-	fmt.Printf("Using custom API: %s, Model: %s\n", baseURL, modelID)
+// providerSettingsFromEnv resolves the OpenAI-compatible endpoint from the
+// environment. OPENAI_BASE_URL and OPENAI_MODEL are optional; a missing API
+// key is reported with setup instructions.
+func providerSettingsFromEnv() (apiKey, baseURL, modelID string, err error) {
+	apiKey = strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
+	baseURL = strings.TrimSpace(os.Getenv("OPENAI_BASE_URL"))
+	modelID = strings.TrimSpace(os.Getenv("OPENAI_MODEL"))
+	if modelID == "" {
+		modelID = defaultModel
+	}
+	if apiKey == "" {
+		return "", "", "", fmt.Errorf(
+			"OPENAI_API_KEY is not set; export OPENAI_API_KEY (and optionally OPENAI_BASE_URL / OPENAI_MODEL) before running this example")
+	}
+	return apiKey, baseURL, modelID, nil
+}
+
+// getLLMProvider creates an LLM provider from the environment.
+func getLLMProvider() (types.LLMProvider, error) {
+	apiKey, baseURL, modelID, err := providerSettingsFromEnv()
+	if err != nil {
+		return nil, err
+	}
+
+	fmt.Printf("Using API: %s, Model: %s\n", baseURL, modelID)
 	provider := openai.New(openai.Config{APIKey: apiKey, BaseURL: baseURL})
 	m := model.ModelFor(provider, modelID, model.APIOpenAICompletions, []model.Modality{
 		model.ModalityText, model.ModalityImage,

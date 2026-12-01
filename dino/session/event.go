@@ -8,8 +8,10 @@ import (
 	agenttypes "github.com/xichan96/cortex/agent/types"
 )
 
+// EventType identifies the kind of a session event.
 type EventType string
 
+// Event type constants emitted by a session.
 const (
 	EventTypeMessage    EventType = "message"
 	EventTypeThinking   EventType = "thinking"
@@ -37,6 +39,8 @@ const (
 	EventTypeQuestion EventType = "question"
 )
 
+// Event is the unit delivered to session observers and the session output
+// channel. Only the fields relevant to Type are populated.
 type Event struct {
 	Type       EventType      `json:"type"`
 	SessionID  string         `json:"session_id"`
@@ -76,7 +80,6 @@ type Event struct {
 	Timestamp time.Time   `json:"timestamp"`
 }
 
-// EventSource 事件来源标记（S4/B2）。默认 user 保持现有行为。
 // CompactionInfo describes one automatic memory compression.
 type CompactionInfo struct {
 	Reason     string `json:"reason"` // threshold | compact_after_turns | threshold_and_turns
@@ -86,6 +89,7 @@ type CompactionInfo struct {
 	UsedLLM    bool   `json:"used_llm"`
 }
 
+// EventSource marks who caused a turn. The zero value means user input.
 type EventSource string
 
 const (
@@ -95,6 +99,7 @@ const (
 	EventSourceSubagent EventSource = "subagent"
 )
 
+// Plan is a tool-call plan proposed by the planner before execution.
 type Plan struct {
 	Goal      string     `json:"goal,omitempty"`
 	Steps     []PlanStep `json:"steps"`
@@ -102,6 +107,7 @@ type Plan struct {
 	Approved  bool       `json:"approved"`
 }
 
+// PlanStep is one tool invocation in a Plan.
 type PlanStep struct {
 	Index     int                    `json:"index"`
 	Tool      string                 `json:"tool"`
@@ -109,6 +115,7 @@ type PlanStep struct {
 	Reasoning string                 `json:"reasoning"`
 }
 
+// Usage is the token accounting reported for a turn.
 type Usage = agenttypes.Usage
 
 func (e *Event) IsMessage() bool    { return e.Type == EventTypeMessage }

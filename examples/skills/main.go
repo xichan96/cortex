@@ -22,16 +22,50 @@ import (
 	"github.com/xichan96/cortex/pkg/logger"
 )
 
+// Defaults for the Volcengine OpenAI-compatible endpoint this example uses.
+const (
+	defaultBaseURL = "https://ark.cn-beijing.volces.com/api/v3"
+	defaultModel   = "deepseek-v3-1-250821"
+)
+
+// providerSettingsFromEnv resolves the OpenAI-compatible endpoint from the
+// environment. OPENAI_* takes precedence; ARK_API_KEY and the Volcengine
+// defaults keep the example working as before.
+func providerSettingsFromEnv() (apiKey, baseURL, modelID string, err error) {
+	apiKey = strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
+	if apiKey == "" {
+		apiKey = strings.TrimSpace(os.Getenv("ARK_API_KEY"))
+	}
+	baseURL = strings.TrimSpace(os.Getenv("OPENAI_BASE_URL"))
+	if baseURL == "" {
+		baseURL = defaultBaseURL
+	}
+	modelID = strings.TrimSpace(os.Getenv("OPENAI_MODEL"))
+	if modelID == "" {
+		modelID = defaultModel
+	}
+	if apiKey == "" {
+		return "", "", "", fmt.Errorf(
+			"no API key: export OPENAI_API_KEY, or ARK_API_KEY for the default Volcengine endpoint")
+	}
+	return apiKey, baseURL, modelID, nil
+}
+
 // getLLMProvider creates an OpenAI-compatible LLM provider. Any endpoint that
 // speaks the OpenAI chat-completions protocol works; only BaseURL and Model
-// change (this example points at Volcengine).
+// change (this example defaults to Volcengine).
 func getLLMProvider() (types.LLMProvider, error) {
+	apiKey, baseURL, modelID, err := providerSettingsFromEnv()
+	if err != nil {
+		return nil, err
+	}
+
 	provider := openai.New(openai.Config{
-		APIKey:                    os.Getenv("ARK_API_KEY"),
-		BaseURL:                   "https://ark.cn-beijing.volces.com/api/v3",
+		APIKey:                    apiKey,
+		BaseURL:                   baseURL,
 		PreferMaxCompletionTokens: true,
 	})
-	m := model.ModelFor(provider, "deepseek-v3-1-250821", model.APIOpenAICompletions, []model.Modality{
+	m := model.ModelFor(provider, modelID, model.APIOpenAICompletions, []model.Modality{
 		model.ModalityText, model.ModalityImage,
 	})
 	if m == nil {

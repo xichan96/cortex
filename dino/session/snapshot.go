@@ -11,6 +11,7 @@ import (
 	"github.com/xichan96/cortex/agent/types"
 )
 
+// FileSnapshotVersion is the on-disk schema version written by SaveFileSnapshot.
 const FileSnapshotVersion = 1
 
 // FileSnapshot is a restart/recovery aid. Messages are whatever GetChatHistory returns (windowed LLM view), not a full dump of all rows in persistent storage.
@@ -22,6 +23,7 @@ type FileSnapshot struct {
 	MemoryCompletedTurns uint32          `json:"memory_completed_turns"`
 }
 
+// SaveFileSnapshot writes snap as indented JSON, creating parent directories.
 func SaveFileSnapshot(path string, snap *FileSnapshot) error {
 	if snap == nil {
 		return errors.New("nil snapshot")
@@ -37,6 +39,8 @@ func SaveFileSnapshot(path string, snap *FileSnapshot) error {
 	return os.WriteFile(path, b, 0644)
 }
 
+// LoadFileSnapshot reads a snapshot written by SaveFileSnapshot and rejects
+// unknown schema versions.
 func LoadFileSnapshot(path string) (*FileSnapshot, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -52,6 +56,8 @@ func LoadFileSnapshot(path string) (*FileSnapshot, error) {
 	return &snap, nil
 }
 
+// BuildSnapshotFromSession captures the session's windowed chat history and
+// usage counters into a portable snapshot.
 func BuildSnapshotFromSession(ctx context.Context, s *Session) (*FileSnapshot, error) {
 	if s == nil {
 		return nil, errors.New("nil session")
@@ -76,6 +82,9 @@ func BuildSnapshotFromSession(ctx context.Context, s *Session) (*FileSnapshot, e
 	return snap, nil
 }
 
+// ApplySnapshotToSession replays snap's messages into the session memory and
+// restores its usage counters. It fails when the IDs differ or the memory
+// provider cannot replay messages.
 func ApplySnapshotToSession(ctx context.Context, s *Session, snap *FileSnapshot) error {
 	if s == nil || snap == nil {
 		return errors.New("nil session or snapshot")

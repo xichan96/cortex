@@ -48,8 +48,8 @@
 | F24 | `collectStream`（`538-564`）透传 `Message.Usage` | **PASS**（行号精确） | `anthropic_native.go:538-564` |
 | F25 | `StreamMessage.Usage *Usage`（`llm.go:97`） | **PASS**（行号精确） | `agent/types/llm.go:97` |
 | F26 | `extractUsage`（`langchain_llm.go:436-499`） | **PASS**（行号精确） | `agent/providers/langchain_llm.go:436-499` |
-| F27 | `anthropic.go:25` dino 的 anthropic provider 走 `newNativeAnthropicProvider` | **PASS** | `agent/llm/anthropic.go:25`；`dino/config.go:257-263` |
-| F28 | DeepSeek/Volce 走 langchain 路径 | **PASS** | `agent/llm/deepseek.go:38-41`、`agent/llm/volce.go:33-36` 均返回 `providers.NewLangChainLLMProvider` |
+| F27 | `anthropic.go:25` dino 的 anthropic provider 走 native Messages 实现 | **PASS** | 当前实现 `agent/model/providers/anthropic`；`dino/config/anthropic_provider.go:27`（评审时点为 `agent/llm/anthropic.go:25`） |
+| F28 | DeepSeek/Volce 走 OpenAI-compatible 路径 | **PASS** | 当前实现 `agent/model/providers/openai`，按 `BaseURL` 选择 DeepSeek/Volce（评审时点为 `agent/llm/deepseek.go`、`agent/llm/volce.go` 的 langchain 实现） |
 | F29 | `dino/factory.go` 构建 AgentConfig 与 provider | **PASS**（注意：`factory.go` 通过 `engine.NewAgentEngine(f.llmProvider, agentConfig)` 传配置，**从不调用 `SetConfig`**） | `dino/factory.go:491-530` |
 | F30 | `dino/chatstore/memory.go:179-184`（dino InMemory 走 DeterministicCompact） | **PASS**（实际是 `memory.go:176-181` 的 `generateSummary` → `DeterministicCompact`） | `dino/chatstore/memory.go:176-181` |
 

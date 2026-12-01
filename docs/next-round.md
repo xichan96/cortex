@@ -99,7 +99,7 @@
 
 ### P3.5 `Hybrid` provider 默认化（长期记忆）—— ✅ 已完成（`afe7324`）
 - **背景**：`dino/chatstore/memory.go:251` 的 `NewHybrid` 无任何调用方。`Hybrid` 提供 LLM 摘要压缩能力，但从未被构造。
-- **方向**：`dino/factory.go` 构造 `Hybrid` 作为默认压缩 provider（或配置开关），接上 `GetSummary` 注入链路（S1 已留接口）。
+- **方向**：`dino/factory/factory.go` 构造 `Hybrid` 作为默认压缩 provider（或配置开关），接上 `GetSummary` 注入链路（S1 已留接口）。
 - **工作量**：中。**收益**：压缩摘要真正生效（当前 `GetSummary` 虽接线但 Hybrid 未构造，摘要实际不产出）。
 - **依赖**：无（可与 P3.4 分开做）。
 

@@ -13,6 +13,8 @@ import (
 
 const defaultErrFlushWait = 120 * time.Millisecond
 
+// TurnObservation is the aggregated result of one user turn: the assistant's
+// text, final usage, and any error reported by the engine.
 type TurnObservation struct {
 	AssistantText   string
 	Usage           *Usage
@@ -21,6 +23,8 @@ type TurnObservation struct {
 	EngineStopCause string
 }
 
+// TurnCanceledError reports that the turn's context was canceled before it
+// completed.
 type TurnCanceledError struct {
 	Err error
 }
@@ -34,6 +38,8 @@ func (e TurnCanceledError) Error() string {
 
 func (e TurnCanceledError) Unwrap() error { return e.Err }
 
+// TurnSessionClosedError reports that the session closed while the turn was
+// in flight.
 type TurnSessionClosedError struct {
 	Err error
 }
@@ -47,6 +53,9 @@ func (e TurnSessionClosedError) Error() string {
 
 func (e TurnSessionClosedError) Unwrap() error { return e.Err }
 
+// ObserveOneUserTurn sends in to the session and waits for the turn to finish.
+// The bool reports whether a done event was observed; errors are wrapped in
+// TurnCanceledError or TurnSessionClosedError when those conditions win.
 func ObserveOneUserTurn(ctx context.Context, s *Session, in types.AgentInput) (*TurnObservation, bool, error) {
 	if s == nil {
 		return nil, false, errors.New("nil session")
