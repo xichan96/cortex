@@ -6,7 +6,7 @@ the largest possible list of integrations.
 
 ## Prerequisites
 
-- Go **1.24+** (see `go.mod`; CI uses `go-version-file`).
+- Go **1.26+** (see `go.mod`; CI uses `go-version-file`).
 - A POSIX shell for the example commands.
 - No Python runtime is required.
 

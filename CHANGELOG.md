@@ -26,11 +26,26 @@ current `dev` line contains breaking import/API changes, so its next release is
   compaction, and memkit.
 - `agentapi.TaskManager` and `dino/conversation` adapters for the L2/L3
   boundary.
-- CI layer-boundary gate, 55% aggregate coverage floor, and `govulncheck` job.
+- CI layer-boundary gate, 55% aggregate coverage floor, `govulncheck`, and
+  short fuzz runs for untrusted parsers.
 - `examples/quickstart`: the README snippet is compiled by CI.
+- Fuzz targets for tool-argument repair, JSON schema parsing, and image data
+  URLs.
+- `agent/engine` split into `internal/stream` and `internal/compact`; the
+  public engine surface is unchanged. `dino/session/proto` split persistence
+  and WebSocket transport into `dino/session/store` and
+  `dino/session/transport`.
+- Governance: `VERSIONING.md`, `CONTRIBUTING.md`, `SECURITY.md`,
+  `CODE_OF_CONDUCT.md`, issue/PR templates, and `ROADMAP.md`.
 
 ### Changed
 
+- **Go 1.26+ is required** (driven by the upgraded module set).
+- Dependencies raised to clear all 13 reachable `govulncheck` findings:
+  `golang.org/x/net`, `x/crypto`, `x/sys`, `x/text`, `gorilla/websocket`,
+  `buger/jsonparser`, `klauspost/compress`, `go-redis`, `goldmark`,
+  `mongo-driver`, `edwards25519`, and `mcp-go` (pre-release pseudo-version
+  until an upstream tag exists). `govulncheck ./...` reports none reachable.
 - `dino/queue.New` copies the caller's config instead of mutating it.
 - `pkg/logger` defaults to stderr (stdout remains usable for stdio protocols).
 - `pkg/middle/sql` default resolver is synchronized; `SqlTX` fails closed on a

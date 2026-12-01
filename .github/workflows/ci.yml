@@ -90,3 +90,51 @@ jobs:
           version: v2.15.0
           # The repository is vendored; no network needed for dependencies.
           args: --timeout=5m
+
+  vuln:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
+      # The repository vendors dependencies; the scanner needs the module
+      # graph, so run this job in module mode.
+      - name: Scan reachable vulnerabilities
+        env:
+          GOFLAGS: -mod=mod
+        run: |
+          go mod download
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+  fuzz:
+    name: Fuzz untrusted parsers
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Fuzz model/tool/protocol inputs
+        run: |
+          go test ./agent/model -run '^$' -fuzz=FuzzParseToolArguments -fuzztime=20s
+          go test ./agent/tools/parser -run '^$' -fuzz=FuzzJSONSchemaParserParse -fuzztime=20s
+          go test ./dino/session/proto -run '^$' -fuzz=FuzzParseImageDataURL -fuzztime=20s
