@@ -53,6 +53,11 @@ func newWebFetchTool(allowLoopbackForTest bool) *WebFetchTool {
 	}
 	t.policy = newSSRFPolicy(block)
 
+	// The cloned transport inherits ProxyFromEnvironment. When an HTTP(S)
+	// proxy is configured, final name resolution happens on the proxy side, so
+	// the preflight and dial-Control checks above only cover the proxy address.
+	// Proxy compatibility wins here; set transport.Proxy = nil when strict
+	// isolation from internal addresses is required.
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConns = 100
 	transport.MaxIdleConnsPerHost = 10
