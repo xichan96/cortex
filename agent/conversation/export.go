@@ -5,13 +5,11 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	proto "github.com/xichan96/cortex/dino/session/proto"
 )
 
-// Conversation export rendering. Hosts load their rows and map them to
-// sessionproto.AgentMessage (the same shape used by WS/history); these helpers
-// produce Markdown or JSON without knowing the persistence model.
+// Conversation export rendering. Hosts load their rows and map them to the
+// neutral Message view (see view.go; dino/conversation adapts protocol rows);
+// these helpers produce Markdown or JSON without knowing the persistence model.
 const (
 	ExportArgsMaxRunes     = 300
 	ExportFilenameMaxRunes = 60
@@ -30,7 +28,7 @@ type ExportConversation struct {
 
 // RenderMarkdown writes a human-readable transcript. Tool calls are quoted and
 // their arguments collapsed to one line; images/cards are omitted.
-func RenderMarkdown(conv ExportConversation, messages []proto.AgentMessage) []byte {
+func RenderMarkdown(conv ExportConversation, messages []Message) []byte {
 	var b strings.Builder
 	title := strings.TrimSpace(conv.Title)
 	if title == "" {
@@ -56,30 +54,30 @@ func RenderMarkdown(conv ExportConversation, messages []proto.AgentMessage) []by
 	return []byte(b.String())
 }
 
-func renderMessageMarkdown(b *strings.Builder, index int, msg proto.AgentMessage) {
+func renderMessageMarkdown(b *strings.Builder, index int, msg Message) {
 	role := "助手"
 	switch msg.Sender.Type {
-	case proto.AgentPrincipalUser:
+	case PrincipalUser:
 		role = "用户"
-	case proto.AgentPrincipalAgent:
+	case PrincipalAgent:
 		role = "助手"
 	}
 	suffix := ""
 	switch msg.State {
-	case proto.AgentMessageStateFailed:
+	case MessageStateFailed:
 		suffix = "（生成失败）"
-	case proto.AgentMessageStateRecalled:
+	case MessageStateRecalled:
 		suffix = "（已撤回）"
-	case proto.AgentMessageStateStreaming:
+	case MessageStateStreaming:
 		suffix = "（生成中）"
-	case proto.AgentMessageStateCancelled:
+	case MessageStateCancelled:
 		suffix = "（已停止）"
 	}
 	created := time.UnixMilli(msg.CreatedAt)
 	fmt.Fprintf(b, "\n## %d. %s · %s%s\n\n", index, role, exportTime(created), suffix)
 
 	if len(msg.Parts) == 0 {
-		if text := strings.TrimSpace(proto.ContentOfParts(msg.Parts)); text != "" {
+		if text := strings.TrimSpace(contentOfParts(msg.Parts)); text != "" {
 			b.WriteString(text)
 			b.WriteString("\n")
 		}
@@ -87,16 +85,16 @@ func renderMessageMarkdown(b *strings.Builder, index int, msg proto.AgentMessage
 	}
 	for _, part := range msg.Parts {
 		switch part.Type {
-		case proto.AgentPartTypeText:
+		case PartTypeText:
 			if text := strings.TrimSpace(part.Content); text != "" {
 				b.WriteString(text)
 				b.WriteString("\n\n")
 			}
-		case proto.AgentPartTypeImage:
+		case PartTypeImage:
 			b.WriteString("> （图片已省略）\n\n")
-		case proto.AgentPartTypeCard:
+		case PartTypeCard:
 			b.WriteString("> （卡片内容已省略）\n\n")
-		case proto.AgentPartTypeToolCall:
+		case PartTypeToolCall:
 			name := strings.TrimSpace(part.Content)
 			if name == "" {
 				name = "unknown"
@@ -144,7 +142,7 @@ func InlineCode(raw string) string {
 
 type conversationExportJSON struct {
 	Conversation conversationExportMeta `json:"conversation"`
-	Messages     []proto.AgentMessage   `json:"messages"`
+	Messages     []Message              `json:"messages"`
 }
 
 type conversationExportMeta struct {
@@ -158,7 +156,7 @@ type conversationExportMeta struct {
 }
 
 // RenderJSON emits metadata plus the full protocol message array.
-func RenderJSON(conv ExportConversation, messages []proto.AgentMessage) ([]byte, error) {
+func RenderJSON(conv ExportConversation, messages []Message) ([]byte, error) {
 	out := conversationExportJSON{
 		Conversation: conversationExportMeta{
 			ID: conv.ID, Title: conv.Title, Model: conv.Model,
