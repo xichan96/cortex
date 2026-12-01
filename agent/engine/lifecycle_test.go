@@ -92,14 +92,13 @@ func (m *drainMemory) didFinish() bool {
 }
 
 // newCompressEngine builds an engine whose async-compression gate is armed.
-func newCompressEngine(mem types.MemoryProvider) *AgentEngine {
+func newCompressEngine(tb testing.TB, mem types.MemoryProvider) *AgentEngine {
+	tb.Helper()
 	cfg := types.NewAgentConfig()
 	cfg.EnableMemoryCompress = true
 	cfg.MemoryCompressThreshold = 1
 	cfg.CompactAfterTurns = 0
-	ae := NewAgentEngine(NewMockLLMProvider(), cfg)
-	ae.SetMemory(context.Background(), mem)
-	return ae
+	return newTestEngineWith(tb, NewMockLLMProvider(), Options{Config: cfg, Memory: mem})
 }
 
 // triggerAsyncCompress runs one memory save that crosses the threshold and
@@ -120,7 +119,7 @@ func triggerAsyncCompress(t *testing.T, ae *AgentEngine, mem *drainMemory) {
 // while a compression goroutine is still writing to the provider.
 func TestEngineCloseWaitsForInFlightCompression(t *testing.T) {
 	mem := newDrainMemory(5, true)
-	ae := newCompressEngine(mem)
+	ae := newCompressEngine(t, mem)
 	triggerAsyncCompress(t, ae, mem)
 
 	closed := make(chan error, 1)
@@ -154,7 +153,7 @@ func TestEngineCloseWaitsForInFlightCompression(t *testing.T) {
 // forever: the caller's deadline wins and the timeout is reported.
 func TestEngineCloseTimesOut(t *testing.T) {
 	mem := newDrainMemory(5, true)
-	ae := newCompressEngine(mem)
+	ae := newCompressEngine(t, mem)
 	triggerAsyncCompress(t, ae, mem)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -183,7 +182,7 @@ func TestEngineCloseTimesOut(t *testing.T) {
 // context so a cooperative provider aborts promptly.
 func TestEngineCloseCancelsProvider(t *testing.T) {
 	mem := newDrainMemory(5, false)
-	ae := newCompressEngine(mem)
+	ae := newCompressEngine(t, mem)
 	triggerAsyncCompress(t, ae, mem)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -203,7 +202,7 @@ func TestEngineCloseCancelsProvider(t *testing.T) {
 // has already been torn down.
 func TestEngineCloseRejectsNewCompression(t *testing.T) {
 	mem := newDrainMemory(5, false)
-	ae := newCompressEngine(mem)
+	ae := newCompressEngine(t, mem)
 	triggerAsyncCompress(t, ae, mem)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -225,7 +224,7 @@ func TestEngineCloseRejectsNewCompression(t *testing.T) {
 // TestEngineWaitWithoutWork is the happy path: Wait returns immediately when
 // nothing is in flight.
 func TestEngineWaitWithoutWork(t *testing.T) {
-	ae := NewAgentEngine(nil, types.NewAgentConfig())
+	ae := newTestEngine(t, nil, types.NewAgentConfig())
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if err := ae.Wait(ctx); err != nil {

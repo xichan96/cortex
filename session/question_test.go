@@ -71,7 +71,7 @@ func TestSession_AnswerQuestion(t *testing.T) {
 	prov := &answerProvider{mu: make(chan struct{}, 1)}
 	cfg := types.NewAgentConfig()
 	cfg.MaxIterations = 2
-	eng := engine.NewAgentEngine(prov, cfg)
+	eng := mustEngine(t, prov, engine.Options{Config: cfg})
 
 	s := NewSession("q-answer", eng, answerFactory{}, context.Background(), DefaultConfig(), nil, nil, NoWakeSource())
 	s.Start()
@@ -113,7 +113,7 @@ func TestSession_AnswerQuestion(t *testing.T) {
 
 // TestAnswerQuestion_EmptyToolCallID 验证空 toolCallID 被拒绝。
 func TestAnswerQuestion_EmptyToolCallID(t *testing.T) {
-	s := NewSession("q-empty", newTestEngine(&streamProvider{}), fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, NoWakeSource())
+	s := NewSession("q-empty", newTestEngine(t, &streamProvider{}), fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, NoWakeSource())
 	s.Start()
 	defer s.Close()
 	if err := s.AnswerQuestion("", "answer"); err == nil {
@@ -526,8 +526,8 @@ func TestSession_QuestionBlocking_SameTurn(t *testing.T) {
 	prov := &blockingQuestionProvider{}
 	cfg := types.NewAgentConfig()
 	cfg.MaxIterations = 4
-	eng := engine.NewAgentEngine(prov, cfg)
-	eng.AddTool(context.Background(), runtime.NewQuestionTool())
+	eng := mustEngine(t, prov, engine.Options{Config: cfg})
+	eng.AddTools([]types.Tool{runtime.NewQuestionTool()})
 
 	sessCfg := DefaultConfig()
 	sessCfg.QuestionBlocking = true
@@ -594,8 +594,8 @@ func TestSession_QuestionLegacy_HaltsTurn(t *testing.T) {
 	prov := &blockingQuestionProvider{}
 	cfg := types.NewAgentConfig()
 	cfg.MaxIterations = 4
-	eng := engine.NewAgentEngine(prov, cfg)
-	eng.AddTool(context.Background(), runtime.NewQuestionTool())
+	eng := mustEngine(t, prov, engine.Options{Config: cfg})
+	eng.AddTools([]types.Tool{runtime.NewQuestionTool()})
 
 	s := NewSession("q-legacy", eng, fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, NoWakeSource())
 	s.Start()

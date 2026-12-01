@@ -195,21 +195,28 @@ func main() {
 	}
 	planner := skills.NewPlanner(registry)
 
-	// 4. Create Agent Engine
-	agentEngine := engine.NewAgentEngine(llmProvider, agentConfig)
-
-	// 4.1 Set up tool callback for real-time tool execution events
-	agentEngine.SetToolCallback(ctx, &ToolEventCallback{})
-	fmt.Println("✅ Tool callback registered for real-time events")
-
-	// 5. Initialize Memory (Explicitly using SimpleMemoryProvider)
+	// 4. Initialize Memory (Explicitly using SimpleMemoryProvider)
 	memory := providers.NewSimpleMemoryProvider()
-	agentEngine.SetMemory(ctx, memory)
 
-	// 6. Register Essential Tools
-	// The agent needs 'Read' to read skill definitions, and 'command' to execute skill instructions.
-	agentEngine.AddTool(ctx, fs.NewFileTool(""))
-	agentEngine.AddTool(ctx, runtime.NewCommandTool(""))
+	// 5. Create Agent Engine with construction-time configuration:
+	// memory, tools and the real-time tool callback are all immutable options.
+	// The agent needs 'Read' to read skill definitions, and 'command' to execute
+	// skill instructions.
+	agentEngine, err := engine.NewAgentEngine(llmProvider, engine.Options{
+		Config: agentConfig,
+		Memory: memory,
+		Tools: []types.Tool{
+			fs.NewFileTool(""),
+			runtime.NewCommandTool(""),
+		},
+		Callbacks: engine.Callbacks{
+			ToolCallback: &ToolEventCallback{},
+		},
+	})
+	if err != nil {
+		log.Fatalf("Engine creation error: %v", err)
+	}
+	fmt.Println("✅ Tool callback registered for real-time events")
 
 	fmt.Println("\n=== Final System Prompt ===")
 	fmt.Println(agentConfig.SystemMessage)

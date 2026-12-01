@@ -118,9 +118,9 @@ func (f *fakeFactory) CreateSession(ctx context.Context, sessionID string, opts 
 	agentCfg := types.NewAgentConfig()
 	agentCfg.MaxIterations = 3
 	agentCfg.MaxCompletionTokens = 128
-	eng := engine.NewAgentEngine(f.provider, agentCfg)
-	for _, tool := range f.tools {
-		eng.AddTool(ctx, tool)
+	eng, err := engine.NewAgentEngine(f.provider, engine.Options{Config: agentCfg, Tools: f.tools})
+	if err != nil {
+		return nil, err
 	}
 	sess := session.NewSession(sessionID, eng, nil, ctx, cfg, nil, nil, session.NoWakeSource())
 	sess.Start()

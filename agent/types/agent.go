@@ -68,9 +68,9 @@ type AgentConfig struct {
 	SystemPromptProvider func() string `json:"-"`
 	// SystemPromptProviderWithSession, when non-nil, is the session-aware
 	// variant of SystemPromptProvider and takes precedence over it. The engine
-	// calls it with its own session id (SetSessionID); an engine without one
-	// passes "". It is called on every LLM request, so it must be cheap and
-	// safe for concurrent use.
+	// calls it with its own session id (engine.Options.SessionID); an engine
+	// without one passes "". It is called on every LLM request, so it must be
+	// cheap and safe for concurrent use.
 	SystemPromptProviderWithSession func(sessionID string) string `json:"-"`
 	ChatMessageRole                 string                        `json:"chatMessageRole,omitempty"`
 	Temperature                     float32                       `json:"temperature"`

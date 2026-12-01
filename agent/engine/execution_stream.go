@@ -69,7 +69,7 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 	var merged *stream.Merger
 	if flushInterval >= 0 {
 		merged = stream.NewMerger(flushInterval, func(r types.StreamResult) bool {
-			return stream.Send(ctx, resultChan, r)
+			return ae.send(ctx, resultChan, r)
 		})
 	}
 	// Flush buffered text on every exit path so no fragment is dropped. A
@@ -170,14 +170,14 @@ func (ae *AgentEngine) consumeStream(ctx context.Context, msgStream <-chan types
 				if !merged.Add(msg.Content) {
 					return ctx.Err()
 				}
-			} else if !stream.Send(ctx, resultChan, types.StreamResult{
+			} else if !ae.send(ctx, resultChan, types.StreamResult{
 				Type:    "chunk",
 				Content: msg.Content,
 			}) {
 				return ctx.Err()
 			}
 		case "reasoning":
-			if !stream.Send(ctx, resultChan, types.StreamResult{
+			if !ae.send(ctx, resultChan, types.StreamResult{
 				Type:    "reasoning",
 				Content: msg.Reasoning,
 			}) {
@@ -187,7 +187,7 @@ func (ae *AgentEngine) consumeStream(ctx context.Context, msgStream <-chan types
 			// 参数增量：直接转发给消费方（session session → 协议帧），不参与
 			// result.ToolCalls 的组装——完整参数仍在 content_block_stop 的
 			// tool_calls 里给出，增量只用于「边收边渲染」。
-			stream.Send(ctx, resultChan, types.StreamResult{
+			ae.send(ctx, resultChan, types.StreamResult{
 				Type: "tool_input_delta",
 				ToolEvent: &types.ToolEvent{
 					Event:      "tool_input_delta",

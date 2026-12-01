@@ -163,7 +163,11 @@ func (s *Service) handleAgentTask(ctx context.Context, job *xcron.Job) error {
 
 	taskConfig := s.buildTaskConfig(agentPayload)
 
-	agentEngine := s.newAgentEngine(ctx, job, &taskConfig, agentPayload)
+	agentEngine, err := s.newAgentEngine(job, &taskConfig, agentPayload)
+	if err != nil {
+		logger.Error("❌ Failed to create agent engine", slog.Any("error", err))
+		return err
+	}
 
 	logger.Info("🚀 Executing Agent", slog.String("instruction", instruction), slog.Int("skills_count", len(agentPayload.Skills)))
 	result, err := agentEngine.Execute(ctx, types.NewAgentInput(instruction), nil)
@@ -210,22 +214,27 @@ func (s *Service) buildTaskConfig(agentPayload xcron.AgentPayload) types.AgentCo
 	return tc
 }
 
-func (s *Service) newAgentEngine(ctx context.Context, job *xcron.Job, taskConfig *types.AgentConfig, agentPayload xcron.AgentPayload) *engine.AgentEngine {
-	ae := engine.NewAgentEngine(s.llmProvider, taskConfig)
-	if s.memoryFactory != nil && job.SessionID != "" {
-		ae.SetMemory(ctx, s.memoryFactory(job.SessionID))
-	} else if s.memoryProvider != nil {
-		ae.SetMemory(ctx, s.memoryProvider)
-	} else {
-		ae.SetMemory(ctx, providers.NewSimpleMemoryProviderWithLimit(100))
+// newAgentEngine builds a per-job engine. Memory and tools are resolved before
+// construction because an engine is configured only through engine.Options.
+func (s *Service) newAgentEngine(job *xcron.Job, taskConfig *types.AgentConfig, agentPayload xcron.AgentPayload) (*engine.AgentEngine, error) {
+	var memory types.MemoryProvider
+	switch {
+	case s.memoryFactory != nil && job.SessionID != "":
+		memory = s.memoryFactory(job.SessionID)
+	case s.memoryProvider != nil:
+		memory = s.memoryProvider
+	default:
+		memory = providers.NewSimpleMemoryProviderWithLimit(100)
 	}
+
+	var tools []types.Tool
 	// If skills are present, ensure minimal tools are available even if payload.tools omitted
 	if len(agentPayload.Skills) > 0 && s.toolRegistry != nil {
 		if t, err := s.toolRegistry.Get("file"); err == nil {
-			ae.AddTool(ctx, t)
+			tools = append(tools, t)
 		}
 		if t, err := s.toolRegistry.Get("command"); err == nil {
-			ae.AddTool(ctx, t)
+			tools = append(tools, t)
 		}
 	}
 	if len(agentPayload.Tools) > 0 && s.toolRegistry != nil {
@@ -242,7 +251,7 @@ func (s *Service) newAgentEngine(ctx context.Context, job *xcron.Job, taskConfig
 			}
 			tool, err := s.toolRegistry.Get(toolName)
 			if err == nil {
-				ae.AddTool(ctx, tool)
+				tools = append(tools, tool)
 				toolLines = append(toolLines, fmt.Sprintf("- %s: %s", tool.Name(), tool.Description()))
 			} else {
 				logger.Warn("Tool not found", slog.String("tool", toolName))
@@ -256,7 +265,11 @@ func (s *Service) newAgentEngine(ctx context.Context, job *xcron.Job, taskConfig
 			taskConfig.SystemMessage += "\n" + b.String()
 		}
 	}
-	return ae
+	return engine.NewAgentEngine(s.llmProvider, engine.Options{
+		Config: taskConfig,
+		Memory: memory,
+		Tools:  tools,
+	})
 }
 
 // ScheduleJob schedules a new job

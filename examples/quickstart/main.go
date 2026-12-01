@@ -36,7 +36,11 @@ func main() {
 	agentConfig.Timeout = 30 * time.Second
 
 	// 3. Create Engine
-	agentEngine := engine.NewAgentEngine(llmProvider, agentConfig)
+	agentEngine, err := engine.NewAgentEngine(llmProvider, engine.Options{Config: agentConfig})
+	if err != nil {
+		fmt.Printf("Engine creation failed: %v\n", err)
+		return
+	}
 
 	// 4. Execute
 	result, err := agentEngine.Execute(context.Background(), types.NewAgentInput("What is the weather in New York?"), nil)

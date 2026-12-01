@@ -271,9 +271,11 @@ func TestSessionRuntimeErrorAndEmptyEvents(t *testing.T) {
 
 func TestSessionRuntimeEntriesFromMemory(t *testing.T) {
 	ctx := context.Background()
-	eng := engine.NewAgentEngine(&scriptedProvider{reply: "x"}, types.NewAgentConfig())
 	mem := agentproviders.NewSimpleMemoryProvider()
-	eng.SetMemory(ctx, mem)
+	eng, err := engine.NewAgentEngine(&scriptedProvider{reply: "x"}, engine.Options{Memory: mem})
+	if err != nil {
+		t.Fatalf("NewAgentEngine: %v", err)
+	}
 	if err := mem.AddMessage(ctx, types.Message{Role: "user", Content: "one"}); err != nil {
 		t.Fatal(err)
 	}

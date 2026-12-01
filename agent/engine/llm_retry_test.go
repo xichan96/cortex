@@ -44,7 +44,7 @@ func (p *retryProvider) ChatWithTools(context.Context, []types.Message, []types.
 func TestChatWithToolsRetryRecoversTransientErrors(t *testing.T) {
 	cfg := types.NewAgentConfig()
 	provider := &retryProvider{MockLLMProvider: NewMockLLMProvider(), fails: 2}
-	eng := NewAgentEngine(provider, cfg)
+	eng := newTestEngine(t, provider, cfg)
 	resp, err := eng.chatWithToolsRetry(context.Background(), nil, nil)
 	if err != nil {
 		t.Fatalf("retry failed: %v", err)
@@ -138,7 +138,7 @@ func TestRetryBackoffStopsOnContextCancel(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			provider := &cancelRetryProvider{MockLLMProvider: NewMockLLMProvider(), ready: make(chan struct{})}
-			eng := NewAgentEngine(provider, cfg)
+			eng := newTestEngine(t, provider, cfg)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			go func() {

@@ -23,7 +23,7 @@ type metaTool struct {
 func (t *metaTool) Metadata() types.ToolMetadata { return t.meta }
 
 func TestInvalidateToolCache(t *testing.T) {
-	eng := NewAgentEngine(NewMockLLMProvider(), types.NewAgentConfig())
+	eng := newTestEngine(t, NewMockLLMProvider(), types.NewAgentConfig())
 	args := map[string]any{"x": "1"}
 
 	eng.setCachedToolResult("tool_a", args, "cached-a", nil)
@@ -46,7 +46,7 @@ func TestInvalidateToolCache(t *testing.T) {
 }
 
 func TestInvalidateToolCacheConcurrent(t *testing.T) {
-	eng := NewAgentEngine(NewMockLLMProvider(), types.NewAgentConfig())
+	eng := newTestEngine(t, NewMockLLMProvider(), types.NewAgentConfig())
 	var wg sync.WaitGroup
 	for i := 0; i < 16; i++ {
 		wg.Add(1)
@@ -92,7 +92,7 @@ func TestInvalidatingToolClearsCache(t *testing.T) {
 
 	config := types.NewAgentConfig()
 	config.MaxIterations = 5
-	eng := NewAgentEngine(provider, config)
+	eng := newTestEngine(t, provider, config)
 
 	var runs int32
 	cacheable := &metaTool{MockTool: NewMockTool("cacheable_tool"), meta: types.ToolMetadata{}}
@@ -106,8 +106,8 @@ func TestInvalidatingToolClearsCache(t *testing.T) {
 			"invalidates_cache": true,
 		}},
 	}
-	eng.AddTool(context.Background(), cacheable)
-	eng.AddTool(context.Background(), invalidating)
+	addTestTool(eng, cacheable)
+	addTestTool(eng, invalidating)
 
 	if _, err := eng.Execute(context.Background(), types.NewAgentInput("go"), nil); err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -145,11 +145,12 @@ func TestReadAfterWriteThroughEngine(t *testing.T) {
 
 	config := types.NewAgentConfig()
 	config.MaxIterations = 5
-	eng := NewAgentEngine(provider, config)
-	eng.AddTools(context.Background(), []types.Tool{fs.NewReadTool(dir), fs.NewWriteTool(dir)})
-
 	rec := &recordingToolCallback{}
-	eng.SetToolCallback(context.Background(), rec)
+	eng := newTestEngineWith(t, provider, Options{
+		Config:    config,
+		Tools:     []types.Tool{fs.NewReadTool(dir), fs.NewWriteTool(dir)},
+		Callbacks: Callbacks{ToolCallback: rec},
+	})
 
 	if _, err := eng.Execute(context.Background(), types.NewAgentInput("fix it"), nil); err != nil {
 		t.Fatalf("Execute: %v", err)

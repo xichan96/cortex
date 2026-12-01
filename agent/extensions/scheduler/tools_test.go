@@ -849,9 +849,9 @@ func TestAgentEngine_SaveContextUsesChatMessageRole(t *testing.T) {
 	cfg := types.NewAgentConfig()
 	cfg.ChatMessageRole = "system"
 
-	ae := engine.NewAgentEngine(mockLLMProvider{}, cfg)
 	mem := providers.NewSimpleMemoryProvider()
-	ae.SetMemory(context.Background(), mem)
+	ae, err := engine.NewAgentEngine(mockLLMProvider{}, engine.Options{Config: cfg, Memory: mem})
+	assert.NoError(t, err)
 
 	result, err := ae.Execute(context.Background(), types.NewAgentInput("hello"), nil)
 	assert.NoError(t, err)

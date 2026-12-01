@@ -531,8 +531,8 @@ func WithSkillObserver(obs sessionTools.SkillObserver) FactoryOption {
 }
 
 // WithHooks sets lifecycle hooks that will be applied to every session
-// created by this factory. This is a convenience alternative to calling
-// session.GetAgent().SetHooks() after CreateSession.
+// created by this factory. Hooks are installed through the engine's
+// construction Options; there is no post-construction setter.
 func WithHooks(h hooks.Hooks) FactoryOption {
 	return func(f *sessionFactory) {
 		f.hooks = h

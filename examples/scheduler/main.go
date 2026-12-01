@@ -141,12 +141,8 @@ func main() {
 	}
 	planner := skills.NewPlanner(registry)
 
-	// 4. Create Agent Engine
-	agentEngine := engine.NewAgentEngine(llmProvider, agentConfig)
-
 	// 5. Initialize Memory (Explicitly using SimpleMemoryProvider)
 	memory := providers.NewSimpleMemoryProvider()
-	agentEngine.SetMemory(ctx, memory)
 
 	// 5.1 Initialize Persistence (SQLite)
 	cwd, _ := os.Getwd()
@@ -192,14 +188,23 @@ func main() {
 	cronScheduler.Start()
 	defer cronScheduler.Stop()
 
-	// 6. Register Essential Tools
-	// The agent needs 'Read' to read skill definitions, and 'command' to execute skill instructions.
-	agentEngine.AddTool(ctx, fs.NewFileTool(""))
-	agentEngine.AddTool(ctx, runtime.NewCommandTool(""))
+	// 6. Register Essential Tools and create the agent engine. Tools are a
+	// construction-time option: the Read tool (skill definitions), the shell
+	// tool (skill instructions) and the scheduler tool family.
+	agentTools := []types.Tool{
+		fs.NewFileTool(""),
+		runtime.NewCommandTool(""),
+	}
+	agentTools = append(agentTools, scheduler.NewTools(schedulerService)...)
 
-	// Register Scheduler Tools
-	schedulerTools := scheduler.NewTools(schedulerService)
-	agentEngine.AddTools(ctx, schedulerTools)
+	agentEngine, err := engine.NewAgentEngine(llmProvider, engine.Options{
+		Config: agentConfig,
+		Memory: memory,
+		Tools:  agentTools,
+	})
+	if err != nil {
+		log.Fatalf("Engine creation error: %v", err)
+	}
 
 	// Inject session_id guidance for scheduling jobs (associate with this chat session)
 	chatSessionID := fmt.Sprintf("chat-%d", time.Now().UnixNano())

@@ -51,6 +51,14 @@ See [VERSIONING.md](VERSIONING.md).
   `buger/jsonparser`, `klauspost/compress`, `go-redis`, `goldmark`,
   `mongo-driver`, `edwards25519`, and `mcp-go` (pre-release pseudo-version
   until an upstream tag exists). `govulncheck ./...` reports none reachable.
+- **`agent/engine` is construction-configured.** `NewAgentEngine` now takes
+  `engine.Options` and returns `(*AgentEngine, error)`; the `Agent` interface
+  is `Execute`/`ExecuteStream`/`Stop`/`Close` only. Configuration, memory,
+  tools, hooks, rate limiter, tool pipeline, session id, compaction options,
+  tracer, tool callback, stream sender and compaction observer are all passed
+  at construction. `session/factory`, `session/agent`, the scheduler extension
+  and every example were migrated; sessions install hooks/tracer/memory/tools
+  through the engine options instead of post-construction setters.
 - `session/queue.New` copies the caller's config instead of mutating it.
 - `pkg/logger` defaults to stderr (stdout remains usable for stdio protocols).
 - `pkg/middle/sql` default resolver is synchronized; `SqlTX` fails closed on a
@@ -109,6 +117,15 @@ v1.75.0 is **not** source-compatible with v1.74.0. See
   `factory.New` performs a one-time, idempotent migration; if both trees exist
   the legacy directory is left untouched with a warning.
 
+- **Removed the exported `agent/engine` configuration setters** (`SetConfig`,
+  `SetMemory`, `SetOutputParser`, `SetTemperature`, `SetMaxTokens`, `SetTopP`,
+  `SetFrequencyPenalty`, `SetPresencePenalty`, `SetStopSequences`, `SetTimeout`,
+  `SetRetryAttempts`, `SetRetryDelay`, `SetEnableToolRetry`, `SetRateLimiter`,
+  `SetToolCallback`, `SetHooks`, `SetTracer`, `SetToolPipeline`,
+  `SetCompactionOptions`, `SetCompactionObserver`, `SetSessionID`) and
+  `AddTool`/`AddTools`/`GetTotalUsage` from the `Agent` interface. Use
+  `engine.Options` (and concrete `AgentEngine.AddTools` for runtime tool
+  discovery) instead; see `docs/migration/v1.75.0.md`.
 - Removed the unused LangChain layer (`LangChainAgentEngine`,
   `LangChainToolWrapper`, `LangChainToolAdapter`). Cortex never depended on
   LangChain.

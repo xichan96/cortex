@@ -117,8 +117,7 @@ func TestSessionCloseWaitsForInFlightCompression(t *testing.T) {
 	cfg := types.NewAgentConfig()
 	cfg.EnableMemoryCompress = true
 	cfg.MemoryCompressThreshold = 1
-	eng := engine.NewAgentEngine(&streamProvider{}, cfg)
-	eng.SetMemory(context.Background(), mem)
+	eng := mustEngine(t, &streamProvider{}, engine.Options{Config: cfg, Memory: mem})
 
 	s := NewSession("compress-drain", eng, fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, NoWakeSource())
 	s.Start()

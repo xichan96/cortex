@@ -71,7 +71,6 @@ func newTestSession(t *testing.T, agent *engine.AgentEngine) *Session {
 }
 
 func TestSessionCompact_ForwardsToEngine(t *testing.T) {
-	agent := engine.NewAgentEngine(nil, types.NewAgentConfig())
 	mem := &sessionFakeMemory{msgs: []types.Message{
 		{Role: "user", Content: "1"},
 		{Role: "assistant", Content: "2"},
@@ -79,7 +78,7 @@ func TestSessionCompact_ForwardsToEngine(t *testing.T) {
 		{Role: "assistant", Content: "4"},
 		{Role: "user", Content: "5"},
 	}}
-	agent.SetMemory(context.Background(), mem)
+	agent := mustEngine(t, nil, engine.Options{Memory: mem})
 	sess := newTestSession(t, agent)
 
 	res, err := sess.Compact(context.Background())

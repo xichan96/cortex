@@ -142,8 +142,6 @@ func main() {
 	// agentConfig.EnableToolRetry = true     // Enable tool retry
 
 	ctx := context.Background()
-	// Create agent engine
-	agentEngine := engine.NewAgentEngine(llmProvider, agentConfig)
 
 	// Initialize Redis memory
 	memory := providers.NewSimpleMemoryProvider()
@@ -153,7 +151,16 @@ func main() {
 	// 	fmt.Printf("Redis memory initialization error: %v, falling back to simple memory\n", err)
 	// 	memory = providers.NewSimpleMemoryProvider()
 	// }
-	agentEngine.SetMemory(ctx, memory)
+
+	// Create agent engine
+	agentEngine, err := engine.NewAgentEngine(llmProvider, engine.Options{
+		Config: agentConfig,
+		Memory: memory,
+	})
+	if err != nil {
+		fmt.Printf("Engine creation error: %v\n", err)
+		return
+	}
 
 	// Initialize MongoDB memory (commented out)
 	// sessionID := fmt.Sprintf("session_%d", time.Now().Unix())
@@ -162,7 +169,6 @@ func main() {
 	// 	fmt.Printf("MongoDB memory initialization error: %v, falling back to simple memory\n", err)
 	// 	memory = providers.NewSimpleMemoryProvider()
 	// }
-	// agentEngine.SetMemory(ctx, memory)
 
 	fmt.Printf("Agent created with 0 tools\n")
 	fmt.Printf("Agent configuration: Temperature=%.1f, MaxTokens=%d, Timeout=%v\n",
