@@ -290,7 +290,7 @@ func TestDiscoverTool_ConcurrentParallel(t *testing.T) {
 }
 
 func TestDeferredMCPTool_SetsDeferredExposure(t *testing.T) {
-	// A plain (Direct-exposure) tool — mirrors a real *pkg/mcp.MCPTool.
+	// A plain (Direct-exposure) tool — mirrors a real *agent/mcp.MCPTool.
 	raw := &plainMockTool{name: "mcp_x"}
 	wrapped := sessionTools.NewDeferredMCPTool(raw)
 	if !wrapped.Metadata().Exposure.IsDeferred() {

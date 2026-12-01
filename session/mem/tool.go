@@ -217,7 +217,7 @@ func tagsFromInput(in map[string]interface{}) []string {
 // ExternalContextTool 判断工具是否产生外部上下文（web 搜索/抓取、MCP 外部调用）。
 // E6（tools-codex-eval §6.3）：web 结果/MCP 输出不应污染长期记忆——
 // 模型主动 add_knowledge 时若来源是外部上下文，user/feedback 类应拒绝。
-// MCP 工具名平铺（pkg/mcp 的 MCPTool.Name() 直接是 server 侧工具名，无 mcp://
+// MCP 工具名平铺（agent/mcp 的 MCPTool.Name() 直接是 server 侧工具名，无 mcp://
 // 前缀，评审 R5），但保留前缀匹配以兼容未来名空间化。
 func ExternalContextTool(name string) bool {
 	switch {

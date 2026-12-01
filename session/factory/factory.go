@@ -840,7 +840,7 @@ func (f *sessionFactory) setupMCP(cfg *Config) {
 	// Register tools discovered from all connected MCP servers so the agent
 	// can call them directly without going through the generic mcp_client tool.
 	// E1：MCPDeferred=true 时给所有 MCP 工具打 ExposureDeferred（不进初始
-	// 工具列表，靠 tool_search 发现）。MCPTool 是 *pkg/mcp.MCPTool，支持
+	// 工具列表，靠 tool_search 发现）。MCPTool 是 *agent/mcp.MCPTool，支持
 	// 改名包装（deferredMCPTool）。
 	for _, t := range f.mcpManager.GetAllMCPTools() {
 		if cfg.Tools.MCPDeferred {

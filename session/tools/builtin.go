@@ -107,7 +107,7 @@ func (t *bashToolWrapper) IsConcurrencySafe(input map[string]interface{}) bool {
 }
 
 // deferredMCPTool wraps an MCP tool so its Exposure reports Deferred without
-// mutating the shared *pkg/mcp.MCPTool instance (E1, MCPDeferred config). All
+// mutating the shared *agent/mcp.MCPTool instance (E1, MCPDeferred config). All
 // other fields and execution forward to the wrapped tool.
 type deferredMCPTool struct {
 	tool types.Tool
