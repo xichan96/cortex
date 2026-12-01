@@ -63,6 +63,62 @@ func TestShellMaxOutput(t *testing.T) {
 	}
 }
 
+func TestIsSubset(t *testing.T) {
+	tests := []struct {
+		name string
+		a    []string
+		b    []string
+		want bool
+	}{
+		{name: "both empty", a: nil, b: nil, want: true},
+		{name: "empty subset", a: []string{}, b: []string{"x"}, want: true},
+		{name: "non-empty against empty", a: []string{"x"}, b: nil, want: false},
+		{name: "proper subset", a: []string{"x"}, b: []string{"x", "y"}, want: true},
+		{name: "equal sets", a: []string{"x", "y"}, b: []string{"y", "x"}, want: true},
+		{name: "missing element", a: []string{"x", "z"}, b: []string{"x", "y"}, want: false},
+		{name: "duplicate in superset", a: []string{"x"}, b: []string{"x", "x"}, want: true},
+		{name: "duplicate in subset longer than superset", a: []string{"x", "x"}, b: []string{"x"}, want: false},
+		{name: "duplicate in subset with room", a: []string{"x", "x"}, b: []string{"x", "y"}, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isSubset(tt.a, tt.b); got != tt.want {
+				t.Fatalf("isSubset(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestArgumentsBlocker(t *testing.T) {
+	tests := []struct {
+		name  string
+		cmd   string
+		args  []string
+		flags []string
+		parts []string
+		want  bool
+	}{
+		{name: "no parts", cmd: "git", args: nil, flags: nil, parts: nil, want: false},
+		{name: "wrong command", cmd: "git", args: nil, flags: nil, parts: []string{"rm", "-rf"}, want: false},
+		{name: "no required args or flags", cmd: "git", args: nil, flags: nil, parts: []string{"git", "status"}, want: true},
+		{name: "required arg present", cmd: "git", args: []string{"remote"}, flags: nil, parts: []string{"git", "remote", "add"}, want: true},
+		{name: "required arg missing", cmd: "git", args: []string{"remote"}, flags: nil, parts: []string{"git", "push"}, want: false},
+		{name: "required flag present", cmd: "rm", args: nil, flags: []string{"-rf"}, parts: []string{"rm", "-rf", "dir"}, want: true},
+		{name: "required flag missing", cmd: "rm", args: nil, flags: []string{"-rf"}, parts: []string{"rm", "-r", "dir"}, want: false},
+		{name: "flag with equals value", cmd: "rm", args: nil, flags: []string{"-rf"}, parts: []string{"rm", "-rf=1", "dir"}, want: true},
+		{name: "args and flags together", cmd: "git", args: []string{"remote"}, flags: []string{"-v"}, parts: []string{"git", "-v", "remote"}, want: true},
+		{name: "insufficient args", cmd: "git", args: []string{"remote", "add"}, flags: nil, parts: []string{"git", "remote"}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			block := ArgumentsBlocker(tt.cmd, tt.args, tt.flags)
+			if got := block(tt.parts); got != tt.want {
+				t.Fatalf("ArgumentsBlocker(%q, %q, %q)(%q) = %v, want %v", tt.cmd, tt.args, tt.flags, tt.parts, got, tt.want)
+			}
+		})
+	}
+}
+
 // TestShellUnboundedDefault verifies the default shell has no output cap.
 func TestShellUnboundedDefault(t *testing.T) {
 	sh := NewShell(nil)
