@@ -18,8 +18,9 @@ Goal: a Go team can depend on it without reading the source.
 - [x] Layer-boundary CI gate and coverage floor.
 - [x] Governance: `VERSIONING.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
   `SECURITY.md`, issue/PR templates.
-- [ ] Freeze the v2.0.0 stable surface and publish a migration guide.
-- [ ] Release discipline: tagged RC, generated release notes, no daily minors.
+- [ ] Freeze the v1.75.0 stable surface and publish a migration guide.
+- [ ] Release discipline: tagged RC, generated release notes, no daily minors;
+  keep Stable APIs source-compatible on the v1 module path.
 - [x] `govulncheck` in CI; SBOM and signed release artifacts remain for the
   release workflow.
 - [ ] OpenTelemetry GenAI semantic conventions (`gen_ai.*`) for LLM, tool, and

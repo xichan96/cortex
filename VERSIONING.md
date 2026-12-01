@@ -7,21 +7,24 @@ promise requires a small, boring, stable public surface.
 
 ## Semantic Versioning
 
-From **v2.0.0** onward:
+From **v1.75.0** onward, on the existing v1 module path:
 
-- **MAJOR** — breaking changes to the Stable surface, or removal of a
-  deprecated symbol after its window.
-- **MINOR** — backward-compatible additions and new modules. No removals.
+- **MAJOR** — not planned for the current line. If a future major is required,
+  the module path must move to `github.com/xichan96/cortex/v2` (Go modules
+  rule), with a migration guide and an RC window.
+- **MINOR** — backward-compatible additions. Stable packages do not change;
+  Beta/Experimental changes require a migration note.
 - **PATCH** — backward-compatible bug/security fixes only.
 
 v1.x tags up to `v1.74.0` were cut before this policy and do not form a
-compatibility promise. The `dev` line contains breaking import moves, so the
-next release is **v2.0.0**.
+compatibility promise; `v1.74.0` is the compatibility baseline for `v1.75.0`.
+Stable API removals and signature changes require a future major release.
 
 ## Stability tiers
 
 A package's tier is declared by its package comment and listed here. The list
-is frozen with the v2.0.0 release candidate; until then it is the review target.
+is frozen with the v1.75.0 release candidate; until then it is the review
+target.
 
 ### Stable
 
@@ -78,7 +81,8 @@ import these packages; they exist to keep the Stable surface small.
 2. Add a changelog entry.
 3. Keep it working for at least **one minor release**, and at least **90 days**
    for widely used symbols.
-4. Remove it only in the next major release.
+4. Remove it only at the end of the v1 line (or in a future major release,
+   which requires a `/v2` module path).
 
 Moved packages should provide a forwarding facade when the move is not itself
 a layering violation. When a shim would violate the dependency rules (for
@@ -90,8 +94,9 @@ change and documented in the migration guide instead.
 - Patch releases: as needed for security and correctness.
 - Minor releases: at most one per two-week window, with a changelog and a green
   CI run.
-- Major releases: release candidate (`v2.0.0-rc.N`) for at least one week,
-  migration guide, and a deprecation inventory.
+- If a future major is required: move the module path to `/v2`, cut a release
+  candidate (`v2.0.0-rc.N`) for at least one week, and publish a migration
+  guide plus deprecation inventory.
 - No more than one feature release per day. Emergency security patches are the
   only exception.
 

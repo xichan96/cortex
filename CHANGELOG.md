@@ -2,14 +2,15 @@
 
 All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
-follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) from v2.0.0
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) from v1.75.0
 onward.
 
-**Release discipline:** v1.x tags up to `v1.74.0` predate this policy. The
-current `dev` line contains breaking import/API changes, so its next release is
-**v2.0.0**, not another v1 minor. See [VERSIONING.md](VERSIONING.md).
+**Release discipline:** v1.x tags up to `v1.74.0` predate this policy. The next
+release is **v1.75.0** on the existing v1 module path. Stable APIs are kept
+source-compatible; changes in Beta/Experimental packages are listed in the
+migration notes. No v2 tag is planned. See [VERSIONING.md](VERSIONING.md).
 
-## [Unreleased] — target v2.0.0 (breaking)
+## [Unreleased] — target v1.75.0 (backward-compatible)
 
 ### Added
 
@@ -82,31 +83,40 @@ current `dev` line contains breaking import/API changes, so its next release is
 - The example HTTP server sets `ReadHeaderTimeout`/`ReadTimeout`/
   `WriteTimeout`/`IdleTimeout`.
 
-### Removed / Breaking
+### Deprecated
 
-- Removed the unused LangChain compatibility layer
-  (`LangChainAgentEngine`, `LangChainToolWrapper`, `LangChainToolAdapter`).
-  Cortex never depended on LangChain; these were dead code in stable packages.
-- `pkg/mcp` moved to `agent/mcp`; update imports to
-  `github.com/xichan96/cortex/agent/mcp`.
-- The backend-neutral core of `dino/sandbox` moved to `pkg/sandbox`;
-  `dino/sandbox` keeps the tool wrappers and forwarding helpers.
+- The LangChain compatibility layer (`LangChainAgentEngine`,
+  `LangChainToolWrapper`, `LangChainToolAdapter`) is retained and marked
+  `Deprecated:`. Cortex never depended on LangChain; these symbols remain only
+  for v1 source compatibility and will be removed at the end of the v1 line.
+- The old `pkg/mcp` import path is a forwarding shim to `agent/mcp`. It is
+  excluded from the L1 layering gate by a time-boxed exception.
+- `pkg/errors.WrapWithSkip` remains for compatibility; use `WrapSQL`.
+
+### Migration (Beta / Experimental)
+
+These packages may change in a v1 minor with a migration note; see
+[`docs/migration/v1.75.0.md`](docs/migration/v1.75.0.md).
+
 - `agent/task.Request.Manager` is now the narrow `task.Manager` interface, and
-  `Parts` uses `[]types.MessagePart`. Hosts should use `agentapi.TaskManager`.
-- `agent/conversation` export/snapshot consume a neutral message view; hosts
-  map protocol rows with `dino/conversation`.
+  `Parts` uses `[]types.MessagePart`. Use `agentapi.TaskManager`.
+- `agent/conversation` export/snapshot consume a neutral message view; map
+  protocol rows with `dino/conversation`.
 - `agent/subagent.Config` requires a `Backend`; use
   `dinoagent.NewReadonlyBackend` on the L3 side.
-- `pkg/errors.WrapWithSkip` is deprecated and no longer pretends to capture a
-  stack; use `WrapSQL`.
-- `dino/sandbox` no longer contains the SQLite/WebSocket session protocol
-  implementations; see `dino/session/store` and `dino/session/transport`
-  (in progress).
-- The library no longer claims v1 API stability. The v2 stable surface is
-  listed in [VERSIONING.md](VERSIONING.md); everything else is Beta,
-  Experimental, or internal.
+- `dino/session/proto` persistence and WebSocket constructors moved to
+  `dino/session/store` and `dino/session/transport`.
+- `agentapi.Options.WSHost` keeps the `sessionproto.WSHost` type; the interface
+  is re-exported by `transport` for source compatibility.
+
+### Stable compatibility
+
+- LangChain symbols are restored as deprecated shims.
+- `pkg/mcp` keeps its old import path as a deprecated shim.
+- `dino/sandbox` keeps forwarding aliases for the moved sandbox core.
+- `agentapi.Options.WSHost` retains its original type.
 
 ## [v1.74.0] and earlier
 
-See the git tags. v1.x releases were cut frequently and are **not** covered by
-the v2 compatibility promise. Security fixes for v1.x are best-effort only.
+See the git tags. v1.x releases before v1.75.0 predate this policy; security
+fixes for older tags are best-effort only.
