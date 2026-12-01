@@ -79,10 +79,14 @@ func (p *SessionToolPolicy) ruleset() permission.Ruleset {
 	if p == nil {
 		return nil
 	}
-	return permission.Merge(
-		permission.FromAllowDenyAsk(p.Denied, p.ApprovalRequired, p.Allowed),
-		permission.SessionRuleset(),
-	)
+	base := permission.FromAllowDenyAsk(p.Denied, p.ApprovalRequired, p.Allowed)
+	if len(p.Allowed) > 0 {
+		// A non-empty Allowed list is a whitelist. Session defaults explicitly
+		// allow edit/todoread/todowrite, and specific rules beat the trailing
+		// "*" deny; merging them would silently widen the host's whitelist.
+		return base
+	}
+	return permission.Merge(base, permission.SessionRuleset())
 }
 
 // resolveSessionToolPolicy invokes the host provider outside any factory lock.

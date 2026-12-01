@@ -368,6 +368,8 @@ func TestSessionToolPolicyRulesetSemantics(t *testing.T) {
 		{"denied", &SessionToolPolicy{Denied: []string{"Bash"}}, "Bash", permission.ActionDeny},
 		{"approval required", &SessionToolPolicy{ApprovalRequired: []string{"Bash"}}, "Bash", permission.ActionAsk},
 		{"allowed whitelists", &SessionToolPolicy{Allowed: []string{"Bash"}}, "Read", permission.ActionDeny},
+		{"allowed whitelists edit", &SessionToolPolicy{Allowed: []string{"Bash"}}, "Edit", permission.ActionDeny},
+		{"empty keeps session edit default", &SessionToolPolicy{}, "Edit", permission.ActionAllow},
 		{"allow listed", &SessionToolPolicy{Allowed: []string{"Bash"}}, "Bash", permission.ActionAllow},
 		{"deny wins over allow", &SessionToolPolicy{Allowed: []string{"Bash"}, Denied: []string{"Bash"}}, "Bash", permission.ActionDeny},
 		{"ask wins over allow", &SessionToolPolicy{Allowed: []string{"Bash"}, ApprovalRequired: []string{"Bash"}}, "Bash", permission.ActionAsk},
