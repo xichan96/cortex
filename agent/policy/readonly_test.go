@@ -50,7 +50,11 @@ func TestDecideWriteWorkspace(t *testing.T) {
 	if ok, _ := DecideWrite(`{"file_path":"/tmp/x.txt"}`, root); !ok {
 		t.Fatal("/tmp write should be allowed")
 	}
-	if ok, _ := DecideWrite(`{"file_path":"`+filepath.Join(filepath.Dir(root), "outside.txt")+`"}`, root); ok {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	if ok, _ := DecideWrite(`{"file_path":"`+filepath.Join(cwd, "outside.txt")+`"}`, root); ok {
 		t.Fatal("write outside workspace must be denied")
 	}
 	if ok, _ := DecideWrite(`{"file_path":"/etc/passwd"}`, root); ok {
@@ -60,7 +64,15 @@ func TestDecideWriteWorkspace(t *testing.T) {
 
 func TestDecideWriteRejectsSymlinkEscape(t *testing.T) {
 	root := t.TempDir()
-	outside := t.TempDir()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	outside, err := os.MkdirTemp(cwd, ".policy-outside-")
+	if err != nil {
+		t.Fatalf("temp dir outside workspace: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(outside) })
 	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
