@@ -55,8 +55,14 @@ current `dev` line contains breaking import/API changes, so its next release is
   estimates as well.
 - The event bus shares one core implementation between generic and reflection
   buses; transactional batches are per topic and ordered.
-- `dino/factory` closes transcripts/tracers/background managers outside the
-  factory lock (in progress; see the P0 shutdown guarantee).
+- `dino/factory` now splits session wiring into `internal/homecfg`,
+  `internal/transcript`, and `internal/memadapter` (6280 → 4755 non-test lines).
+  `CloseSession` and `Shutdown` remove entries under `f.mu` and perform slow
+  teardown outside it, so one slow session cannot block the factory and a
+  shutdown timeout cannot leave the lock held.
+- `agent/engine` splits pure helpers into `internal/stream` and
+  `internal/compact` (5016 → 4284 non-test lines) without changing its public
+  API.
 
 ### Fixed
 

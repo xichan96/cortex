@@ -13,6 +13,13 @@
 > panic、后台 shell/异步压缩生命周期、errors/token/logger/sql 加固均已完成。
 > 仍未完成：`agent/engine` 等热点拆分、`agent/providers` 改名、`agent/runtime`
 > 去留。
+>
+> 2026-12-02 P2 完成：`dino/session/proto` 拆出 `dino/session/store` 与
+> `dino/session/transport`（proto 非测试文件 12 → 10）；`agent/engine` 拆出
+> `internal/stream`、`internal/compact`（5016 → 4284 行）；`dino/factory` 拆出
+> `internal/homecfg`、`internal/transcript`、`internal/memadapter`（6280 → 4755
+> 行），`CloseSession`/`Shutdown` 改为锁内摘除、锁外 teardown。全量 race 通过，
+> 总覆盖率 66.5%，`govulncheck` 0 可达漏洞；构建工具链提升到 Go 1.26+。
 
 ---
 
