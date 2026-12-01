@@ -4,12 +4,33 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/xichan96/cortex/pkg/csync"
 )
+
+// syncBuffer is an io.Writer backed by a bytes.Buffer whose reads and writes
+// are serialized. A background command writes output from its own goroutine
+// while callers poll it via GetOutput; a plain bytes.Buffer would race.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
 
 // BackgroundShell represents a running background shell command.
 type BackgroundShell struct {
@@ -18,8 +39,8 @@ type BackgroundShell struct {
 	Args      []string
 	StartedAt time.Time
 
-	stdout  *bytes.Buffer
-	stderr  *bytes.Buffer
+	stdout  *syncBuffer
+	stderr  *syncBuffer
 	done    chan struct{}
 	cancel  context.CancelFunc
 	exitErr error
@@ -38,12 +59,12 @@ func NewBackgroundShellManager() *BackgroundShellManager {
 }
 
 // Start starts a new background shell command.
+//
+// cmd is a shell script. Any args are appended to it as quoted positional
+// words, so Start(ctx, dir, nil, "python", "script.py") runs "python script.py".
 func (m *BackgroundShellManager) Start(ctx context.Context, workingDir string, blockFuncs []BlockFunc, cmd string, args ...string) (*BackgroundShell, error) {
 	// Generate a unique ID
 	id := uuid.New().String()
-
-	// Create output buffers
-	var stdout, stderr bytes.Buffer
 
 	// Create cancellation context
 	ctx, cancel := context.WithCancel(ctx)
@@ -53,14 +74,16 @@ func (m *BackgroundShellManager) Start(ctx context.Context, workingDir string, b
 		Cmd:       cmd,
 		Args:      args,
 		StartedAt: time.Now(),
-		stdout:    &stdout,
-		stderr:    &stderr,
+		stdout:    &syncBuffer{},
+		stderr:    &syncBuffer{},
 		done:      make(chan struct{}),
 		cancel:    cancel,
 	}
 
 	// Store in map
 	m.shells.Set(id, bs)
+
+	fullCmd := joinCommand(cmd, args)
 
 	// Start execution in goroutine
 	go func() {
@@ -72,23 +95,50 @@ func (m *BackgroundShellManager) Start(ctx context.Context, workingDir string, b
 			Env:        EnvironNonInteractive(),
 		})
 
-		// Construct full command if args are provided (simple concatenation for now,
-		// but ideally shell.Exec handles single string.
-		// If 'cmd' is the full command string, we use it.
-		// If 'args' are provided, we might need to join them?
-		// Crush's implementation in `Start` takes `cmd` as the full command string usually.
-		// Let's assume `cmd` is the full script.
-		fullCmd := cmd
-		if len(args) > 0 {
-			// This is ambiguous. Let's assume cmd is the script.
-		}
-
 		// Use ExecStream to capture output
-		err := shell.ExecStream(ctx, fullCmd, &stdout, &stderr)
+		err := shell.ExecStream(ctx, fullCmd, bs.stdout, bs.stderr)
 		bs.exitErr = err
 	}()
 
 	return bs, nil
+}
+
+// joinCommand appends args to the command script as quoted words.
+func joinCommand(cmd string, args []string) string {
+	if len(args) == 0 {
+		return cmd
+	}
+	var b strings.Builder
+	b.WriteString(cmd)
+	for _, arg := range args {
+		b.WriteByte(' ')
+		b.WriteString(quoteCommandArg(arg))
+	}
+	return b.String()
+}
+
+// quoteCommandArg returns arg unchanged when it is a safe shell word, and
+// otherwise single-quotes it (POSIX style) so the interpreter sees it verbatim.
+func quoteCommandArg(arg string) string {
+	if arg == "" {
+		return "''"
+	}
+	safe := true
+	for _, r := range arg {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '-', r == '_', r == '.', r == '/', r == ':', r == '=', r == '@', r == '+', r == ',':
+		default:
+			safe = false
+		}
+		if !safe {
+			break
+		}
+	}
+	if safe {
+		return arg
+	}
+	return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
 }
 
 // Get retrieves a background shell by ID.
@@ -117,16 +167,12 @@ func (m *BackgroundShellManager) List() []*BackgroundShell {
 	return shells
 }
 
-// Cleanup removes all background shells.
+// Cleanup cancels every background shell and waits for them to exit.
 func (m *BackgroundShellManager) Cleanup() {
+	// Snapshot first: Seq2 copies the map, so concurrent Start/Get are safe.
+	shells := m.List()
+
 	var wg sync.WaitGroup
-
-	// Collect shells first to avoid concurrent map iteration issues if we delete during iteration (though csync is safe)
-	var shells []*BackgroundShell
-	for _, bs := range m.shells.Seq2() {
-		shells = append(shells, bs)
-	}
-
 	for _, shell := range shells {
 		wg.Add(1)
 		go func(bs *BackgroundShell) {
@@ -138,8 +184,11 @@ func (m *BackgroundShellManager) Cleanup() {
 	}
 	wg.Wait()
 
-	// Clear map
-	m.shells = csync.NewMap[string, *BackgroundShell]()
+	// Delete only the shells we waited for; do not replace the map field,
+	// which concurrent Get/List readers access without holding a lock.
+	for _, bs := range shells {
+		m.shells.Del(bs.ID)
+	}
 }
 
 // GetOutput returns the current output of a background shell.
