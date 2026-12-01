@@ -6,7 +6,14 @@
 # `--new-from-rev=origin/main`, so only lines introduced since main are
 # reported. Do not run it over the whole tree.
 #
-# Every exclusion below is a precise (path, linter, message) tuple for a
+# Complexity gates (gocyclo <= 15, funlen <= 80 lines, gocognit <= 20) apply to
+# new code. They were enabled after the v1.75 branch diverged from main, so the
+# findings already present on the branch are exempted: *_test.go files as a
+# documented category policy, and production functions by precise
+# (path, linter, message) rules. docs/lint-burndown.md tracks every exemption
+# and its cleanup target.
+#
+# Every other exclusion below is a precise (path, linter, message) tuple for a
 # pre-existing finding in code that this task is not allowed to edit. Remove
 # the rule once the underlying code is cleaned up.
 version: "2"
@@ -20,10 +27,21 @@ linters:
   enable:
     - bodyclose
     - errcheck
+    - funlen
+    - gocognit
     - gocritic
+    - gocyclo
     - gosec
     - revive
   settings:
+    funlen:
+      lines: 80
+      statements: 60
+      ignore-comments: true
+    gocognit:
+      min-complexity: 20
+    gocyclo:
+      min-complexity: 15
     revive:
       # Only the documentation rules. The full revive default set would
       # duplicate the baseline job and add legacy-style noise.
@@ -141,3 +159,77 @@ linters:
       - linters: [revive]
         path: '^(agent/tools/builtin/web/ssrf|session/sandbox/forward)\.go$'
         text: 'package-comments|package comment'
+
+      # ------------------------------------------------------------------
+      # Complexity gates — category exemption.
+      #
+      # gocyclo/funlen/gocognit measure production control flow. Table-driven
+      # tests and fixtures are intentionally long and branchy (54 pre-existing
+      # findings at the time the gates were enabled), so test files are exempt
+      # from these three linters only. Production code is not. Reviewed
+      # quarterly; see docs/lint-burndown.md.
+      # ------------------------------------------------------------------
+      - linters: [funlen]
+        path: '_test\.go$'
+      - linters: [gocognit]
+        path: '_test\.go$'
+      - linters: [gocyclo]
+        path: '_test\.go$'
+
+      # ------------------------------------------------------------------
+      # Complexity gates — precise pre-existing production findings.
+      # These functions predate the gates (they are already on the v1.75
+      # branch); each rule is pinned to the exact function name so new
+      # complexity in the same file is still reported.
+      # ------------------------------------------------------------------
+      - linters: [funlen]
+        path: '^session/factory/factory\.go$'
+        text: "Function 'New' is too long"
+      - linters: [funlen]
+        path: '^session/factory/session\.go$'
+        text: "Function '(CreateSession|wrapSessionTools)' (is too long|has too many statements)"
+      - linters: [funlen]
+        path: '^agent/engine/execution_messages\.go$'
+        text: "Function 'prepareMessages' is too long"
+      - linters: [funlen]
+        path: '^session/store/sqlite\.go$'
+        text: "Function 'Append' is too long"
+      - linters: [gocognit]
+        path: '^agent/conversation/export\.go$'
+        text: 'renderMessageMarkdown'
+      - linters: [gocognit]
+        path: '^agent/engine/execution_messages\.go$'
+        text: '(prepareMessages|repairLLMMessageToolOrdering|repairToolPairing)'
+      - linters: [gocognit]
+        path: '^agent/engine/internal/compact/compaction\.go$'
+        text: 'TrimOlderImageParts'
+      - linters: [gocognit]
+        path: '^agent/extensions/scheduler/service\.go$'
+        text: 'newAgentEngine'
+      - linters: [gocognit]
+        path: '^scripts/check-godoc\.go$'
+        text: '(scanPackage|undocumentedTopLevel)'
+      - linters: [gocognit]
+        path: '^session/factory/internal/memadapter/memadapter\.go$'
+        text: 'SaveContext'
+      - linters: [gocognit]
+        path: '^session/factory/session\.go$'
+        text: 'wrapSessionTools'
+      - linters: [gocognit]
+        path: '^session/store/sqlite\.go$'
+        text: 'Append'
+      - linters: [gocyclo]
+        path: '^agent/conversation/export\.go$'
+        text: 'renderMessageMarkdown'
+      - linters: [gocyclo]
+        path: '^agent/engine/execution_messages\.go$'
+        text: '(prepareMessages|repairLLMMessageToolOrdering)'
+      - linters: [gocyclo]
+        path: '^session/factory/session\.go$'
+        text: 'wrapSessionTools'
+      - linters: [gocyclo]
+        path: '^session/store/sqlite\.go$'
+        text: 'Append'
+      - linters: [gocyclo]
+        path: '^session/statedir/statedir\.go$'
+        text: 'MigrateLegacy'
