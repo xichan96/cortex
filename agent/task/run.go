@@ -3,7 +3,7 @@
 // quota and cleanup remain host concerns.
 //
 // The package is L2: it owns the narrow Manager interface, the neutral event
-// and outbound-message DTOs, and never imports dino or agentapi. Adapters such
+// and outbound-message DTOs, and never imports session or agentapi. Adapters such
 // as agentapi.TaskManager implement Manager by translating their protocol DTOs.
 package task
 

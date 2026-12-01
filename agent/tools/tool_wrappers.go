@@ -14,7 +14,7 @@ import (
 // Generic tool wrappers shared by L2 subagent composition and L3 hosts.
 //
 // These wrappers only depend on agent/types, so they belong to the mechanism
-// layer. dino/tools re-exports them for compatibility with existing callers.
+// layer. session/tools re-exports them for compatibility with existing callers.
 
 // nonFatalTool prevents tool execution errors from terminating the agent loop.
 // Instead, it returns the error as part of the tool result so the LLM can see it and correct.

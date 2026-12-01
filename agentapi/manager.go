@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	cortexsession "github.com/xichan96/cortex/dino/session"
-	"github.com/xichan96/cortex/dino/session/proto"
-	"github.com/xichan96/cortex/dino/session/runtime"
+	"github.com/xichan96/cortex/session"
+	"github.com/xichan96/cortex/session/proto"
+	"github.com/xichan96/cortex/session/runtime"
 )
 
 // Manager is the generic conversation runtime used by the server package. It
@@ -521,12 +521,12 @@ func (m *Manager) ClearMemory(ctx context.Context, userID, convID string) error 
 // CompactRuntime is implemented by runtimes that can compact their context on
 // demand. The manager uses it for the manual /compact path.
 type CompactRuntime interface {
-	Compact(ctx context.Context, instructions string) (*cortexsession.CompactResult, error)
+	Compact(ctx context.Context, instructions string) (*session.CompactResult, error)
 }
 
 // CompactConversation compacts the conversation context. A live runtime is
 // created on demand, so manual compaction works after a process restart too.
-func (m *Manager) CompactConversation(ctx context.Context, userID, convID, instructions string) (*cortexsession.CompactResult, error) {
+func (m *Manager) CompactConversation(ctx context.Context, userID, convID, instructions string) (*session.CompactResult, error) {
 	conv, err := m.opts.Store.GetConversation(ctx, userID, convID)
 	if err != nil {
 		return nil, err

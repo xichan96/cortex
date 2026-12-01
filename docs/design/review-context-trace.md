@@ -1,3 +1,5 @@
+> 历史文档：包名已迁移（dino/* → session/*），文中旧路径与旧 API 名称仅作历史记录，不再逐条改写。
+
 # 评审报告：context-trace（上下文存储 + Trace 事件日志）
 
 - 被评设计：`docs/design/context-trace.md`（commit d130818）

@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/xichan96/cortex/agent/types"
-	"github.com/xichan96/cortex/dino/session"
-	"github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/session"
+	"github.com/xichan96/cortex/session/proto"
 )
 
 type runtimeStore struct {

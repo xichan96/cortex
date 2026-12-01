@@ -17,7 +17,7 @@ type SessionSpillWriter struct {
 	Dir string
 	// SessionKey maps a pipeline Call.SessionID to the spill directory name.
 	// nil uses the id as-is. Hosts use it to strip prefixes (for example a
-	// task:<id> dino session key).
+	// task:<id> session session key).
 	SessionKey func(sessionID string) string
 	// Remote reports sessions whose tools execute outside the host. When true
 	// Spill returns an error instead of writing an unreachable local path.

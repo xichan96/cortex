@@ -22,7 +22,7 @@ import (
 const (
 	// DefaultMaxConcurrentPerSession 每会话同时运行的子代理上限。
 	DefaultMaxConcurrentPerSession = 3
-	// DefaultTaskTimeout 单个子代理任务的墙钟上限（对齐 dino spawn watchdog）。
+	// DefaultTaskTimeout 单个子代理任务的墙钟上限（对齐 session spawn watchdog）。
 	DefaultTaskTimeout = 3 * time.Minute
 	// DefaultWaitTimeout action=wait 默认阻塞时长。
 	DefaultWaitTimeout = 30 * time.Second

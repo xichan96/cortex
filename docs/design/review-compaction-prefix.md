@@ -1,3 +1,5 @@
+> 历史文档：包名已迁移（dino/* → session/*），文中旧路径与旧 API 名称仅作历史记录，不再逐条改写。
+
 # 评审：Compaction 前缀保留（P3.1 · prompt caching Step 4）
 
 > 被评文档：`docs/design/compaction-prefix.md`（2026-08-29）

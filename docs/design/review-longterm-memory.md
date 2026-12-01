@@ -1,3 +1,5 @@
+> 历史文档：包名已迁移（dino/* → session/*），文中旧路径与旧 API 名称仅作历史记录，不再逐条改写。
+
 # 深度技术评审：长期记忆系统接线方案
 
 > 评审对象：`docs/design/longterm-memory.md`（worktree `review-longterm-mem`）

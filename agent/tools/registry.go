@@ -114,7 +114,7 @@ func (r *Registry) GetDeferred() []types.Tool {
 
 // GetDeferredTool returns a single deferred tool by name. It is used by the
 // tool_search index build and by tests; the runtime discover path uses the
-// per-session pre-wrapped cache instead (see dino/factory.go sessionDeferredTools).
+// per-session pre-wrapped cache instead (see session/factory.go sessionDeferredTools).
 func (r *Registry) GetDeferredTool(name string) (types.Tool, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

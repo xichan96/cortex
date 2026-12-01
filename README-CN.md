@@ -33,7 +33,7 @@ CORTEX 旨在融合轻量级框架的易用性与 Go 语言的稳健性能。它
 
 设计理念上，CORTEX 侧重于轻量化和易集成性。针对无需复杂流程编排的场景，CORTEX 摒弃了繁重的依赖和配置负担，在保留核心 Agent 能力的同时，大幅降低了集成门槛和资源占用，是构建高效、嵌入式 AI 应用的理想选择。
 
-**`agent` 与 Dino**：**`agent`**（`github.com/xichan96/cortex/agent`）是基础用法——不需要复杂多轮对话与「模型自动决策并连续调用工具」时，直接集成进业务项目即可：例如单次调用生成报告、摘要、抽取、分类、结构化输出等，用 `engine` + `model` + 可选工具，不必引入 Dino。**Dino**（`github.com/xichan96/cortex/dino`）是高级用法——面向多轮对话、自动决策并多步工具调用的**智能体**（助手、IDE Agent、客服机器人等），并叠加上下文隔离、预算、审批、事件观测等治理能力。
+**`agent` 与 `session`**：**`agent`**（`github.com/xichan96/cortex/agent`）是基础用法——不需要复杂多轮对话与「模型自动决策并连续调用工具」时，直接集成进业务项目即可：例如单次调用生成报告、摘要、抽取、分类、结构化输出等，用 `engine` + `model` + 可选工具，不必引入会话栈。**`session`**（`github.com/xichan96/cortex/session`）是高级用法——面向多轮对话、自动决策并多步工具调用的**智能体**（助手、IDE Agent、客服机器人等），并叠加上下文隔离、预算、审批、事件观测等治理能力。**Dino** 是构建在该会话栈之上的助手产品。
 
 ## 特性
 
@@ -47,7 +47,7 @@ CORTEX 旨在融合轻量级框架的易用性与 Go 语言的稳健性能。它
 - **灵活配置**：提供细粒度的配置选项，满足对 Agent 行为的精准控制需求。
 - **高并发工具调用**：支持并行执行多个工具调用，显著提升任务处理效率。
 - **企业级错误处理**：内置完善的错误重试与降级机制，确保系统稳健运行。
-- **Dino 生产编排**：多会话隔离、实时事件订阅、Token/工具/时间预算、循环检测、危险工具审批、优先任务队列、计划模式与子代理；会话快照保存/恢复（消息窗口、用量、记忆压缩轮次计数）；YAML 记忆调优（`max_budget_tokens`、`compact_after_turns`）及可选子代理结果回灌父会话记忆；内置工具与 MCP、Skills 集成。
+- **会话栈生产编排**（Dino 的底座）：多会话隔离、实时事件订阅、Token/工具/时间预算、循环检测、危险工具审批、优先任务队列、计划模式与子代理；会话快照保存/恢复（消息窗口、用量、记忆压缩轮次计数）；YAML 记忆调优（`max_budget_tokens`、`compact_after_turns`）及可选子代理结果回灌父会话记忆；内置工具与 MCP、Skills 集成。
 
 ## 架构概述
 
@@ -57,7 +57,7 @@ Cortex 采用模块化架构设计，核心组件如下：
 
 ```
 cortex/
-├── agent/             # L2：核心 agent 框架（不依赖 dino/agentapi）
+├── agent/             # L2：核心 agent 框架（不依赖 session/agentapi）
 │   ├── engine/        # Agent 循环、工具调度、压缩
 │   ├── model/         # LLM provider（OpenAI-compatible、Anthropic）
 │   ├── memory/        # 记忆接口、召回与存储
@@ -69,14 +69,13 @@ cortex/
 │   ├── workspace/ execution/ conversation/  # 工作区、执行面、会话逻辑
 │   ├── runtime/       # 传输中性的运行时（stdio RPC、HTTP/WS）
 │   └── types/ utils/ home/ extensions/ subagent/ task/
-├── dino/              # L3：会话栈
+├── session/           # L3：会话栈
 │   ├── factory/ client/ config/  # Factory、宿主 Client、配置
-│   ├── session/       # Session + 协议/运行时
+│   ├── proto/ store/ transport/ runtime/  # 协议、持久化、传输
 │   ├── agent/         # 子代理编排
 │   ├── chatstore/ mem/ # 会话历史与长期记忆
 │   ├── tools/ permission/ policy/ sandbox/
-│   ├── queue/ trace/ task/ verify/
-│   └── facade.go      # 向后兼容的别名/转发
+│   └── queue/ trace/ task/ verify/
 ├── agentapi/          # L4：会话协议服务（HTTP/WS、Manager、自动压缩）
 ├── pkg/               # L1：基础库（errors、eventbus、logger、shell、sandbox、tokencount）
 └── examples/          # 示例应用程序
@@ -139,7 +138,7 @@ func main() {
 ```
 
 单个 `AgentEngine` 同一时刻只执行一个 turn（`Execute`/`ExecuteStream` 使用
-`isRunning` CAS）。并发会话请每个会话创建一个引擎；Dino 已按 session 这么做。
+`isRunning` CAS）。并发会话请每个会话创建一个引擎；会话栈已按 session 这么做。
 
 ### 运行示例
 
@@ -148,7 +147,7 @@ Cortex 是库优先项目，不再内置运行时 CLI 或独立 HTTP 服务
 
 ```bash
 go run ./examples/basic     # 最小 agent 循环
-go run ./examples/dino      # dino 会话、预算、审批
+go run ./examples/session   # 会话、预算、审批
 go run ./examples/skills    # 动态技能
 go run ./examples/scheduler # 定时智能体任务
 go run ./examples/agentapi  # 内存存储的 HTTP/WS 服务
@@ -161,7 +160,7 @@ LLM runtime factory 与宿主系统提示词；鉴权、provider 配置和产品
 
 ### `agent` 包（基础）
 
-不依赖 Dino 时，`agent` 即完整基础层：LLM、引擎、工具与记忆等积木，适合单次或浅层调用、自行编排请求生命周期。典型场景是管道里「调一次模型（+ 可选工具）出结果」，而非长会话里由模型反复选工具。下面 LLM 示例属于该路径。
+不需要会话栈时，`agent` 即完整基础层：LLM、引擎、工具与记忆等积木，适合单次或浅层调用、自行编排请求生命周期。典型场景是管道里「调一次模型（+ 可选工具）出结果」，而非长会话里由模型反复选工具。下面 LLM 示例属于该路径。
 
 ### LLM 集成
 
@@ -204,12 +203,12 @@ llmProvider, _ = model.NewEngineProvider(ap, am, model.EngineOptions{})
 
 <p align="center"><img src="docs/images/dino.png" alt="dino" width="120" /></p>
 
-[Dino](dino/README-CN.md) 用于构建**智能体产品**：多轮对话、模型根据上下文**自动决定是否调用工具、调用哪几个、如何衔接多步**，并在长会话中持续迭代；同时满足多用户、多会话、预算与审批等上线要求。底层仍依赖 `agent` 的执行能力，由 **`dino` 管会话生命周期、观测面与风控面**。
+**[`session` 会话栈](session/README-CN.md)**（Dino 产品的底座）用于构建**智能体产品**：多轮对话、模型根据上下文**自动决定是否调用工具、调用哪几个、如何衔接多步**，并在长会话中持续迭代；同时满足多用户、多会话、预算与审批等上线要求。底层仍依赖 `agent` 的执行能力，由 **`session` 管会话生命周期、观测面与风控面**。
 
 ### 定位
 
 - **`agent`**：基础集成；单请求/批处理、单次生成报告类任务、简单 API；组件含 LLM Provider、Engine、Skills、记忆 Provider、hooks、内置工具。
-- **`dino`**：智能体形态；多轮 + 自动工具决策与执行闭环；含 `NewDinoFactory` / `NewClient` / `Session`、事件总线（`bus`）、`DefinedTool` 与工具回调、按工具超时与全局预算、循环检测、白名单/黑名单与审批、SQLite 记忆、子代理与 Manager、可选 `queue` 批处理与 Planner。
+- **`session`**：智能体形态；多轮 + 自动工具决策与执行闭环；含 `factory.New` / `client.NewClient` / `Session`、事件总线（`bus`）、`DefinedTool` 与工具回调、按工具超时与全局预算、循环检测、白名单/黑名单与审批、SQLite 记忆、子代理与 Manager、可选 `queue` 批处理与 Planner。
 
 ### 会话与可观测性
 
@@ -234,7 +233,7 @@ llmProvider, _ = model.NewEngineProvider(ap, am, model.EngineOptions{})
 ### 最小用法
 
 ```Bash
-go get github.com/xichan96/cortex/dino
+go get github.com/xichan96/cortex/session
 ```
 
 ```go
@@ -243,26 +242,28 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/xichan96/cortex/dino"
+	"github.com/xichan96/cortex/session/client"
+	"github.com/xichan96/cortex/session/config"
+	"github.com/xichan96/cortex/session/factory"
 )
 
 func main() {
-	cfg := dino.DefaultConfig()
+	cfg := config.DefaultConfig()
 	cfg.Provider.APIKey = "your-api-key"
 	cfg.WorkspaceRoot = "/path/to/workspace"
 
-	factory, err := dino.NewDinoFactory(cfg)
+	f, err := factory.New(cfg)
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer f.Shutdown(context.Background())
 
-	client := dino.NewClient(factory)
-	session, err := client.CreateSession(context.Background(), "sid-1")
+	c := client.NewClient(f)
+	sess, err := c.CreateSession(context.Background(), "sid-1")
 	if err != nil {
 		log.Fatal(err)
 	}
-	ev, err := session.SendAndWait(context.Background(), "列出当前目录")
+	ev, err := sess.SendAndWait(context.Background(), "列出当前目录")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -270,7 +271,7 @@ func main() {
 }
 ```
 
-完整配置项、队列、子代理与事件类型见 [dino/README-CN.md](dino/README-CN.md)；可运行示例：[examples/dino](examples/dino)。
+完整配置项、队列、子代理与事件类型见 [session/README-CN.md](session/README-CN.md)；可运行示例：[examples/session](examples/session)。
 
 ## 工具生态
 
@@ -392,7 +393,7 @@ agentEngine.SetMemory(context.Background(), memory)
 
 - [版本摘要（英文）](docs/RELEASE_SUMMARY.md)：近期记忆、技能、工具与 Dino 变更说明。
 - [Basic Example](examples/basic): 基础用法演示。
-- [Dino Example](examples/dino): Dino 高级编排（会话、预算、工具审批）。
+- [Session Example](examples/session): Dino 高级编排（会话、预算、工具审批）。
 - [Agent Skills](examples/skills): 动态加载和使用 Agent 技能。
 - [Task Scheduling](examples/xcron): 使用 xcron 进行任务调度。
 
@@ -405,7 +406,7 @@ agentEngine.SetMemory(context.Background(), memory)
 - `agent/runtime.Server`：stdin/stdout 上的 JSONL RPC，供终端/JSONL 传输使用。
 - `agent/runtime/gateway`：HTTP/SSE + WebSocket（`/rpc`、`/events`、`/ws`、
   `/health`），以及可选的 `/ui/*` 审批转接，可挂载任意 `runtime.Runtime`
-  实现（例如 `dino.SessionRuntime`）。
+  实现（例如 `session.SessionRuntime`）。
 
 ## 贡献
 

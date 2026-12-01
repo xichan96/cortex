@@ -6,7 +6,7 @@ import (
 	"time"
 
 	cortextypes "github.com/xichan96/cortex/agent/types"
-	"github.com/xichan96/cortex/dino/session"
+	"github.com/xichan96/cortex/session"
 )
 
 // DefaultAutoCompactThresholdTokens is the token threshold used when the host
@@ -34,7 +34,7 @@ type AutoCompactConfig struct {
 }
 
 // AutoCompactSession is what AutoCompactor needs from a session. The concrete
-// dino *session.Session implements it.
+// session *session.Session implements it.
 type AutoCompactSession interface {
 	Context() context.Context
 	GetMemory() cortextypes.MemoryProvider

@@ -12,7 +12,7 @@ import (
 	"github.com/xichan96/cortex/agent/types"
 )
 
-// fakeManager implements Manager without any dino/agentapi dependency.
+// fakeManager implements Manager without any session/agentapi dependency.
 type fakeManager struct {
 	events  []Event
 	stream  chan Event // when non-nil, Subscribe returns it instead of events

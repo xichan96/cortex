@@ -23,7 +23,7 @@ import (
 //     For an assistant anchor, rows up to the next protocol row are copied, so
 //     that turn is complete. With no anchor, all memory rows are copied.
 //   - When the anchor is a user message, that message is also written as one
-//     synthetic memory row in dino's `Input: {...}` format, so the next turn on
+//     synthetic memory row in session's `Input: {...}` format, so the next turn on
 //     the branch can see it.
 //
 // What is not copied:
@@ -223,7 +223,7 @@ func memoryBoundary(rows []Message, anchor *Message) string {
 }
 
 // appendForkedUserContext writes the anchor user message as a memory row in the
-// same shape dino's memory adapter uses.
+// same shape session's memory adapter uses.
 func appendForkedUserContext(ctx context.Context, store Store, sessionID string, anchor *Message) error {
 	parts := unrollParts(anchor.Parts)
 	text := anchor.Content

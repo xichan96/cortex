@@ -2,7 +2,7 @@
 //
 // It shows the full injection surface: an in-memory ConversationStore, an
 // echo RuntimeFactory (no LLM key needed), a system-prompt callback and the
-// HTTP/WS routes. Replace echoRuntime with a dino-backed runtime in a real
+// HTTP/WS routes. Replace echoRuntime with a session-backed runtime in a real
 // product.
 package main
 
@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/xichan96/cortex/agentapi"
-	"github.com/xichan96/cortex/dino/session"
-	proto "github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/session"
+	proto "github.com/xichan96/cortex/session/proto"
 )
 
 func main() {
@@ -56,7 +56,7 @@ func main() {
 }
 
 // echoFactory creates one echo runtime per conversation. A real host returns a
-// dino session configured with its provider, tools and system prompt.
+// session session configured with its provider, tools and system prompt.
 type echoFactory struct {
 	mu sync.Mutex
 	by map[string]*echoRuntime

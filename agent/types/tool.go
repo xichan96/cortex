@@ -38,8 +38,8 @@ func (e *FatalToolError) FatalToolErrorKind() {}
 // as FATAL (F3/P4.2): an error that cannot be fixed by retrying the same input,
 // so it must surface to the engine and unwind the iteration instead of being fed
 // back to the model as a recoverable {ok:false} result. Engine code recognizes
-// fatal errors via FatalToolErrorKindOf/IsFatalToolError without importing dino;
-// dino/tools errors (ApprovalRejectedError, LoopDetectedError) implement it so a
+// fatal errors via FatalToolErrorKindOf/IsFatalToolError without importing session;
+// session/tools errors (ApprovalRejectedError, LoopDetectedError) implement it so a
 // user veto or a loop also short-circuits the errgroup like a schema failure.
 //
 // Errors that are NOT fatal but still carry error codes (EC_TOOL_INPUT_ERROR,
@@ -64,7 +64,7 @@ func FatalToolErrorKindOf(err error) FatalToolErrorKind {
 
 // IsFatalToolError reports whether err is a fatal tool error. The schema
 // validation failure at agent_execution.go:407 is already wrapped in
-// FatalToolError; dino-side veto/loop errors implement FatalToolErrorKind.
+// FatalToolError; session-side veto/loop errors implement FatalToolErrorKind.
 func IsFatalToolError(err error) bool {
 	return FatalToolErrorKindOf(err) != nil
 }

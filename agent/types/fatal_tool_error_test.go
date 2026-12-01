@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// fatalStub implements FatalToolErrorKind to simulate the dino-side fatal errors
-// (ApprovalRejectedError / LoopDetectedError) without importing dino/tools.
+// fatalStub implements FatalToolErrorKind to simulate the session-side fatal errors
+// (ApprovalRejectedError / LoopDetectedError) without importing session/tools.
 type fatalStub struct{ msg string }
 
 func (e *fatalStub) Error() string       { return e.msg }
@@ -52,7 +52,7 @@ func TestIsFatalToolError_Recoverable(t *testing.T) {
 }
 
 // TestFatalToolErrorKind_ExternalType verifies a type implementing
-// FatalToolErrorKind (like dino's veto/loop errors) is classified as fatal.
+// FatalToolErrorKind (like session's veto/loop errors) is classified as fatal.
 func TestFatalToolErrorKind_ExternalType(t *testing.T) {
 	if !IsFatalToolError(&fatalStub{msg: "user veto"}) {
 		t.Fatal("a FatalToolErrorKind implementer should be fatal")

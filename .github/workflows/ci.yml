@@ -34,12 +34,12 @@ jobs:
         run: go vet ./...
 
       # Enforce docs/design/package-layout.md: L1 pkg must not depend on L2
-      # agent, and L2 agent must not depend on L3 dino or L4 agentapi.
+      # agent, and L2 agent must not depend on L3 session or L4 agentapi.
       - name: Check layer boundaries
         run: |
           fail=0
-          if go list -deps ./agent/... | grep -q 'github.com/xichan96/cortex/dino'; then
-            echo "::error::agent (L2) must not import dino (L3)"
+          if go list -deps ./agent/... | grep -q 'github.com/xichan96/cortex/session'; then
+            echo "::error::agent (L2) must not import session (L3)"
             fail=1
           fi
           if go list -deps ./agent/... | grep -q 'github.com/xichan96/cortex/agentapi'; then
@@ -208,4 +208,4 @@ jobs:
         run: |
           go test ./agent/model -run '^$' -fuzz=FuzzParseToolArguments -fuzztime=20s
           go test ./agent/tools/parser -run '^$' -fuzz=FuzzJSONSchemaParserParse -fuzztime=20s
-          go test ./dino/session/proto -run '^$' -fuzz=FuzzParseImageDataURL -fuzztime=20s
+          go test ./session/proto -run '^$' -fuzz=FuzzParseImageDataURL -fuzztime=20s

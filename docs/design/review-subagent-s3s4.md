@@ -1,3 +1,5 @@
+> 历史文档：包名已迁移（dino/* → session/*），文中旧路径与旧 API 名称仅作历史记录，不再逐条改写。
+
 # 子代理 S3/S4 设计评审报告
 
 > 被评文档：`docs/design/subagent-s3s4.md`（P3.3 子代理 S3 mailbox+spawn/wait+notifier，S4 B2 turn 唤醒）

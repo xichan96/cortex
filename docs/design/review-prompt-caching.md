@@ -1,3 +1,5 @@
+> 历史文档：包名已迁移（dino/* → session/*），文中旧路径与旧 API 名称仅作历史记录，不再逐条改写。
+
 # Prompt Caching 落地方案 · 深度技术评审
 
 > 评审对象：`docs/design/prompt-caching.md`（分支 `opt-prompt-caching`，2026-08-28）

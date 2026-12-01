@@ -9,7 +9,7 @@ import (
 )
 
 // fakeBackend records calls and returns canned results. It replaces the old
-// dino-backed implementation so the L2 manager can be tested without L3.
+// session-backed implementation so the L2 manager can be tested without L3.
 type fakeBackend struct {
 	result     *Result
 	execErr    error

@@ -18,7 +18,7 @@ import (
 // SentinelQuestionResult is the structured payload QuestionTool.Execute returns
 // when no interactive asker is installed for the turn. Instead of hard-erroring
 // it reports that the question must be surfaced to the user and that the agent
-// loop should not continue waiting on a result it cannot produce. dino's runner
+// loop should not continue waiting on a result it cannot produce. session's runner
 // detects this shape and emits an EventTypeQuestion; the answer arrives as a
 // fresh user input (legacy halt-and-reflow mode).
 //

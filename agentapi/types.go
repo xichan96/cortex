@@ -1,5 +1,5 @@
 // Package sessionapi is the reusable conversation/message HTTP and WebSocket
-// layer. It sits above dino: hosts inject persistence, an LLM runtime factory,
+// layer. It sits above session: hosts inject persistence, an LLM runtime factory,
 // system prompts and optional product extensions, while the wire contract and
 // conversation state machine stay in cortex.
 package agentapi
@@ -7,7 +7,7 @@ package agentapi
 import (
 	"time"
 
-	"github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/session/proto"
 )
 
 // Conversation is the host-visible conversation metadata. Product-only fields

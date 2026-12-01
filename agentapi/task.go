@@ -10,7 +10,7 @@ import (
 
 	"github.com/xichan96/cortex/agent/task"
 	"github.com/xichan96/cortex/agent/types"
-	sessionproto "github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/session/proto"
 )
 
 // ErrUnsupportedTaskPart is returned when a task message part cannot be
@@ -27,7 +27,7 @@ type taskRuntime interface {
 
 // TaskManager adapts a conversation runtime to task.Manager. It is the L4
 // boundary that converts protocol DTOs into the neutral types L2 understands,
-// keeping agent/task free of dino and agentapi imports.
+// keeping agent/task free of session and agentapi imports.
 type TaskManager struct {
 	inner taskRuntime
 }

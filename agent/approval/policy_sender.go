@@ -111,7 +111,7 @@ func (r *decisionRegistry) clearSession(sessionID string) {
 	r.mu.Unlock()
 }
 
-// PolicySender implements dino's ApprovalSender contract with the two modes
+// PolicySender implements session's ApprovalSender contract with the two modes
 // hosts usually need:
 //
 //   - manual: record the request and wait for Answer (a human decision);
@@ -235,7 +235,7 @@ func (p *PolicySender) Answer(requestID string, approved bool) bool {
 	return true
 }
 
-// SendToolApprovalRequest implements dino.ApprovalSender.
+// SendToolApprovalRequest implements session.ApprovalSender.
 //
 // Manual mode only records the request; auto mode decides immediately. An
 // unattended session is auto-decided even under a global manual mode so it
@@ -285,5 +285,5 @@ func (p *PolicySender) SendToolApprovalRequest(sessionID, requestID, toolName, a
 	}
 }
 
-// SendToolApprovalResponse implements dino.ApprovalSender.
+// SendToolApprovalResponse implements session.ApprovalSender.
 func (p *PolicySender) SendToolApprovalResponse(string, string, string, bool) {}

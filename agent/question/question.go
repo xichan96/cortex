@@ -111,7 +111,7 @@ type Request struct {
 	Questions []Spec
 }
 
-// Asker is implemented by hosts (dino session, bridges) that can present a
+// Asker is implemented by hosts (session session, bridges) that can present a
 // question and wait for the answer inside the current turn. Ask must honor ctx
 // cancellation and must never block forever without a timeout/cancel path.
 type Asker interface {

@@ -6,8 +6,8 @@ import (
 	"github.com/xichan96/cortex/agent/types"
 )
 
-// 子代理委派树路径（单层）。与 dino/agent 的 RootAgentPath 保持一致的形态，
-// 但这层不依赖 dino，宿主可独立消费。
+// 子代理委派树路径（单层）。与 session/agent 的 RootAgentPath 保持一致的形态，
+// 但这层不依赖 session，宿主可独立消费。
 const RootAgentPath = "/root"
 
 // RootAgent 返回根代理路径。
@@ -16,7 +16,7 @@ func RootAgent() string { return RootAgentPath }
 // AgentPath 返回某个子代理在委派树中的路径（/root/<agent>）。
 func AgentPath(agent string) string { return RootAgentPath + "/" + agent }
 
-// 信封终态。与 dino/agent.DelegateResult.Status 对齐。
+// 信封终态。与 session/agent.DelegateResult.Status 对齐。
 const (
 	StatusCompleted = "completed"
 	StatusError     = "error"
@@ -39,7 +39,7 @@ type Result struct {
 
 // Envelope 是 delegate_to_agent 的结构化返回信封。
 //
-// 字段与 dino/agent.DelegateResult 的 JSON 形态一致，便于宿主平滑替换。
+// 字段与 session/agent.DelegateResult 的 JSON 形态一致，便于宿主平滑替换。
 type Envelope struct {
 	Agent        string      `json:"agent"`
 	TaskID       string      `json:"task_id"`
@@ -58,7 +58,7 @@ type Envelope struct {
 // EnvelopeFromResult 把执行结果折叠进信封。
 //
 // err 非 nil 时返回 Status=error 的错误态信封（错误折叠进信封，模型可见），
-// 与 dino 的 DelegateResultFromResult 语义一致。
+// 与 session 的 DelegateResultFromResult 语义一致。
 func EnvelopeFromResult(agentName string, result *Result, err error) *Envelope {
 	if err != nil {
 		return &Envelope{

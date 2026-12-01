@@ -51,9 +51,9 @@ changelog migration note.
 
 | Package | Purpose |
 |---|---|
-| `dino` (root facade) | Host-facing session facade and config aliases |
-| `dino/client`, `dino/factory`, `dino/session` | Session stack |
-| `dino/chatstore` | Chat history providers |
+| `session` | Session type, event model and lifecycle |
+| `session/client`, `session/factory`, `session/config` | Session stack |
+| `session/chatstore` | Chat history providers |
 | `agent/skills`, `agent/memory`, `agent/home`, `agent/transcript` | Host-facing agent capabilities |
 | `agent/execution`, `agent/context`, `agent/conversation` | Execution plane and context assembly |
 | `pkg/tokencount`, `pkg/errors`, `pkg/logger` | Small shared contracts |
@@ -65,15 +65,15 @@ No compatibility promise. May change or disappear in any release; pin a commit
 if you depend on it.
 
 `agent/runtime`, `agent/runtime/gateway`, `agent/extensions`,
-`agent/extensions/scheduler`, `agent/subagent`, `dino/agent`,
-`dino/session/proto`, `dino/session/store`, `dino/session/transport`,
-`dino/trace`, `dino/mem`, `dino/task`, `dino/verify`, `dino/queue`,
+`agent/extensions/scheduler`, `agent/subagent`, `session/agent`,
+`session/proto`, `session/store`, `session/transport`,
+`session/trace`, `session/mem`, `session/task`, `session/verify`, `session/queue`,
 `pkg/memkit`, `cmd/trace-replay`.
 
 ### Internal / not importable
 
 New implementation packages must live under `internal/` (for example
-`agent/engine/internal/...`, `dino/factory/internal/...`). Consumers cannot
+`agent/engine/internal/...`, `session/factory/internal/...`). Consumers cannot
 import these packages; they exist to keep the Stable surface small.
 
 ## Deprecation policy

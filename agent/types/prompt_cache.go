@@ -51,7 +51,7 @@ func DefaultPromptCacheOptions() PromptCacheOptions {
 //
 // The getter lets the engine merge AgentConfig.PromptCaching (Enabled) onto
 // whatever sub-field options the provider was already configured with (e.g.
-// dino's PromptCachingConfig overrides), instead of rebuilding from defaults
+// session's PromptCachingConfig overrides), instead of rebuilding from defaults
 // and silently dropping them.
 type PromptCacheConfigurer interface {
 	SetPromptCacheOptions(PromptCacheOptions)

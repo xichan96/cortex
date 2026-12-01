@@ -44,7 +44,7 @@ linters:
       # websocket.Dial returns an *http.Response only for the handshake; its
       # body belongs to the upgraded connection and must not be closed.
       - linters: [bodyclose]
-        path: '^dino/session/transport/ws_test\.go$'
+        path: '^session/transport/ws_test\.go$'
         text: 'response body must be closed'
 
       # Hook callbacks are best-effort: an error is logged/handled inside the
@@ -58,22 +58,22 @@ linters:
 
       # Test fixtures close/shut down best-effort.
       - linters: [errcheck]
-        path: '^dino/chatstore/admin/admin_test\.go$'
+        path: '^session/chatstore/admin/admin_test\.go$'
         text: 'Error return value of .*db\.Close'
       - linters: [errcheck]
-        path: '^dino/chatstore/sqlite_extra_test\.go$'
+        path: '^session/chatstore/sqlite_extra_test\.go$'
         text: 'Error return value of .*(db|brokenDB)\.Close'
       - linters: [errcheck]
-        path: '^dino/factory/internal/transcript/transcript_test\.go$'
+        path: '^session/factory/internal/transcript/transcript_test\.go$'
         text: 'Error return value of .*log\.Close'
       - linters: [errcheck]
-        path: '^dino/factory/lifecycle_test\.go$'
+        path: '^session/factory/lifecycle_test\.go$'
         text: 'Error return value of .*factory\.Shutdown'
       - linters: [errcheck]
-        path: '^dino/session/store/sqlite_test\.go$'
+        path: '^session/store/sqlite_test\.go$'
         text: 'Error return value of .*s2?\.Close'
       - linters: [errcheck]
-        path: '^dino/session/transport/ws_test\.go$'
+        path: '^session/transport/ws_test\.go$'
         text: 'Error return value of .*conn\.Close'
       - linters: [errcheck]
         path: '^pkg/eventbus/eventbus_safety_test\.go$'
@@ -87,7 +87,7 @@ linters:
         path: '^agent/engine/execution_(stream|tools)\.go$'
         text: 'G104'
       - linters: [gosec]
-        path: '^dino/chatstore/sqlite_extra_test\.go$'
+        path: '^session/chatstore/sqlite_extra_test\.go$'
         text: 'G104'
       - linters: [gosec]
         path: '^pkg/eventbus/eventbus_safety_test\.go$'
@@ -99,18 +99,18 @@ linters:
       # Tests create permissive temporary fixtures to exercise permission
       # handling; the mode is the input under test, not a production default.
       - linters: [gosec]
-        path: '^(agent/tools/builtin/fs/common_test|dino/chatstore/admin/admin_test|dino/chatstore/sqlite_extra_test|dino/factory/internal/homecfg/home_test|pkg/file/path_test|dino/verify/shell_test)\.go$'
+        path: '^(agent/tools/builtin/fs/common_test|session/chatstore/admin/admin_test|session/chatstore/sqlite_extra_test|session/factory/internal/homecfg/home_test|pkg/file/path_test|session/verify/shell_test)\.go$'
         text: 'G30[16]'
 
       # Pre-existing 0755 directory mode in the factory home bootstrap.
       - linters: [gosec]
-        path: '^dino/factory/lifecycle\.go$'
+        path: '^session/factory/lifecycle\.go$'
         text: 'G301'
 
       # Legacy purity/structure findings in code scheduled for the next
       # cleanup round.
       - linters: [gocritic]
-        path: '^dino/factory/session\.go$'
+        path: '^session/factory/session\.go$'
         text: '(ifElseChain|unlambda)'
       - linters: [gocritic]
         path: '^examples/agentapi/main\.go$'
@@ -124,13 +124,13 @@ linters:
         path: '^agent/engine/internal/stream/callback\.go$'
         text: 'exported method Callback\.OnTool'
       - linters: [revive]
-        path: '^dino/factory/aliases\.go$'
+        path: '^session/factory/aliases\.go$'
         text: 'exported (type|const) (Resource|HomeResources|ResourceScopeUser)'
       - linters: [revive]
-        path: '^dino/factory/internal/memadapter/memadapter\.go$'
+        path: '^session/factory/internal/memadapter/memadapter\.go$'
         text: 'exported method Adapter\.'
       - linters: [revive]
-        path: '^dino/session/store/sqlite\.go$'
+        path: '^session/store/sqlite\.go$'
         text: 'exported method SQLite\.(Append|GetByID|GetByClientMsgID|Since)'
       - linters: [revive]
         path: '^pkg/mcp/mcp\.go$'
@@ -139,5 +139,5 @@ linters:
         path: '^pkg/memkit/sqlite/phase2\.go$'
         text: 'exported const Phase2LockID'
       - linters: [revive]
-        path: '^(agent/tools/builtin/web/ssrf|dino/sandbox/forward)\.go$'
+        path: '^(agent/tools/builtin/web/ssrf|session/sandbox/forward)\.go$'
         text: 'package-comments|package comment'

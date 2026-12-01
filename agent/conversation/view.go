@@ -4,8 +4,8 @@ package conversation
 //
 // Export and snapshot only need the message/part fields below. Keeping them
 // local lets agent/conversation stay at L2: hosts map their persistence or
-// protocol rows into these types (dino/conversation does this for
-// dino/session/proto) instead of forcing L2 to import L3 DTOs.
+// protocol rows into these types (session/conversation does this for
+// session/session/proto) instead of forcing L2 to import L3 DTOs.
 //
 // The JSON tags intentionally mirror the session protocol shape so exported
 // JSON is unchanged for existing consumers.

@@ -25,7 +25,7 @@ import (
 // The /ui/* endpoints are only available when an approval.InteractiveBridge is
 // configured with NewRuntimeServerWithBridge or SetBridge.
 //
-// It is transport-neutral with respect to the agent: any runtime (dino
+// It is transport-neutral with respect to the agent: any runtime (session
 // SessionRuntime, MemoryRuntime, an embedded SDK runtime) can be mounted here.
 type RuntimeServer struct {
 	rt runtime.Runtime
