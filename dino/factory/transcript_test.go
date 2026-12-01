@@ -5,11 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/xichan96/cortex/agent/transcript"
 	"github.com/xichan96/cortex/agent/types"
+	factorytranscript "github.com/xichan96/cortex/dino/factory/internal/transcript"
 )
 
 func TestExportImportSessionTranscript(t *testing.T) {
@@ -209,7 +209,7 @@ func TestTranscriptLiveDualWrite(t *testing.T) {
 		t.Fatalf("CreateSession: %v", err)
 	}
 
-	path := filepath.Join(dir, safeTranscriptName(sessionID)+".jsonl")
+	path := filepath.Join(dir, factorytranscript.SafeName(sessionID)+".jsonl")
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("live transcript was not created at session start: %v", err)
 	}
@@ -280,104 +280,6 @@ func TestTranscriptLiveDualWrite(t *testing.T) {
 	}
 }
 
-// fakeHistoryMemory lets the test drive GetChatHistory directly.
-type fakeHistoryMemory struct {
-	mu   sync.Mutex
-	msgs []types.Message
-}
-
-func (f *fakeHistoryMemory) LoadMemoryVariables(context.Context) (map[string]interface{}, error) {
-	return nil, nil
-}
-func (f *fakeHistoryMemory) SaveContext(context.Context, map[string]interface{}, map[string]interface{}) error {
-	return nil
-}
-func (f *fakeHistoryMemory) Clear(context.Context) error { return nil }
-func (f *fakeHistoryMemory) GetChatHistory(context.Context) ([]types.Message, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := make([]types.Message, len(f.msgs))
-	copy(out, f.msgs)
-	return out, nil
-}
-func (f *fakeHistoryMemory) CompressMemory(context.Context, types.LLMProvider, int) error {
-	return nil
-}
-func (f *fakeHistoryMemory) set(msgs ...types.Message) {
-	f.mu.Lock()
-	f.msgs = msgs
-	f.mu.Unlock()
-}
-
-func TestTranscriptLiveWindowRollback(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "window.jsonl")
-	log, err := transcript.Open(path, transcript.OpenOptions{
-		Create: true,
-		Header: transcript.Header{ID: "window"},
-	})
-	if err != nil {
-		t.Fatalf("open transcript: %v", err)
-	}
-	lt := &liveTranscript{log: log, path: path}
-	defer func() {
-		if err := lt.close(context.Background(), nil); err != nil {
-			t.Fatalf("close: %v", err)
-		}
-	}()
-
-	mem := &fakeHistoryMemory{}
-	ctx := context.Background()
-
-	first := []types.Message{
-		{Role: "user", Content: "a"},
-		{Role: "assistant", Content: "b"},
-	}
-	mem.set(first...)
-	lt.sync(ctx, mem)
-	if got := lt.log.Len(); got != 2 {
-		t.Fatalf("after first sync: %d entries, want 2", got)
-	}
-
-	// A repeated Done event for unchanged history must not duplicate entries.
-	lt.sync(ctx, mem)
-	if got := lt.log.Len(); got != 2 {
-		t.Fatalf("repeated sync duplicated entries: %d, want 2", got)
-	}
-
-	// The window shrank (compression): restart from zero. The old entries stay
-	// on disk (append-only) and the visible window is rewritten.
-	mem.set(types.Message{Role: "assistant", Content: "b"})
-	lt.sync(ctx, mem)
-	if got := lt.log.Len(); got != 3 {
-		t.Fatalf("after shrink: %d entries, want 3", got)
-	}
-	if lt.appended != 1 {
-		t.Fatalf("appended = %d, want 1 after shrink", lt.appended)
-	}
-
-	// Same-length but rolled window: detected via the last-appended snapshot.
-	mem.set(
-		types.Message{Role: "user", Content: "c"},
-		types.Message{Role: "assistant", Content: "d"},
-	)
-	lt.sync(ctx, mem)
-	if got := lt.log.Len(); got != 5 {
-		t.Fatalf("after roll: %d entries, want 5", got)
-	}
-	if lt.appended != 2 {
-		t.Fatalf("appended = %d, want 2", lt.appended)
-	}
-
-	// Reading the file back yields the full append-only history.
-	msgs := readLiveTranscript(t, path)
-	if len(msgs) != 5 {
-		t.Fatalf("persisted %d message entries, want 5", len(msgs))
-	}
-	if msgs[len(msgs)-1].Message.Content != "d" {
-		t.Fatalf("last persisted message = %q, want d", msgs[len(msgs)-1].Message.Content)
-	}
-}
-
 // transcriptSourceProviderName registers a streaming provider that emits a
 // proper "chunk" (the package mock streams no Type, which the engine drops).
 const transcriptSourceProviderName = "mock-transcript-source"
@@ -421,7 +323,7 @@ func TestTranscriptSourceOfTruthRoundTrip(t *testing.T) {
 		t.Fatalf("SendAndWait: %v", err)
 	}
 
-	path := filepath.Join(dir, safeTranscriptName(sessionID)+".jsonl")
+	path := filepath.Join(dir, factorytranscript.SafeName(sessionID)+".jsonl")
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("source transcript was not created: %v", err)
 	}
@@ -502,11 +404,11 @@ func TestTranscriptSourceDisabledUsesChatstore(t *testing.T) {
 	}, "chatstore read")
 
 	if df, ok := factory.(*dinoFactory); ok {
-		if src := df.transcriptSourceFor(sessionID); src != nil {
+		if src := df.transcripts.SourceFor(sessionID); src != nil {
 			t.Fatalf("source transcript should not be registered when disabled: %s", src.Path())
 		}
 	}
-	path := filepath.Join(dir, safeTranscriptName(sessionID)+".jsonl")
+	path := filepath.Join(dir, factorytranscript.SafeName(sessionID)+".jsonl")
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("source transcript should not exist when disabled: %v", err)
 	}

@@ -3,6 +3,7 @@ package factory
 import (
 	"github.com/xichan96/cortex/dino/client"
 	"github.com/xichan96/cortex/dino/config"
+	"github.com/xichan96/cortex/dino/factory/internal/homecfg"
 	"github.com/xichan96/cortex/dino/policy"
 )
 
@@ -55,6 +56,16 @@ var (
 	NewOpenAIModelProvider    = config.NewOpenAIModelProvider
 
 	createLLMProvider = config.CreateLLMProvider
+)
+
+// --- home discovery (internal/homecfg) --------------------------------------
+
+type Resource = homecfg.Resource
+type HomeResources = homecfg.HomeResources
+
+const (
+	ResourceScopeUser    = homecfg.ResourceScopeUser
+	ResourceScopeProject = homecfg.ResourceScopeProject
 )
 
 // --- dino/policy -----------------------------------------------------------

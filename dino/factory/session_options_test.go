@@ -2,15 +2,16 @@ package factory
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/xichan96/cortex/agent/approval"
-	"github.com/xichan96/cortex/agent/home"
 	"github.com/xichan96/cortex/agent/pipeline"
 	agentskills "github.com/xichan96/cortex/agent/skills"
 	"github.com/xichan96/cortex/agent/types"
+	"github.com/xichan96/cortex/dino/factory/internal/homecfg"
 	"github.com/xichan96/cortex/dino/permission"
 	"github.com/xichan96/cortex/dino/session"
 )
@@ -550,15 +551,17 @@ func TestSessionSystemPromptProviderRunsOutsideFactoryLock(t *testing.T) {
 // override: APPEND_SYSTEM.md, context files and the session extra still apply,
 // while both the config base and the home SYSTEM.md base are replaced.
 func TestComposeSystemPromptWithBaseOverride(t *testing.T) {
+	root, cwd := t.TempDir(), t.TempDir()
+	writeFactoryTestFile(t, filepath.Join(root, "SYSTEM.md"), "HOME-BASE")
+	writeFactoryTestFile(t, filepath.Join(root, "APPEND_SYSTEM.md"), "APPEND-PART")
+	writeFactoryTestFile(t, filepath.Join(cwd, "AGENTS.md"), "CONTEXT-PART")
+	env, err := homecfg.Load(HomeConfig{Enabled: true, Root: root, CWD: cwd, ProjectTrust: "never"})
+	if err != nil {
+		t.Fatalf("homecfg.Load: %v", err)
+	}
 	f := &dinoFactory{
 		config: &Config{SystemPrompt: "CONFIG-BASE"},
-		home: &homeEnv{
-			systemPrompt:       "HOME-BASE",
-			appendSystemPrompt: "APPEND-PART",
-			context: []home.ContextFile{
-				{Path: "/ctx/AGENTS.md", Scope: "project", Content: "CONTEXT-PART"},
-			},
-		},
+		home:   env,
 	}
 
 	override := f.composeSystemPromptWithBase("EXTRA-PART", "SESSION-BASE", true)

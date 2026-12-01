@@ -1,4 +1,11 @@
-package factory
+// Package transcript owns the JSONL transcript wiring used by dino's session
+// factory: the live dual-write mirror, the P7-A "transcript as source of
+// truth" memory provider, and export/import helpers.
+//
+// Manager keeps per-session writers behind a single leaf mutex. Callers may
+// hold their own session-factory lock while calling Start/Stop: Manager never
+// calls back into the factory.
+package transcript
 
 import (
 	"context"
@@ -14,44 +21,90 @@ import (
 
 	"github.com/xichan96/cortex/agent/transcript"
 	"github.com/xichan96/cortex/agent/types"
+	"github.com/xichan96/cortex/dino/factory/internal/memadapter"
 	"github.com/xichan96/cortex/dino/session"
 	"github.com/xichan96/cortex/pkg/logger"
 )
 
-// transcriptDir resolves where exported JSONL transcripts live. Explicit
-// config wins; otherwise the agent-home sessions directory, then the memory
+// Options is the narrow configuration the factory passes to NewManager.
+type Options struct {
+	// Enabled starts the live dual-write mirror for every session.
+	Enabled bool
+	// SourceOfTruth makes the per-session JSONL the only memory backend.
+	SourceOfTruth bool
+	// Dir is the explicit transcript directory (Config.Transcript.Dir).
+	Dir string
+	// SessionsDir is the agent-home sessions directory, used when Dir is empty.
+	SessionsDir string
+	// PersistDir is Config.Memory.PersistDirectory; transcripts live in
+	// <PersistDir>/transcripts when no higher-priority directory is set.
+	PersistDir string
+	// WorkspaceRoot is recorded in the transcript header.
+	WorkspaceRoot string
+	// MaxHistory windows the source-of-truth provider's GetChatHistory.
+	MaxHistory int
+}
+
+// Manager owns the live writers and source-of-truth providers for one factory.
+type Manager struct {
+	opts Options
+
+	// mu is a leaf lock: holding it must never call back into the factory.
+	mu sync.Mutex
+	// live holds the per-session live dual-write writers.
+	live map[string]*liveTranscript
+	// sources holds the per-session source-of-truth providers.
+	sources map[string]*Provider
+}
+
+// NewManager builds a manager. It does not touch the filesystem.
+func NewManager(opts Options) *Manager {
+	return &Manager{
+		opts:    opts,
+		live:    make(map[string]*liveTranscript),
+		sources: make(map[string]*Provider),
+	}
+}
+
+// Dir resolves where exported/live JSONL transcripts live. Explicit config
+// wins; otherwise the agent-home sessions directory, then the memory
 // persistence directory, then the legacy dino_sessions location.
-func (f *dinoFactory) transcriptDir() string {
-	if dir := strings.TrimSpace(f.config.Transcript.Dir); dir != "" {
-		return dir
-	}
-	if f.home != nil && f.home.paths.SessionsDir != "" {
-		return f.home.paths.SessionsDir
-	}
-	if dir := strings.TrimSpace(f.config.Memory.PersistDirectory); dir != "" {
-		return filepath.Join(dir, "transcripts")
+func (m *Manager) Dir() string {
+	if m != nil {
+		if dir := strings.TrimSpace(m.opts.Dir); dir != "" {
+			return dir
+		}
+		if m.opts.SessionsDir != "" {
+			return m.opts.SessionsDir
+		}
+		if dir := strings.TrimSpace(m.opts.PersistDir); dir != "" {
+			return filepath.Join(dir, "transcripts")
+		}
 	}
 	return filepath.Join("dino_sessions", "transcripts")
 }
 
-// ExportSessionTranscript writes the session's current chat history as a new
-// JSONL transcript and returns its path. The export is a point-in-time copy:
-// it reads through the session's MemoryProvider, not the live engine.
+// SafeName maps a session id onto a filesystem-safe file base name.
+func SafeName(sessionID string) string {
+	name := strings.TrimSpace(sessionID)
+	name = strings.ReplaceAll(name, "/", "-")
+	name = strings.ReplaceAll(name, "\\", "-")
+	name = strings.ReplaceAll(name, ":", "-")
+	if name == "" {
+		name = "session"
+	}
+	return name
+}
+
+// Export writes the session's current chat history as a new JSONL transcript
+// and returns its path. The export is a point-in-time copy: it reads through
+// the session's MemoryProvider, not the live engine.
 //
 // The target file is replaced atomically via a temporary file + rename, so a
-// concurrent reader never sees a half-written transcript.
-func (f *dinoFactory) ExportSessionTranscript(ctx context.Context, sessionID string) (string, error) {
-	if strings.TrimSpace(sessionID) == "" {
-		return "", errors.New("export transcript: empty session id")
-	}
-	s := f.GetSession(sessionID)
-	if s == nil {
-		return "", fmt.Errorf("export transcript: session %q not found", sessionID)
-	}
-	mem := s.GetMemory()
-	if mem == nil {
-		return "", fmt.Errorf("export transcript: session %q has no memory provider", sessionID)
-	}
+// concurrent reader never sees a half-written transcript. Live writers and
+// source-of-truth providers are flushed in place instead (replacing their file
+// would orphan the open descriptor).
+func (m *Manager) Export(ctx context.Context, sessionID string, mem types.MemoryProvider) (string, error) {
 	messages, err := mem.GetChatHistory(ctx)
 	if err != nil {
 		return "", fmt.Errorf("export transcript: read history: %w", err)
@@ -60,7 +113,7 @@ func (f *dinoFactory) ExportSessionTranscript(ctx context.Context, sessionID str
 	// Source-of-truth (P7-A): the memory provider's file is already canonical;
 	// flush it and return the path. Replacing it below (temp + rename) would
 	// detach the provider's open descriptor.
-	if src := f.transcriptSourceFor(sessionID); src != nil {
+	if src := m.SourceFor(sessionID); src != nil {
 		if err := src.Sync(); err != nil {
 			return "", fmt.Errorf("export transcript: flush source transcript: %w", err)
 		}
@@ -73,7 +126,7 @@ func (f *dinoFactory) ExportSessionTranscript(ctx context.Context, sessionID str
 	// descriptor, so its later appends would vanish from the path. The live
 	// file is already the canonical copy; export just needs to ensure it is
 	// on disk.
-	if lt := f.liveTranscriptFor(sessionID); lt != nil {
+	if lt := m.liveFor(sessionID); lt != nil {
 		if path, ok, err := lt.exportPath(ctx, mem); err != nil {
 			return "", fmt.Errorf("export transcript: flush live transcript: %w", err)
 		} else if ok {
@@ -81,11 +134,11 @@ func (f *dinoFactory) ExportSessionTranscript(ctx context.Context, sessionID str
 		}
 	}
 
-	dir := f.transcriptDir()
+	dir := m.Dir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("export transcript: create dir %s: %w", dir, err)
 	}
-	finalPath := filepath.Join(dir, safeTranscriptName(sessionID)+".jsonl")
+	finalPath := filepath.Join(dir, SafeName(sessionID)+".jsonl")
 	tmp, err := os.CreateTemp(dir, ".transcript-*.jsonl")
 	if err != nil {
 		return "", fmt.Errorf("export transcript: temp file: %w", err)
@@ -98,7 +151,7 @@ func (f *dinoFactory) ExportSessionTranscript(ctx context.Context, sessionID str
 		Create: true,
 		Header: transcript.Header{
 			ID:        sessionID,
-			CWD:       f.config.WorkspaceRoot,
+			CWD:       m.workspaceRoot(),
 			Timestamp: time.Now().UTC(),
 		},
 	})
@@ -128,12 +181,16 @@ func (f *dinoFactory) ExportSessionTranscript(ctx context.Context, sessionID str
 	return finalPath, nil
 }
 
-// ImportSessionTranscript rebuilds the model-visible messages from a JSONL
-// transcript. It is read-only and does not attach the transcript to a session.
-func (f *dinoFactory) ImportSessionTranscript(ctx context.Context, path string) ([]types.Message, error) {
-	if strings.TrimSpace(path) == "" {
-		return nil, errors.New("import transcript: empty path")
+func (m *Manager) workspaceRoot() string {
+	if m == nil {
+		return ""
 	}
+	return m.opts.WorkspaceRoot
+}
+
+// Import rebuilds the model-visible messages from a JSONL transcript. It is
+// read-only and does not attach the transcript to a session.
+func Import(ctx context.Context, path string) ([]types.Message, error) {
 	log, err := transcript.Open(path, transcript.OpenOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("import transcript: open %s: %w", path, err)
@@ -147,17 +204,6 @@ func (f *dinoFactory) ImportSessionTranscript(ctx context.Context, path string) 
 	return messages, nil
 }
 
-func safeTranscriptName(sessionID string) string {
-	name := strings.TrimSpace(sessionID)
-	name = strings.ReplaceAll(name, "/", "-")
-	name = strings.ReplaceAll(name, "\\", "-")
-	name = strings.ReplaceAll(name, ":", "-")
-	if name == "" {
-		name = "session"
-	}
-	return name
-}
-
 // liveTranscript continuously mirrors a session's MemoryProvider chat history
 // into the session's JSONL transcript file.
 //
@@ -165,12 +211,12 @@ func safeTranscriptName(sessionID string) string {
 // already appended and only writes the tail on each sync. The transcript is a
 // trusted copy of what the model saw, not a replacement for the memory store.
 //
-// Locking: the factory keeps its per-session live writers in
-// liveTranscripts under transcriptMu. transcriptMu is a leaf lock (no code
-// path may acquire f.mu while holding it), so CreateSession/CloseSession —
-// which hold f.mu — can safely start/stop writers without deadlocking. The
-// writer's own mu serializes syncs; session observer callbacks can fire from
-// concurrent turns, and without it two Done events could interleave appends.
+// Locking: the manager keeps its per-session live writers in live under mu.
+// mu is a leaf lock (no code path may call back into the factory while holding
+// it), so the factory's CreateSession/CloseSession — which hold the factory
+// lock — can safely start/stop writers without deadlocking. The writer's own
+// mu serializes syncs; session observer callbacks can fire from concurrent
+// turns, and without it two Done events could interleave appends.
 type liveTranscript struct {
 	mu sync.Mutex
 
@@ -182,18 +228,17 @@ type liveTranscript struct {
 	last types.Message
 }
 
-// startLiveTranscript opens (or reopens) the JSONL transcript for sessionID and
+// StartLive opens (or reopens) the JSONL transcript for sessionID and
 // subscribes to the session's events. Failures are logged and degrade to "no
 // live transcript": a broken transcript must never block a session.
 //
-// Caller must hold f.mu (CreateSession does); this function only takes
-// transcriptMu, never f.mu.
-func (f *dinoFactory) startLiveTranscript(sess *session.Session, sessionID string) {
-	if f == nil || sess == nil || !f.config.Transcript.Enabled {
+// The caller may hold the factory lock; this method only takes m.mu.
+func (m *Manager) StartLive(sess *session.Session, sessionID string) {
+	if m == nil || sess == nil || !m.opts.Enabled || m.opts.SourceOfTruth {
 		return
 	}
 
-	dir := f.transcriptDir()
+	dir := m.Dir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		logger.Warn("[DinoFactory] live transcript: create dir",
 			slog.String("session_id", sessionID),
@@ -201,7 +246,7 @@ func (f *dinoFactory) startLiveTranscript(sess *session.Session, sessionID strin
 			slog.String("error", err.Error()))
 		return
 	}
-	path := filepath.Join(dir, safeTranscriptName(sessionID)+".jsonl")
+	path := filepath.Join(dir, SafeName(sessionID)+".jsonl")
 
 	// Create: an existing file is appended to (Open validates the header and
 	// repairs a torn tail). A stale file from a previous process is kept;
@@ -211,7 +256,7 @@ func (f *dinoFactory) startLiveTranscript(sess *session.Session, sessionID strin
 		Create: true,
 		Header: transcript.Header{
 			ID:        sessionID,
-			CWD:       f.config.WorkspaceRoot,
+			CWD:       m.workspaceRoot(),
 			Timestamp: time.Now().UTC(),
 		},
 	})
@@ -239,42 +284,41 @@ func (f *dinoFactory) startLiveTranscript(sess *session.Session, sessionID strin
 		}
 	}))
 
-	f.transcriptMu.Lock()
-	if f.liveTranscripts == nil {
-		f.liveTranscripts = make(map[string]*liveTranscript)
+	m.mu.Lock()
+	if m.live == nil {
+		m.live = make(map[string]*liveTranscript)
 	}
-	if _, exists := f.liveTranscripts[sessionID]; exists {
+	if _, exists := m.live[sessionID]; exists {
 		// Defensive: CreateSession returns early for existing sessions, so a
 		// duplicate should not happen. Close the new writer instead of leaking
 		// it.
-		f.transcriptMu.Unlock()
+		m.mu.Unlock()
 		sess.Unsubscribe(subID)
 		_ = log.Close()
 		logger.Warn("[DinoFactory] live transcript: duplicate writer",
 			slog.String("session_id", sessionID))
 		return
 	}
-	f.liveTranscripts[sessionID] = lt
-	f.transcriptMu.Unlock()
+	m.live[sessionID] = lt
+	m.mu.Unlock()
 
 	logger.Info("[DinoFactory] live transcript enabled",
 		slog.String("session_id", sessionID),
 		slog.String("path", path))
 }
 
-// stopLiveTranscript flushes and closes the live writer for sessionID and
-// removes it from the registry. Safe to call when no writer exists.
+// StopLive flushes and closes the live writer for sessionID and removes it
+// from the registry. Safe to call when no writer exists.
 //
-// Caller may hold f.mu (CloseSession does); this function only takes
-// transcriptMu.
-func (f *dinoFactory) stopLiveTranscript(sessionID string, sess *session.Session) {
-	if f == nil {
+// The caller may hold the factory lock; this method only takes m.mu.
+func (m *Manager) StopLive(sessionID string, sess *session.Session) {
+	if m == nil {
 		return
 	}
-	f.transcriptMu.Lock()
-	lt := f.liveTranscripts[sessionID]
-	delete(f.liveTranscripts, sessionID)
-	f.transcriptMu.Unlock()
+	m.mu.Lock()
+	lt := m.live[sessionID]
+	delete(m.live, sessionID)
+	m.mu.Unlock()
 	if lt == nil {
 		return
 	}
@@ -291,16 +335,15 @@ func (f *dinoFactory) stopLiveTranscript(sessionID string, sess *session.Session
 	}
 }
 
-// stopAllLiveTranscripts flushes and closes every live writer. Used by
-// CloseAll and Shutdown.
-func (f *dinoFactory) stopAllLiveTranscripts() {
-	if f == nil {
+// StopAllLive flushes and closes every live writer.
+func (m *Manager) StopAllLive() {
+	if m == nil {
 		return
 	}
-	f.transcriptMu.Lock()
-	writers := f.liveTranscripts
-	f.liveTranscripts = make(map[string]*liveTranscript)
-	f.transcriptMu.Unlock()
+	m.mu.Lock()
+	writers := m.live
+	m.live = make(map[string]*liveTranscript)
+	m.mu.Unlock()
 
 	for sid, lt := range writers {
 		if lt == nil {
@@ -315,14 +358,14 @@ func (f *dinoFactory) stopAllLiveTranscripts() {
 	}
 }
 
-// liveTranscriptFor returns the active live writer for sessionID, or nil.
-func (f *dinoFactory) liveTranscriptFor(sessionID string) *liveTranscript {
-	if f == nil {
+// liveFor returns the active live writer for sessionID, or nil.
+func (m *Manager) liveFor(sessionID string) *liveTranscript {
+	if m == nil {
 		return nil
 	}
-	f.transcriptMu.Lock()
-	defer f.transcriptMu.Unlock()
-	return f.liveTranscripts[sessionID]
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.live[sessionID]
 }
 
 // sync mirrors the current chat history into the JSONL file.
@@ -386,9 +429,9 @@ func (lt *liveTranscript) close(ctx context.Context, mem types.MemoryProvider) e
 // writer is already closed or no history is available, in which case the
 // caller falls back to the regular point-in-time export.
 //
-// ExportSessionTranscript must not replace the live file (its atomic rename
-// would orphan the writer's open descriptor), so a live session is exported
-// by flushing the existing file instead.
+// Export must not replace the live file (its atomic rename would orphan the
+// writer's open descriptor), so a live session is exported by flushing the
+// existing file instead.
 func (lt *liveTranscript) exportPath(ctx context.Context, mem types.MemoryProvider) (string, bool, error) {
 	lt.mu.Lock()
 	defer lt.mu.Unlock()
@@ -413,20 +456,19 @@ func messagesEqual(a, b types.Message) bool {
 		reflect.DeepEqual(a.Parts, b.Parts)
 }
 
-// transcriptMemoryProvider is the P7-A "transcript as source of truth"
-// memory provider. Unlike the live dual-write mirror (transcript_live.go),
-// this provider is the session's only memory: every SaveContext appends to
-// the JSONL log and every GetChatHistory rebuilds the model-visible context
-// from it. Nothing is mirrored from chatstore, so there is exactly one writer
-// and one source.
+// Provider is the P7-A "transcript as source of truth" memory provider.
+// Unlike the live dual-write mirror, this provider is the session's only
+// memory: every SaveContext appends to the JSONL log and every GetChatHistory
+// rebuilds the model-visible context from it. Nothing is mirrored from
+// chatstore, so there is exactly one writer and one source.
 //
-// The provider also implements AddMessage / ReplayMessages so dino's
-// memProvSaver and types.MemoryReplay paths can write through it without
-// routing back through chatstore.
+// The provider also implements AddMessage / ReplayMessages so dino's memory
+// adapter and types.MemoryReplay paths can write through it without routing
+// back through chatstore.
 //
 // Locking: p.mu serializes log replacement (Clear) with appends and reads.
 // The transcript.Log has its own mutex; p.mu is always taken first.
-type transcriptMemoryProvider struct {
+type Provider struct {
 	mu sync.Mutex
 
 	path string
@@ -440,14 +482,14 @@ type transcriptMemoryProvider struct {
 	log *transcript.Log
 }
 
-// newTranscriptMemoryProvider opens (or creates) <dir>/<safe session id>.jsonl
-// and returns a provider backed by it. A corrupt/unsupported existing file is
-// returned as an error instead of being silently rewritten.
-func newTranscriptMemoryProvider(dir, sessionID, cwd string, maxHistory int) (*transcriptMemoryProvider, error) {
+// OpenProvider opens (or creates) <dir>/<safe session id>.jsonl and returns a
+// provider backed by it. A corrupt/unsupported existing file is returned as an
+// error instead of being silently rewritten.
+func OpenProvider(dir, sessionID, cwd string, maxHistory int) (*Provider, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("create transcript dir %s: %w", dir, err)
 	}
-	path := filepath.Join(dir, safeTranscriptName(sessionID)+".jsonl")
+	path := filepath.Join(dir, SafeName(sessionID)+".jsonl")
 	header := transcript.Header{
 		ID:        sessionID,
 		CWD:       cwd,
@@ -460,7 +502,7 @@ func newTranscriptMemoryProvider(dir, sessionID, cwd string, maxHistory int) (*t
 	if err != nil {
 		return nil, fmt.Errorf("open transcript %s: %w", path, err)
 	}
-	return &transcriptMemoryProvider{
+	return &Provider{
 		path:       path,
 		header:     log.Header(),
 		maxHistory: maxHistory,
@@ -470,22 +512,23 @@ func newTranscriptMemoryProvider(dir, sessionID, cwd string, maxHistory int) (*t
 
 // LoadMemoryVariables implements types.MemoryProvider. Transcript memory has
 // no key/value variables.
-func (p *transcriptMemoryProvider) LoadMemoryVariables(context.Context) (map[string]interface{}, error) {
+func (p *Provider) LoadMemoryVariables(context.Context) (map[string]interface{}, error) {
 	return nil, nil
 }
 
-// SaveContext implements types.MemoryProvider by reusing dino's memoryAdapter
-// conversion (input/output map -> messages) with this provider as the write
-// target. That keeps the serialized shape identical across both backends.
-func (p *transcriptMemoryProvider) SaveContext(ctx context.Context, input, output map[string]interface{}) error {
-	return (&memoryAdapter{direct: p}).SaveContext(ctx, input, output)
+// SaveContext implements types.MemoryProvider by reusing the shared dino
+// memory adapter conversion (input/output map -> messages) with this provider
+// as the write target. That keeps the serialized shape identical across both
+// backends.
+func (p *Provider) SaveContext(ctx context.Context, input, output map[string]interface{}) error {
+	return memadapter.NewDirect(p).SaveContext(ctx, input, output)
 }
 
 // Clear implements types.MemoryProvider as "start a new log": the append-only
 // file cannot express a deletion, so the current file is closed and recreated
 // with the same path/header. ReplayMessages is the only caller that needs
 // replace semantics (snapshot restore); regular turns never call Clear.
-func (p *transcriptMemoryProvider) Clear(context.Context) error {
+func (p *Provider) Clear(context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.log == nil {
@@ -514,7 +557,7 @@ func (p *transcriptMemoryProvider) Clear(context.Context) error {
 // branch. maxHistory mirrors chatstore's windowing contract so prompts do not
 // grow without bound; compaction itself is not performed here (see
 // CompressMemory).
-func (p *transcriptMemoryProvider) GetChatHistory(ctx context.Context) ([]types.Message, error) {
+func (p *Provider) GetChatHistory(ctx context.Context) ([]types.Message, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.log == nil {
@@ -535,13 +578,13 @@ func (p *transcriptMemoryProvider) GetChatHistory(ctx context.Context) ([]types.
 // lands in a later phase. Until then the log is append-only and
 // GetChatHistory windows by MaxHistoryMessages, so a no-op is safe and the
 // engine's own token-budget trimming still applies.
-func (p *transcriptMemoryProvider) CompressMemory(context.Context, types.LLMProvider, int) error {
+func (p *Provider) CompressMemory(context.Context, types.LLMProvider, int) error {
 	return nil
 }
 
 // StoredMessageCount reports the number of model-visible messages on the
 // active branch. The engine uses it for compression gating.
-func (p *transcriptMemoryProvider) StoredMessageCount(ctx context.Context) (int, error) {
+func (p *Provider) StoredMessageCount(ctx context.Context) (int, error) {
 	messages, err := p.GetChatHistory(ctx)
 	if err != nil {
 		return 0, err
@@ -549,9 +592,9 @@ func (p *transcriptMemoryProvider) StoredMessageCount(ctx context.Context) (int,
 	return len(messages), nil
 }
 
-// AddMessage appends one message to the transcript. Used by memProvSaver (via
-// type assertion) and by ReplayMessages.
-func (p *transcriptMemoryProvider) AddMessage(ctx context.Context, msg types.Message) error {
+// AddMessage appends one message to the transcript. Used by the memory adapter
+// (via type assertion) and by ReplayMessages.
+func (p *Provider) AddMessage(ctx context.Context, msg types.Message) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -566,7 +609,7 @@ func (p *transcriptMemoryProvider) AddMessage(ctx context.Context, msg types.Mes
 
 // ReplayMessages implements types.MemoryReplay by resetting the log and
 // appending the supplied messages in order.
-func (p *transcriptMemoryProvider) ReplayMessages(ctx context.Context, messages []types.Message) error {
+func (p *Provider) ReplayMessages(ctx context.Context, messages []types.Message) error {
 	if err := p.Clear(ctx); err != nil {
 		return err
 	}
@@ -579,7 +622,7 @@ func (p *transcriptMemoryProvider) ReplayMessages(ctx context.Context, messages 
 }
 
 // Sync flushes the underlying log to disk.
-func (p *transcriptMemoryProvider) Sync() error {
+func (p *Provider) Sync() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.log == nil {
@@ -589,10 +632,10 @@ func (p *transcriptMemoryProvider) Sync() error {
 }
 
 // Path returns the transcript file path.
-func (p *transcriptMemoryProvider) Path() string { return p.path }
+func (p *Provider) Path() string { return p.path }
 
 // Close flushes and closes the log. Safe to call more than once.
-func (p *transcriptMemoryProvider) Close() error {
+func (p *Provider) Close() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.log == nil {
@@ -603,41 +646,43 @@ func (p *transcriptMemoryProvider) Close() error {
 	return err
 }
 
-// registerTranscriptSource records the session's source-of-truth provider.
-// transcriptMu is a leaf lock (see liveTranscripts); callers may hold f.mu.
-func (f *dinoFactory) registerTranscriptSource(sessionID string, src *transcriptMemoryProvider) error {
-	f.transcriptMu.Lock()
-	defer f.transcriptMu.Unlock()
-	if f.transcriptSources == nil {
-		f.transcriptSources = make(map[string]*transcriptMemoryProvider)
+// RegisterSource records the session's source-of-truth provider.
+func (m *Manager) RegisterSource(sessionID string, src *Provider) error {
+	if m == nil {
+		return errors.New("transcript manager is nil")
 	}
-	if _, exists := f.transcriptSources[sessionID]; exists {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sources == nil {
+		m.sources = make(map[string]*Provider)
+	}
+	if _, exists := m.sources[sessionID]; exists {
 		return fmt.Errorf("transcript source: session %q already registered", sessionID)
 	}
-	f.transcriptSources[sessionID] = src
+	m.sources[sessionID] = src
 	return nil
 }
 
-// transcriptSourceFor returns the session's source-of-truth provider, or nil.
-func (f *dinoFactory) transcriptSourceFor(sessionID string) *transcriptMemoryProvider {
-	if f == nil {
+// SourceFor returns the session's source-of-truth provider, or nil.
+func (m *Manager) SourceFor(sessionID string) *Provider {
+	if m == nil {
 		return nil
 	}
-	f.transcriptMu.Lock()
-	defer f.transcriptMu.Unlock()
-	return f.transcriptSources[sessionID]
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sources[sessionID]
 }
 
-// stopTranscriptSource syncs, closes and unregisters the session's
-// source-of-truth transcript. Safe when no provider is registered.
-func (f *dinoFactory) stopTranscriptSource(sessionID string) {
-	if f == nil {
+// StopSource syncs, closes and unregisters the session's source-of-truth
+// transcript. Safe when no provider is registered.
+func (m *Manager) StopSource(sessionID string) {
+	if m == nil {
 		return
 	}
-	f.transcriptMu.Lock()
-	src := f.transcriptSources[sessionID]
-	delete(f.transcriptSources, sessionID)
-	f.transcriptMu.Unlock()
+	m.mu.Lock()
+	src := m.sources[sessionID]
+	delete(m.sources, sessionID)
+	m.mu.Unlock()
 	if src == nil {
 		return
 	}
@@ -649,16 +694,15 @@ func (f *dinoFactory) stopTranscriptSource(sessionID string) {
 	}
 }
 
-// stopAllTranscriptSources closes every source-of-truth transcript. Used by
-// CloseAll and Shutdown.
-func (f *dinoFactory) stopAllTranscriptSources() {
-	if f == nil {
+// StopAllSources closes every source-of-truth transcript.
+func (m *Manager) StopAllSources() {
+	if m == nil {
 		return
 	}
-	f.transcriptMu.Lock()
-	sources := f.transcriptSources
-	f.transcriptSources = make(map[string]*transcriptMemoryProvider)
-	f.transcriptMu.Unlock()
+	m.mu.Lock()
+	sources := m.sources
+	m.sources = make(map[string]*Provider)
+	m.mu.Unlock()
 	for sid, src := range sources {
 		if src == nil {
 			continue
