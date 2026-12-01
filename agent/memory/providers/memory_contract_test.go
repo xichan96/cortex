@@ -11,12 +11,15 @@ import (
 
 	"github.com/xichan96/cortex/agent/types"
 	cortexsql "github.com/xichan96/cortex/pkg/middle/sql"
+	cortexmysql "github.com/xichan96/cortex/pkg/middle/sql/mysql"
 	cortexsqlite "github.com/xichan96/cortex/pkg/middle/sql/sqlite"
 )
 
 // Contract tests for types.MemoryProvider implementations that can run without
-// an external database. MySQL, MongoDB and Redis providers need a live server
-// and are intentionally not exercised here.
+// an external database. MongoDB and Redis providers need a live server and are
+// intentionally not exercised here. The MySQL provider's queries are plain
+// GORM, so it is driven through an in-process SQLite dialector instead of a
+// real MySQL server.
 
 // contractMemory is the surface shared by the in-memory providers: the
 // types.MemoryProvider contract plus the helpers the engine queries directly
@@ -62,6 +65,23 @@ func memoryFactories() []memoryFactory {
 					t.Cleanup(func() { _ = sqlDB.Close() })
 				}
 				return NewSQLiteMemoryProvider(client, "session")
+			},
+		},
+		{
+			name: "mysql-on-sqlite",
+			new: func(t *testing.T) contractMemory {
+				t.Helper()
+				client, err := cortexsqlite.NewClient(&cortexsqlite.Config{
+					Path:      filepath.Join(t.TempDir(), "mysql.db"),
+					LogConfig: &cortexsql.LogConfig{Level: cortexsql.SilentLevel},
+				})
+				if err != nil {
+					t.Fatalf("sqlite.NewClient: %v", err)
+				}
+				if sqlDB, err := client.DB.DB(); err == nil {
+					t.Cleanup(func() { _ = sqlDB.Close() })
+				}
+				return NewMySQLMemoryProvider(&cortexmysql.Client{DB: client.DB}, "session")
 			},
 		},
 	}
