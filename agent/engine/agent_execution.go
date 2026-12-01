@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	stderrors "errors"
 
+	"github.com/xichan96/cortex/agent/engine/internal/stream"
 	"github.com/xichan96/cortex/agent/hooks"
 	"github.com/xichan96/cortex/agent/tools/schema"
 	"github.com/xichan96/cortex/agent/types"
@@ -17,84 +17,6 @@ import (
 	"github.com/xichan96/cortex/pkg/logger"
 	"golang.org/x/sync/errgroup"
 )
-
-// chunkMerge defaults for the F6 second-stage chunk coalescing.
-const (
-	// chunkMergeFlushInterval is how long a chunk is held in the merge buffer
-	// before being flushed as one merged chunk. Streaming feels synchronous for
-	// the consumer while cutting event volume on high-throughput streams.
-	chunkMergeFlushInterval = 50 * time.Millisecond
-	// chunkMergeMaxBytes bounds the pending merged chunk. Reached, the buffer
-	// flushes immediately instead of growing unboundedly (128KB ~ 32k tokens).
-	chunkMergeMaxBytes = 128 * 1024
-)
-
-// chunkMerger coalesces consecutive "chunk" stream results into one larger
-// "chunk", flushing on a time interval, on a size cap, or on an explicit
-// Flush. It is single-goroutine by construction (owned by one
-// executeStreamIteration), so it needs no locking or background timer.
-//
-// Time-based flushing is self-paced: each Add checks how long the current
-// merge has been building and flushes when the interval elapses. On a
-// real-time LLM stream the fragments arrive spread over time, so this bounds
-// how late the first fragment of a merge can arrive (≈ the interval) exactly
-// like a timer would — with zero goroutines and no lock. On a synthetic
-// stream that floods instantly, the size cap takes over.
-//
-// The merged stream result is sent through the same guarded send path as
-// ordinary chunk results (sendStreamResult with the caller's turn ctx), so
-// cancellation semantics are unchanged: a full channel blocks, and ctx
-// cancellation aborts the flush — nothing is leaked or silently dropped.
-type chunkMerger struct {
-	flushInterval time.Duration
-	sender        func(types.StreamResult) bool
-
-	sb        strings.Builder
-	lastFlush time.Time
-}
-
-// newChunkMerger creates a merger that flushes every flushInterval and sends
-// flushed chunks through sender.
-func newChunkMerger(flushInterval time.Duration, sender func(types.StreamResult) bool) *chunkMerger {
-	return &chunkMerger{
-		flushInterval: flushInterval,
-		sender:        sender,
-		lastFlush:     time.Now(),
-	}
-}
-
-// Add appends a chunk fragment, flushing first when the pending merge has
-// grown past the byte cap or been building longer than the flush interval.
-// It reports whether the stream may continue (false when a flush send failed,
-// i.e. the turn ctx was cancelled).
-func (m *chunkMerger) Add(content string) bool {
-	if m.sb.Len() > 0 {
-		overBytes := m.sb.Len()+len(content) > chunkMergeMaxBytes
-		overTime := time.Since(m.lastFlush) >= m.flushInterval
-		if overBytes || overTime {
-			if !m.Flush() {
-				return false
-			}
-		}
-	}
-	m.sb.WriteString(content)
-	if m.sb.Len() >= chunkMergeMaxBytes {
-		return m.Flush()
-	}
-	return true
-}
-
-// Flush sends the pending merged chunk, if any, and returns whether the send
-// succeeded (false when the turn ctx was cancelled mid-flush).
-func (m *chunkMerger) Flush() bool {
-	if m.sb.Len() == 0 {
-		return true
-	}
-	ok := m.sender(types.StreamResult{Type: "chunk", Content: m.sb.String()})
-	m.sb.Reset()
-	m.lastFlush = time.Now()
-	return ok
-}
 
 func (ae *AgentEngine) getConfig() *types.AgentConfig {
 	ae.mu.RLock()
@@ -170,32 +92,6 @@ func toolCallData(tool string, toolInput interface{}, toolCallID, typeStr, obser
 	}
 }
 
-// sendStreamResult sends a result to the stream channel, unblocking when the
-// caller's turn ctx is cancelled so a stuck consumer (stopped range / slow UI)
-// cannot deadlock the engine. It reports whether the result was actually sent.
-// The channel is never closed before this returns, so a blocking send is safe.
-// A nil ctx is treated as a background ctx (no cancellation guard).
-func sendStreamResult(ctx context.Context, ch chan<- types.StreamResult, result types.StreamResult) bool {
-	// Terminal error results must never be dropped: the consumer relies on them
-	// to learn about cancellation/failure (e.g. subagents folding ctx cancel
-	// into a "cancelled" status). With a cancelled ctx the select below would
-	// randomly drop the send, so force-deliver error results.
-	if result.Error != nil {
-		ch <- result
-		return true
-	}
-	if ctx == nil {
-		ch <- result
-		return true
-	}
-	select {
-	case ch <- result:
-		return true
-	case <-ctx.Done():
-		return false
-	}
-}
-
 func toolObservationError(err error, toolName string, cached bool, maxLen int) string {
 	if maxLen <= 0 {
 		maxLen = types.ToolErrorMaxLen
@@ -231,132 +127,6 @@ type stepResult struct {
 	err      error
 	cached   bool
 	duration time.Duration
-}
-
-// streamToolCallback wraps ToolCallback to send events to stream result channel
-type streamToolCallback struct {
-	userCallback  types.ToolCallback
-	resultSender  func(types.StreamResult)
-	mu            sync.Mutex
-	toolCallState map[string]time.Time // toolCallID -> startTime
-	closed        bool
-}
-
-func newStreamToolCallback(userCallback types.ToolCallback, sender func(types.StreamResult)) *streamToolCallback {
-	return &streamToolCallback{
-		userCallback:  userCallback,
-		resultSender:  sender,
-		toolCallState: make(map[string]time.Time),
-		closed:        false,
-	}
-}
-
-func (c *streamToolCallback) Close() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.closed = true
-	c.toolCallState = make(map[string]time.Time)
-}
-
-func (c *streamToolCallback) sendEvent(event *types.ToolEvent) {
-	if c.closed || c.resultSender == nil {
-		return
-	}
-	c.resultSender(types.StreamResult{
-		Type:      "tool_event",
-		ToolEvent: event,
-	})
-}
-
-func (c *streamToolCallback) OnToolCall(toolName string, toolCallID string, input map[string]interface{}) {
-	c.sendEvent(&types.ToolEvent{
-		Event:      types.StreamEventToolCall,
-		ToolName:   toolName,
-		ToolCallID: toolCallID,
-		State:      types.ToolStatePending,
-		Input:      input,
-	})
-	if c.userCallback != nil {
-		c.userCallback.OnToolCall(toolName, toolCallID, input)
-	}
-}
-
-func (c *streamToolCallback) OnToolInputStart(toolName string, toolCallID string, input map[string]interface{}) {
-	c.mu.Lock()
-	c.toolCallState[toolCallID] = time.Now()
-	c.mu.Unlock()
-
-	c.sendEvent(&types.ToolEvent{
-		Event:      types.StreamEventToolInputStart,
-		ToolName:   toolName,
-		ToolCallID: toolCallID,
-		State:      types.ToolStateRunning,
-		Input:      input,
-	})
-	if c.userCallback != nil {
-		c.userCallback.OnToolInputStart(toolName, toolCallID, input)
-	}
-}
-
-func (c *streamToolCallback) OnToolInputEnd(toolName string, toolCallID string, input map[string]interface{}) {
-	c.sendEvent(&types.ToolEvent{
-		Event:      types.StreamEventToolInputEnd,
-		ToolName:   toolName,
-		ToolCallID: toolCallID,
-		State:      types.ToolStateRunning,
-		Input:      input,
-	})
-	if c.userCallback != nil {
-		c.userCallback.OnToolInputEnd(toolName, toolCallID, input)
-	}
-}
-
-func (c *streamToolCallback) OnToolResult(toolName string, toolCallID string, output interface{}) {
-	var duration time.Duration
-	c.mu.Lock()
-	if start, ok := c.toolCallState[toolCallID]; ok {
-		duration = time.Since(start)
-		delete(c.toolCallState, toolCallID)
-	}
-	c.mu.Unlock()
-
-	c.sendEvent(&types.ToolEvent{
-		Event:      types.StreamEventToolResult,
-		ToolName:   toolName,
-		ToolCallID: toolCallID,
-		State:      types.ToolStateCompleted,
-		Output:     output,
-		Duration:   duration,
-	})
-	if c.userCallback != nil {
-		c.userCallback.OnToolResult(toolName, toolCallID, output)
-	}
-}
-
-func (c *streamToolCallback) OnToolError(toolName string, toolCallID string, err error) {
-	var duration time.Duration
-	errMsg := ""
-	if err != nil {
-		errMsg = err.Error()
-	}
-	c.mu.Lock()
-	if start, ok := c.toolCallState[toolCallID]; ok {
-		duration = time.Since(start)
-		delete(c.toolCallState, toolCallID)
-	}
-	c.mu.Unlock()
-
-	c.sendEvent(&types.ToolEvent{
-		Event:      types.StreamEventToolError,
-		ToolName:   toolName,
-		ToolCallID: toolCallID,
-		State:      types.ToolStateError,
-		Error:      errMsg,
-		Duration:   duration,
-	})
-	if c.userCallback != nil {
-		c.userCallback.OnToolError(toolName, toolCallID, err)
-	}
 }
 
 func (ae *AgentEngine) prepareToolCalls(toolCalls []types.ToolCall) ([]types.ToolCall, error) {
@@ -1127,9 +897,9 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 
 	// Create wrapped tool callback that sends events to stream
 	userCallback := ae.toolCallback
-	var wrappedCallback *streamToolCallback
+	var wrappedCallback *stream.Callback
 	if userCallback != nil || ae.resultSender != nil {
-		wrappedCallback = newStreamToolCallback(userCallback, ae.resultSender)
+		wrappedCallback = stream.NewToolCallback(userCallback, ae.resultSender)
 		ae.mu.Lock()
 		ae.toolCallback = wrappedCallback
 		ae.mu.Unlock()
@@ -1180,7 +950,7 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 		// Call OnBeforeStart hook
 		if err := hookRunner.BeforeStart(&input); err != nil {
 			logger.LogError("ExecuteStream", err, slog.String("phase", "on_before_start"))
-			sendStreamResult(ctx, resultChan, types.StreamResult{
+			stream.Send(ctx, resultChan, types.StreamResult{
 				Type:  "error",
 				Error: errors.NewError(errors.EC_HOOK_FAILED.Code, "hook OnBeforeStart failed").Wrap(err),
 			})
@@ -1189,7 +959,7 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 
 		if err := ae.waitRateLimit(ctx); err != nil {
 			logger.LogError("ExecuteStream", err, slog.String("phase", "rate_limit"))
-			sendStreamResult(ctx, resultChan, types.StreamResult{
+			stream.Send(ctx, resultChan, types.StreamResult{
 				Type:  "error",
 				Error: errors.NewError(errors.EC_SYSTEM_OVERLOAD.Code, "rate limit exceeded").Wrap(err),
 			})
@@ -1200,7 +970,7 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 			if r := recover(); r != nil {
 				logger.LogError("ExecuteStream", fmt.Errorf("panic recovered: %v", r))
 				hookRunner.OnError(fmt.Errorf("panic: %v", r))
-				sendStreamResult(ctx, resultChan, types.StreamResult{
+				stream.Send(ctx, resultChan, types.StreamResult{
 					Type:  "error",
 					Error: errors.NewError(errors.EC_STREAM_PANIC.Code, "panic in stream execution").Wrap(fmt.Errorf("%v", r)),
 				})
@@ -1211,7 +981,7 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 		messages, err := ae.prepareMessages(ctx, input, previousRequests)
 		if err != nil {
 			logger.LogError("ExecuteStream", err, slog.String("phase", "prepare_messages"))
-			sendStreamResult(ctx, resultChan, types.StreamResult{
+			stream.Send(ctx, resultChan, types.StreamResult{
 				Type:      "error",
 				Error:     errors.NewError(errors.EC_PREPARE_MESSAGES_FAILED.Code, "failed to prepare messages").Wrap(err),
 				StopCause: types.StopCauseFromChatError(err),
@@ -1623,7 +1393,7 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 		select {
 		case <-ctx.Done():
 			hookRunner.OnError(ctx.Err())
-			sendStreamResult(ctx, resultChan, types.StreamResult{
+			stream.Send(ctx, resultChan, types.StreamResult{
 				Type:      "error",
 				Error:     ctx.Err(),
 				StopCause: types.StopCauseFromChatError(ctx.Err()),
@@ -1653,7 +1423,7 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 		if err != nil {
 			logger.LogError("executeStreamWithIterations", err, slog.Int("iteration", iteration+1))
 			hookRunner.OnError(err)
-			sendStreamResult(ctx, resultChan, types.StreamResult{
+			stream.Send(ctx, resultChan, types.StreamResult{
 				Type:      "error",
 				Error:     errors.NewError(errors.EC_STREAM_ITERATION_FAILED.Code, fmt.Sprintf("iteration %d failed", iteration+1)).Wrap(err),
 				StopCause: types.StopCauseFromChatError(err),
@@ -1752,7 +1522,7 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 		_ = t.Flush() // guarantee the completed turn is readable
 	}
 
-	sendStreamResult(ctx, resultChan, types.StreamResult{
+	stream.Send(ctx, resultChan, types.StreamResult{
 		Type:   "end",
 		Result: finalResult,
 	})
@@ -1794,7 +1564,7 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 	// Call OnBeforeLLMCall hook
 	hookRunner.BeforeLLMCall(messages)
 
-	stream, llmStart, err := ae.openStreamWithTrace(ctx, messages, tools, iteration, hookRunner)
+	msgStream, llmStart, err := ae.openStreamWithTrace(ctx, messages, tools, iteration, hookRunner)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1806,14 +1576,14 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 	// reasoning/tool_event/end/error bypass the buffer and are delivered
 	// immediately. A flush interval <0 disables merging (each fragment sent
 	// as-is, preserving the previous behavior).
-	flushInterval := chunkMergeFlushInterval
+	flushInterval := stream.DefaultFlushInterval
 	if c := ae.getConfig(); c != nil && c.ChunkMergeFlushInterval != 0 {
 		flushInterval = c.ChunkMergeFlushInterval
 	}
-	var merged *chunkMerger
+	var merged *stream.Merger
 	if flushInterval >= 0 {
-		merged = newChunkMerger(flushInterval, func(r types.StreamResult) bool {
-			return sendStreamResult(ctx, resultChan, r)
+		merged = stream.NewMerger(flushInterval, func(r types.StreamResult) bool {
+			return stream.Send(ctx, resultChan, r)
 		})
 	}
 	// Flush buffered text on every exit path so no fragment is dropped. A
@@ -1831,7 +1601,7 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 		return merged.Flush()
 	}
 
-	if err := ae.consumeStream(ctx, stream, resultChan, result, merged, &outputBuilder, hookRunner); err != nil {
+	if err := ae.consumeStream(ctx, msgStream, resultChan, result, merged, &outputBuilder, hookRunner); err != nil {
 		return nil, false, err
 	}
 
@@ -1879,7 +1649,7 @@ func (ae *AgentEngine) openStreamWithTrace(ctx context.Context, messages []types
 	})
 
 	llmStart := time.Now()
-	stream, err := ae.openToolStreamRetry(ctx, messages, tools)
+	msgStream, err := ae.openToolStreamRetry(ctx, messages, tools)
 	if err != nil {
 		ae.recordTrace(hooks.TraceEvent{
 			Type:      traceLLMCallEnd,
@@ -1893,14 +1663,14 @@ func (ae *AgentEngine) openStreamWithTrace(ctx context.Context, messages []types
 		hookRunner.OnError(err)
 		return nil, llmStart, errors.NewError(errors.EC_STREAM_CHAT_FAILED.Code, "failed to chat with tools stream").Wrap(err)
 	}
-	return stream, llmStart, nil
+	return msgStream, llmStart, nil
 }
 
 // consumeStream forwards stream messages to the caller and accumulates the
 // iteration result. A non-nil error means the turn was cancelled or the
 // provider reported a stream error.
-func (ae *AgentEngine) consumeStream(ctx context.Context, stream <-chan types.StreamMessage, resultChan chan<- types.StreamResult, result *types.AgentResult, merged *chunkMerger, output *strings.Builder, hookRunner *hooks.Runner) error {
-	for msg := range stream {
+func (ae *AgentEngine) consumeStream(ctx context.Context, msgStream <-chan types.StreamMessage, resultChan chan<- types.StreamResult, result *types.AgentResult, merged *stream.Merger, output *strings.Builder, hookRunner *hooks.Runner) error {
+	for msg := range msgStream {
 		if msg.Usage != nil {
 			result.Usage = *msg.Usage
 		}
@@ -1914,14 +1684,14 @@ func (ae *AgentEngine) consumeStream(ctx context.Context, stream <-chan types.St
 				if !merged.Add(msg.Content) {
 					return ctx.Err()
 				}
-			} else if !sendStreamResult(ctx, resultChan, types.StreamResult{
+			} else if !stream.Send(ctx, resultChan, types.StreamResult{
 				Type:    "chunk",
 				Content: msg.Content,
 			}) {
 				return ctx.Err()
 			}
 		case "reasoning":
-			if !sendStreamResult(ctx, resultChan, types.StreamResult{
+			if !stream.Send(ctx, resultChan, types.StreamResult{
 				Type:    "reasoning",
 				Content: msg.Reasoning,
 			}) {
@@ -1931,7 +1701,7 @@ func (ae *AgentEngine) consumeStream(ctx context.Context, stream <-chan types.St
 			// 参数增量：直接转发给消费方（dino session → 协议帧），不参与
 			// result.ToolCalls 的组装——完整参数仍在 content_block_stop 的
 			// tool_calls 里给出，增量只用于「边收边渲染」。
-			sendStreamResult(ctx, resultChan, types.StreamResult{
+			stream.Send(ctx, resultChan, types.StreamResult{
 				Type: "tool_input_delta",
 				ToolEvent: &types.ToolEvent{
 					Event:      "tool_input_delta",
