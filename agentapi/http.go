@@ -15,6 +15,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/dino/session/transport"
 )
 
 // Handler is the reusable HTTP surface. It is safe to mount under a host's
@@ -348,7 +349,7 @@ func (h *Handler) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
-	sessionproto.ServeWS(conn, h.opts.WSHost, user, r.URL.Query().Get("v"))
+	transport.ServeWS(conn, h.opts.WSHost, user, r.URL.Query().Get("v"))
 }
 
 // handleStop cancels the conversation's current turn. It is the HTTP fallback

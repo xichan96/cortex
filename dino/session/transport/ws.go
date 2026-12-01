@@ -1,4 +1,7 @@
-package sessionproto
+// Package transport serves the session protocol frames over WebSocket
+// connections. It owns connection lifecycle only; authentication, persistence
+// and runtime behaviour stay with the host implementing WSHost.
+package transport
 
 import (
 	"context"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	sessionproto "github.com/xichan96/cortex/dino/session/proto"
 	"github.com/xichan96/cortex/pkg/logger"
 )
 
@@ -33,21 +37,21 @@ const (
 // lifecycle.
 type WSHost interface {
 	ConversationIDs(ctx context.Context, userID string) ([]string, error)
-	Subscribe(ctx context.Context, userID, convID string) (<-chan AgentEnvelope, func(), error)
-	SnapshotAll(ctx context.Context, userID string) []AgentEnvelope
+	Subscribe(ctx context.Context, userID, convID string) (<-chan sessionproto.AgentEnvelope, func(), error)
+	SnapshotAll(ctx context.Context, userID string) []sessionproto.AgentEnvelope
 
-	SendMessage(ctx context.Context, userID, convID string, req *MessageSendData) (*AckData, error)
+	SendMessage(ctx context.Context, userID, convID string, req *sessionproto.MessageSendData) (*sessionproto.AckData, error)
 	MarkRead(ctx context.Context, userID, convID string, seq int64) error
 	CancelTurn(ctx context.Context, userID, convID string) error
 	Regenerate(ctx context.Context, userID, convID, messageID string) error
 	RecallMessage(ctx context.Context, userID, convID, messageID string) error
 	RespondApproval(requestID string, approved bool) bool
-	RespondQuestion(ctx context.Context, userID, convID string, req *QuestionRespondData) error
-	ListMessagesPage(ctx context.Context, userID, convID string, sinceSeq, beforeSeq *int64, limit int) (*AgentMessagesPage, error)
+	RespondQuestion(ctx context.Context, userID, convID string, req *sessionproto.QuestionRespondData) error
+	ListMessagesPage(ctx context.Context, userID, convID string, sinceSeq, beforeSeq *int64, limit int) (*sessionproto.AgentMessagesPage, error)
 
 	// ErrorFrame maps a host error to an error envelope (host owns business
 	// error codes and user-facing text).
-	ErrorFrame(convID *string, err error, ref *string) AgentEnvelope
+	ErrorFrame(convID *string, err error, ref *string) sessionproto.AgentEnvelope
 }
 
 // ServeWS runs one protocol WebSocket connection. The caller upgrades the HTTP
@@ -78,7 +82,7 @@ func ServeWS(conn *websocket.Conn, host WSHost, userID, version string) {
 	}()
 
 	if version != "1" {
-		w.pushEnvelope(ErrorEnvelope(nil, WSCodeUnsupportedVersion, "不支持的协议版本", nil))
+		w.pushEnvelope(sessionproto.ErrorEnvelope(nil, WSCodeUnsupportedVersion, "不支持的协议版本", nil))
 		return
 	}
 
@@ -180,17 +184,17 @@ func (w *wsConn) write(msg []byte) bool {
 	return true
 }
 
-func (w *wsConn) pushEnvelope(env AgentEnvelope) {
+func (w *wsConn) pushEnvelope(env sessionproto.AgentEnvelope) {
 	raw, err := json.Marshal(env)
 	if err != nil {
-		logger.Warn("sessionproto ws: marshal failed", slog.String("type", env.Type), slog.Any("error", err))
+		logger.Warn("transport ws: marshal failed", slog.String("type", env.Type), slog.Any("error", err))
 		return
 	}
 	select {
 	case <-w.done:
 	case w.out <- raw:
 	default:
-		logger.Warn("sessionproto ws: outbound buffer full", slog.String("user", w.userID))
+		logger.Warn("transport ws: outbound buffer full", slog.String("user", w.userID))
 	}
 }
 
@@ -208,7 +212,7 @@ func (w *wsConn) subscribe(convID string) {
 
 	ch, cancel, err := w.host.Subscribe(context.Background(), w.userID, convID)
 	if err != nil {
-		logger.Warn("sessionproto ws: subscribe failed", slog.String("conv_id", convID), slog.Any("error", err))
+		logger.Warn("transport ws: subscribe failed", slog.String("conv_id", convID), slog.Any("error", err))
 		w.mu.Lock()
 		delete(w.subs, convID)
 		w.mu.Unlock()
@@ -240,18 +244,18 @@ func (w *wsConn) subscribe(convID string) {
 }
 
 func (w *wsConn) handleFrame(raw []byte) {
-	var env AgentEnvelope
+	var env sessionproto.AgentEnvelope
 	if err := json.Unmarshal(raw, &env); err != nil {
-		w.pushEnvelope(ErrorEnvelope(nil, WSCodeBadParams, "帧不是合法的 JSON", nil))
+		w.pushEnvelope(sessionproto.ErrorEnvelope(nil, WSCodeBadParams, "帧不是合法的 JSON", nil))
 		return
 	}
 	ctx := context.Background()
 
 	switch env.Type {
-	case AgentEventMessageSend:
-		var data MessageSendData
+	case sessionproto.AgentEventMessageSend:
+		var data sessionproto.MessageSendData
 		if err := json.Unmarshal(env.Data, &data); err != nil || data.ClientMsgID == "" || data.ConvID == "" || len(data.Parts) == 0 {
-			w.pushEnvelope(ErrorEnvelope(env.ConvID, WSCodeBadParams, "message.send 参数不合法", nil))
+			w.pushEnvelope(sessionproto.ErrorEnvelope(env.ConvID, WSCodeBadParams, "message.send 参数不合法", nil))
 			return
 		}
 		w.subscribe(data.ConvID)
@@ -260,10 +264,10 @@ func (w *wsConn) handleFrame(raw []byte) {
 			w.pushEnvelope(w.host.ErrorFrame(&data.ConvID, err, &ref))
 		}
 
-	case AgentEventRead:
-		var data ReadData
+	case sessionproto.AgentEventRead:
+		var data sessionproto.ReadData
 		if err := json.Unmarshal(env.Data, &data); err != nil || data.ConvID == "" {
-			w.pushEnvelope(ErrorEnvelope(env.ConvID, WSCodeBadParams, "read 参数不合法", nil))
+			w.pushEnvelope(sessionproto.ErrorEnvelope(env.ConvID, WSCodeBadParams, "read 参数不合法", nil))
 			return
 		}
 		w.subscribe(data.ConvID)
@@ -271,16 +275,16 @@ func (w *wsConn) handleFrame(raw []byte) {
 			w.pushEnvelope(w.host.ErrorFrame(&data.ConvID, err, nil))
 		}
 
-	case AgentEventSyncGap:
-		var data SyncGapData
+	case sessionproto.AgentEventSyncGap:
+		var data sessionproto.SyncGapData
 		if err := json.Unmarshal(env.Data, &data); err != nil || data.ConvID == "" {
-			w.pushEnvelope(ErrorEnvelope(env.ConvID, WSCodeBadParams, "sync.gap 参数不合法", nil))
+			w.pushEnvelope(sessionproto.ErrorEnvelope(env.ConvID, WSCodeBadParams, "sync.gap 参数不合法", nil))
 			return
 		}
 		w.subscribe(data.ConvID)
 		w.serveGap(ctx, data)
 
-	case AgentEventMessageCancel:
+	case sessionproto.AgentEventMessageCancel:
 		convID, _, ok := w.refTarget(env)
 		if !ok {
 			return
@@ -289,7 +293,7 @@ func (w *wsConn) handleFrame(raw []byte) {
 			w.pushEnvelope(w.host.ErrorFrame(&convID, err, nil))
 		}
 
-	case AgentEventMessageRegenerate:
+	case sessionproto.AgentEventMessageRegenerate:
 		convID, data, ok := w.refTarget(env)
 		if !ok {
 			return
@@ -298,26 +302,26 @@ func (w *wsConn) handleFrame(raw []byte) {
 			w.pushEnvelope(w.host.ErrorFrame(&convID, err, nil))
 		}
 
-	case AgentEventApprovalRespond:
-		var data ApprovalRespondData
+	case sessionproto.AgentEventApprovalRespond:
+		var data sessionproto.ApprovalRespondData
 		if err := json.Unmarshal(env.Data, &data); err != nil || data.ApprovalID == "" {
-			w.pushEnvelope(ErrorEnvelope(env.ConvID, WSCodeBadParams, "缺少 approval_id", nil))
+			w.pushEnvelope(sessionproto.ErrorEnvelope(env.ConvID, WSCodeBadParams, "缺少 approval_id", nil))
 			return
 		}
-		approved := data.Decision == AgentApprovalDecisionAllow
+		approved := data.Decision == sessionproto.AgentApprovalDecisionAllow
 		if !w.host.RespondApproval(data.ApprovalID, approved) {
-			w.pushEnvelope(ErrorEnvelope(env.ConvID, WSCodeBadParams, "该审批请求已失效", nil))
+			w.pushEnvelope(sessionproto.ErrorEnvelope(env.ConvID, WSCodeBadParams, "该审批请求已失效", nil))
 		}
 
-	case AgentEventQuestionRespond:
-		var data QuestionRespondData
+	case sessionproto.AgentEventQuestionRespond:
+		var data sessionproto.QuestionRespondData
 		if err := json.Unmarshal(env.Data, &data); err != nil || data.QuestionID == "" ||
 			(len(data.Answers) == 0 && !data.Declined) {
-			w.pushEnvelope(ErrorEnvelope(env.ConvID, WSCodeBadParams, "question.respond 参数不合法", nil))
+			w.pushEnvelope(sessionproto.ErrorEnvelope(env.ConvID, WSCodeBadParams, "question.respond 参数不合法", nil))
 			return
 		}
 		if env.ConvID == nil || *env.ConvID == "" {
-			w.pushEnvelope(ErrorEnvelope(nil, WSCodeBadParams, "缺少 conv_id", nil))
+			w.pushEnvelope(sessionproto.ErrorEnvelope(nil, WSCodeBadParams, "缺少 conv_id", nil))
 			return
 		}
 		w.subscribe(*env.ConvID)
@@ -326,7 +330,7 @@ func (w *wsConn) handleFrame(raw []byte) {
 			w.pushEnvelope(w.host.ErrorFrame(env.ConvID, err, &ref))
 		}
 
-	case AgentEventMessageRecall:
+	case sessionproto.AgentEventMessageRecall:
 		convID, data, ok := w.refTarget(env)
 		if !ok {
 			return
@@ -336,24 +340,24 @@ func (w *wsConn) handleFrame(raw []byte) {
 		}
 
 	default:
-		w.pushEnvelope(ErrorEnvelope(env.ConvID, WSCodeBadParams, fmt.Sprintf("不支持的事件：%s", env.Type), nil))
+		w.pushEnvelope(sessionproto.ErrorEnvelope(env.ConvID, WSCodeBadParams, fmt.Sprintf("不支持的事件：%s", env.Type), nil))
 	}
 }
 
-func (w *wsConn) refTarget(env AgentEnvelope) (string, MessageRefData, bool) {
-	var data MessageRefData
+func (w *wsConn) refTarget(env sessionproto.AgentEnvelope) (string, sessionproto.MessageRefData, bool) {
+	var data sessionproto.MessageRefData
 	if err := json.Unmarshal(env.Data, &data); err != nil || data.MessageID == "" {
-		w.pushEnvelope(ErrorEnvelope(env.ConvID, WSCodeBadParams, "缺少 message_id", nil))
+		w.pushEnvelope(sessionproto.ErrorEnvelope(env.ConvID, WSCodeBadParams, "缺少 message_id", nil))
 		return "", data, false
 	}
 	if env.ConvID == nil || *env.ConvID == "" {
-		w.pushEnvelope(ErrorEnvelope(nil, WSCodeBadParams, "缺少 conv_id", nil))
+		w.pushEnvelope(sessionproto.ErrorEnvelope(nil, WSCodeBadParams, "缺少 conv_id", nil))
 		return "", data, false
 	}
 	return *env.ConvID, data, true
 }
 
-func (w *wsConn) serveGap(ctx context.Context, data SyncGapData) {
+func (w *wsConn) serveGap(ctx context.Context, data sessionproto.SyncGapData) {
 	limit := int(data.Limit)
 	if limit <= 0 {
 		limit = wsGapLimit
@@ -361,7 +365,7 @@ func (w *wsConn) serveGap(ctx context.Context, data SyncGapData) {
 	page, err := w.host.ListMessagesPage(ctx, w.userID, data.ConvID, &data.SinceSeq, nil, limit)
 	if err != nil {
 		w.pushEnvelope(w.host.ErrorFrame(&data.ConvID, err, nil))
-		w.pushEnvelope(Transient(AgentEventSyncGapDone, data.ConvID, SyncGapDoneData{
+		w.pushEnvelope(sessionproto.Transient(sessionproto.AgentEventSyncGapDone, data.ConvID, sessionproto.SyncGapDoneData{
 			ConvID: data.ConvID, NextSeq: data.SinceSeq + 1, HasMore: false,
 		}))
 		return
@@ -369,9 +373,9 @@ func (w *wsConn) serveGap(ctx context.Context, data SyncGapData) {
 	for _, msg := range page.Messages {
 		seq := msg.Seq
 		convID := msg.ConvID
-		w.pushEnvelope(NewEnvelope(AgentEventMessageNew, &convID, &seq, MessageNewData{Message: msg}))
+		w.pushEnvelope(sessionproto.NewEnvelope(sessionproto.AgentEventMessageNew, &convID, &seq, sessionproto.MessageNewData{Message: msg}))
 	}
-	w.pushEnvelope(Transient(AgentEventSyncGapDone, data.ConvID, SyncGapDoneData{
+	w.pushEnvelope(sessionproto.Transient(sessionproto.AgentEventSyncGapDone, data.ConvID, sessionproto.SyncGapDoneData{
 		ConvID: data.ConvID, NextSeq: page.NextSeq, HasMore: page.HasMore,
 	}))
 }
