@@ -106,8 +106,8 @@ allows them.
 An empty session id means **no filtering**; the filter is not invoked. This is
 the v1.27 behavior and keeps paths without a session id compatible:
 
-- Engine-driven tool calls always carry the id: `CreateSession` calls
-  `agent.SetSessionID`, and the engine stamps every tool context with
+- Engine-driven tool calls always carry the id: `CreateSession` passes
+  `engine.Options.SessionID`, and the engine stamps every tool context with
   `types.WithSessionID`.
 - Subagents receive the parent's context (`delegate_to_agent` and
   `spawn_agent` both derive their context from it), so the skill tool filter

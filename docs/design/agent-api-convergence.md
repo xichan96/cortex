@@ -1,6 +1,6 @@
 # Agent API Convergence (v1.75.0 breaking cleanup)
 
-> Status: accepted
+> Status: implemented (v1.75.0)
 > Target: v1.75.0
 > Scope: `agent/engine.Agent`, `AgentEngine` construction, and the old `dino`
 > root facade (now removed). This is a deliberate one-time breaking change; see `VERSIONING.md`.
@@ -31,17 +31,31 @@ type Agent interface {
 
 ```go
 type Options struct {
-    Config      *types.AgentConfig
-    Tools       []types.Tool
-    Memory      types.MemoryProvider
-    Hooks       hooks.Hooks
-    RateLimiter utils.RateLimiter
+    Config       *types.AgentConfig
+    Tools        []types.Tool
+    Memory       types.MemoryProvider
+    OutputParser types.OutputParser
+    Hooks        hooks.Hooks
+    RateLimiter  utils.RateLimiter
     ToolPipeline *pipeline.Pipeline
+    SessionID    string
+    Compaction   *CompactionOptions
     Callbacks    Callbacks // tool callback, stream sender, tracer, compaction observer
+}
+
+type Callbacks struct {
+    ToolCallback       types.ToolCallback
+    StreamSender       ResultSender
+    Tracer             hooks.Tracer
+    CompactionObserver func(reason string, result CompactResult)
 }
 
 func NewAgentEngine(model types.LLMProvider, opts Options) (*AgentEngine, error)
 ```
+
+`Options.Tools` is the initial set. `AgentEngine.AddTools` remains as a
+concrete (non-interface) method because `tool_search` discovers tools at
+runtime; it is the only post-construction mutator the engine keeps.
 
 Rules:
 
@@ -68,25 +82,37 @@ Rules:
 
 | Old | New |
 |---|---|
-| `engine.NewAgentEngine(llm, cfg)` | `engine.NewAgentEngine(llm, engine.Options{Config: cfg, …})` |
+| `engine.NewAgentEngine(llm, cfg)` | `engine.NewAgentEngine(llm, engine.Options{Config: cfg, …})` (now returns `(*AgentEngine, error)`) |
 | `agent.SetTemperature(ctx, v)` | `cfg.Temperature = v` before construction |
-| `agent.SetToolCallback(ctx, cb)` / stream sender | `Options.Callbacks` |
+| `agent.SetMemory(ctx, m)` | `Options.Memory` |
+| `agent.SetOutputParser(ctx, p)` | `Options.OutputParser` |
+| `agent.SetRateLimiter(ctx, l)` | `Options.RateLimiter` (nil = default token bucket) |
+| `agent.SetToolCallback(ctx, cb)` / stream sender | `Options.Callbacks.ToolCallback` / `Options.Callbacks.StreamSender` |
 | `agent.SetHooks(ctx, h)` | `Options.Hooks` |
+| `agent.AddTool(ctx, t)` / `AddTools(ctx, ts)` | `Options.Tools`, or concrete `AgentEngine.AddTools(ts)` for runtime discovery |
+| `agent.SetToolPipeline(p)` | `Options.ToolPipeline` |
+| `agent.SetSessionID(id)` | `Options.SessionID` |
+| `agent.SetCompactionOptions(o)` | `Options.Compaction` |
+| `agent.SetCompactionObserver(f)` | `Options.Callbacks.CompactionObserver` |
+| `agent.SetTracer(t)` | `Options.Callbacks.Tracer` |
 | `dino.Config` / `dino.NewDinoFactory` | `session/config.Config` / `session/factory.New` |
 | `dino.Client` / `dino.NewClient` | `session/client.Client` / `session/client.NewClient` |
 | other `dino.*` aliases | import the owning subpackage |
 
 ## 5. Phases and acceptance
 
-1. Introduce `engine.Options` + constructor; keep `NewAgentEngine` temporarily
-   as a wrapper that builds `Options` from `AgentConfig`.
-2. Move callbacks/hooks/tracer/rate-limit wiring to construction; update
-   `session/factory`, tests and examples.
-3. Shrink `Agent` to Execute/ExecuteStream/Stop/Close; update consumers that
-   stored `Agent` but called setters to use `*AgentEngine`/`Options`.
-4. Delete `session/facade.go`; update `session/task` and `examples/session`.
-5. Remove obsolete setters; run `go build`, `go vet`, `go test -race ./...`,
-   gofmt and the layer gate.
+The one-time breaking change landed directly in its final form — there is no
+compatibility constructor that accepts a bare `*types.AgentConfig`:
+
+1. `engine.Options` + `NewAgentEngine(model, Options) (*AgentEngine, error)`
+   replaced the old constructor.
+2. Callbacks/hooks/tracer/rate-limit/tool-pipeline/compaction wiring moved to
+   construction; `session/factory`, `session/agent`, the scheduler extension,
+   examples and tests were migrated.
+3. `Agent` shrank to Execute/ExecuteStream/Stop/Close.
+4. `session/facade.go` was already deleted together with the `dino` tree.
+5. All exported configuration setters were removed; `go build`, `go vet`,
+   `go test -race ./...`, gofmt and the layer gate pass.
 
 Acceptance:
 
