@@ -2,7 +2,7 @@
 
 Cortex is a Go **agent runtime library**, not a chain builder. Its value is that
 a Go service can embed one binary, run many sessions concurrently, and speak
-standard protocols (MCP, A2A, OpenTelemetry) without a Python runtime. That
+standard protocols (MCP client, OpenTelemetry) without a Python runtime. That
 promise requires a small, boring, stable public surface.
 
 ## Semantic Versioning
