@@ -63,7 +63,11 @@ func (f *sessionFakeMemory) GetSummary(context.Context) (string, error) {
 
 func newTestSession(t *testing.T, agent *engine.AgentEngine) *Session {
 	t.Helper()
-	return NewSession("compact-test", agent, nil, context.Background(), DefaultConfig(), nil, nil, nil)
+	sess := NewSession("compact-test", agent, nil, context.Background(), DefaultConfig(), nil, nil, nil)
+	// Every Session owns a queue processor goroutine; leaving it running past
+	// the test would be reported by goleak (TestMain).
+	t.Cleanup(sess.Close)
+	return sess
 }
 
 func TestSessionCompact_ForwardsToEngine(t *testing.T) {

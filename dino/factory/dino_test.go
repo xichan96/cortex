@@ -1259,8 +1259,82 @@ func TestClient_WithMultipleOptions(t *testing.T) {
 	client.CloseAll()
 }
 
+// handshakeApprovalSender reports each request on a channel and records the
+// final decision on another channel. Tests synchronize on those channels
+// instead of polling/sleeping: the request ID is delivered before
+// RequestApproval blocks, and the response callback fires after it returns.
+type handshakeApprovalSender struct {
+	requests  chan string
+	responses chan bool
+}
+
+func (s *handshakeApprovalSender) SendToolApprovalRequest(_, requestID, _, _ string) {
+	s.requests <- requestID
+}
+
+func (s *handshakeApprovalSender) SendToolApprovalResponse(_, _, _ string, approved bool) {
+	s.responses <- approved
+}
+
+// TestApprovalStore drives the full request → respond handshake with channel
+// synchronization, so it is deterministic rather than timing-dependent.
 func TestApprovalStore(t *testing.T) {
-	t.Skip("Requires async response handling - test flaky due to timing")
+	store := NewApprovalStore(5 * time.Second)
+	sender := &handshakeApprovalSender{
+		requests:  make(chan string, 1),
+		responses: make(chan bool, 1),
+	}
+	store.SetSender(sender)
+
+	type outcome struct {
+		approved bool
+		err      error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		approved, err := store.RequestApproval(context.Background(), "sess-approval", "Bash", `{"command":"ls"}`)
+		done <- outcome{approved: approved, err: err}
+	}()
+
+	var requestID string
+	select {
+	case requestID = <-sender.requests:
+	case <-time.After(2 * time.Second):
+		t.Fatal("approval request was never sent")
+	}
+	if requestID == "" {
+		t.Fatal("empty request ID")
+	}
+	if !store.Respond(requestID, true) {
+		t.Fatal("Respond should deliver the decision to the pending request")
+	}
+
+	select {
+	case got := <-done:
+		if got.err != nil {
+			t.Fatalf("RequestApproval: %v", got.err)
+		}
+		if !got.approved {
+			t.Fatal("expected approval")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("RequestApproval did not return after Respond")
+	}
+
+	select {
+	case approved := <-sender.responses:
+		if !approved {
+			t.Fatal("sender should have observed the approval response")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("SendToolApprovalResponse was not called")
+	}
+
+	// The pending entry is cleaned up once the request completes, so a late
+	// response must be rejected rather than delivered to a dead waiter.
+	if store.Respond(requestID, false) {
+		t.Fatal("late response should not find a pending request")
+	}
 }
 
 func TestApprovalStore_Timeout(t *testing.T) {
