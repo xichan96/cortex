@@ -55,7 +55,7 @@ func TestListReadSaveAndTraversal(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(filepath.Join(outside, "secret"), filepath.Join(root, "escape")); err != nil {
-		t.Fatal(err)
+		t.Skipf("symlinks unavailable: %v", err)
 	}
 	if _, err := svc.Read(ctx, "u", "c", "escape"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("symlink escape err = %v", err)

@@ -68,12 +68,16 @@ func (s *blockingUsageStore) snapshot() (calls int, canceled bool, late int, err
 // usageRuntime emits a message followed by a token-usage event so the mapper
 // spawns the async usage write.
 type usageRuntime struct {
-	events chan *session.Event
+	events    chan *session.Event
+	sendWG    sync.WaitGroup
+	closeOnce sync.Once
 }
 
 func (r *usageRuntime) ID() string { return "usage-1" }
 func (r *usageRuntime) Send(context.Context, []sessionproto.AgentMessagePart) (string, error) {
+	r.sendWG.Add(1)
 	go func() {
+		defer r.sendWG.Done()
 		r.events <- &session.Event{Type: session.EventTypeMessage, Content: "hi"}
 		r.events <- &session.Event{
 			Type:  session.EventTypeTokenUsage,
@@ -85,7 +89,13 @@ func (r *usageRuntime) Send(context.Context, []sessionproto.AgentMessagePart) (s
 }
 func (r *usageRuntime) Cancel(context.Context) error  { return nil }
 func (r *usageRuntime) Events() <-chan *session.Event { return r.events }
-func (r *usageRuntime) Close(context.Context) error   { return nil }
+func (r *usageRuntime) Close(context.Context) error {
+	// End the event stream like a real runtime so Manager's pump can exit; see
+	// fakeRuntime.Close.
+	r.sendWG.Wait()
+	r.closeOnce.Do(func() { close(r.events) })
+	return nil
+}
 
 type usageFactory struct{ rt *usageRuntime }
 

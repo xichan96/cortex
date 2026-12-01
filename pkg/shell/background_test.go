@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,9 @@ import (
 // command is still writing. Run with -race: a plain bytes.Buffer here would be
 // flagged (and could return torn output).
 func TestBackgroundShellGetOutputConcurrent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("seq is not available on Windows")
+	}
 	m := NewBackgroundShellManager()
 	bs, err := m.Start(context.Background(), "", nil, "seq 1 50000")
 	if err != nil {
@@ -159,6 +163,9 @@ func TestSyncBufferMaxBytes(t *testing.T) {
 // background output end to end: the command still runs to completion, but the
 // retained buffer stops growing and advertises the truncation.
 func TestBackgroundShellManagerOutputCap(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("seq is not available on Windows")
+	}
 	const capBytes = 64
 	m := NewBackgroundShellManager(WithBackgroundMaxOutputBytes(capBytes))
 	defer m.Cleanup()

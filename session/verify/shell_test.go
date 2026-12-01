@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,9 @@ import (
 func intPtr(v int) *int { return &v }
 
 func TestVerifyShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("VerifyShell requires a POSIX sh")
+	}
 	t.Parallel()
 
 	dir := t.TempDir()

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,11 +17,12 @@ import (
 )
 
 type fakeWSHost struct {
-	ch      chan sessionproto.AgentEnvelope
-	sends   int
-	reads   int
-	unknown int
-	convErr error
+	ch        chan sessionproto.AgentEnvelope
+	sends     int
+	reads     int
+	unknown   int
+	convErr   error
+	closeOnce sync.Once
 }
 
 func newFakeWSHost() *fakeWSHost { return &fakeWSHost{ch: make(chan sessionproto.AgentEnvelope, 16)} }
@@ -32,7 +34,11 @@ func (h *fakeWSHost) ConversationIDs(context.Context, string) ([]string, error) 
 	return []string{"c1"}, nil
 }
 func (h *fakeWSHost) Subscribe(context.Context, string, string) (<-chan sessionproto.AgentEnvelope, func(), error) {
-	return h.ch, func() {}, nil
+	// Mirror sessionproto.Broker.Unsubscribe, which closes the subscriber
+	// channel: ServeWS's forwarding goroutine ranges over ch and only exits
+	// when the host ends the subscription. A no-op cancel would leave that
+	// goroutine behind after the client disconnects (caught by goleak).
+	return h.ch, func() { h.closeOnce.Do(func() { close(h.ch) }) }, nil
 }
 func (h *fakeWSHost) SnapshotAll(context.Context, string) []sessionproto.AgentEnvelope {
 	return []sessionproto.AgentEnvelope{sessionproto.SnapshotFrame("c1", 1)}
