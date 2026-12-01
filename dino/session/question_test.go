@@ -173,14 +173,19 @@ func TestEventTypeQuestion_Constant(t *testing.T) {
 
 // ---- 同轮阻塞（QuestionBlocking）测试 ----
 
-func newQuestionOnlySession(id string, mutate func(*Config)) *Session {
+func newQuestionOnlySession(t *testing.T, id string, mutate func(*Config)) *Session {
+	t.Helper()
 	// Start from DefaultConfig: a zero-value Config has an unbuffered output
 	// channel, so emit would stall when no output consumer is attached.
 	cfg := DefaultConfig()
 	if mutate != nil {
 		mutate(cfg)
 	}
-	return NewSession(id, nil, fakeFactory{}, context.Background(), cfg, nil, nil, NoWakeSource())
+	s := NewSession(id, nil, fakeFactory{}, context.Background(), cfg, nil, nil, NoWakeSource())
+	// The session starts a queue processor goroutine; close it before the
+	// package-wide goleak check runs.
+	t.Cleanup(s.Close)
+	return s
 }
 
 func testQuestionSpecs() []question.Spec {
@@ -206,7 +211,7 @@ func waitQuestionEvent(t *testing.T, ch <-chan *Event) *Event {
 }
 
 func TestAskQuestion_BlockingHappyPath(t *testing.T) {
-	s := newQuestionOnlySession("q-block", func(c *Config) { c.QuestionBlocking = true })
+	s := newQuestionOnlySession(t, "q-block", func(c *Config) { c.QuestionBlocking = true })
 	events := make(chan *Event, 8)
 	var count int
 	var mu sync.Mutex
@@ -281,7 +286,7 @@ func TestAskQuestion_BlockingHappyPath(t *testing.T) {
 }
 
 func TestAskQuestion_Cancel(t *testing.T) {
-	s := newQuestionOnlySession("q-cancel", func(c *Config) { c.QuestionBlocking = true })
+	s := newQuestionOnlySession(t, "q-cancel", func(c *Config) { c.QuestionBlocking = true })
 	events := make(chan *Event, 4)
 	s.Subscribe(ObserverFunc(func(ev *Event) {
 		if ev.Type == EventTypeQuestion {
@@ -313,7 +318,7 @@ func TestAskQuestion_Cancel(t *testing.T) {
 }
 
 func TestAskQuestion_Timeout(t *testing.T) {
-	s := newQuestionOnlySession("q-timeout", func(c *Config) {
+	s := newQuestionOnlySession(t, "q-timeout", func(c *Config) {
 		c.QuestionBlocking = true
 		c.QuestionTimeout = 40 * time.Millisecond
 	})
@@ -337,7 +342,7 @@ func TestAskQuestion_Timeout(t *testing.T) {
 }
 
 func TestAskQuestion_DuplicateExplicitID(t *testing.T) {
-	s := newQuestionOnlySession("q-dup", func(c *Config) { c.QuestionBlocking = true })
+	s := newQuestionOnlySession(t, "q-dup", func(c *Config) { c.QuestionBlocking = true })
 	events := make(chan *Event, 4)
 	s.Subscribe(ObserverFunc(func(ev *Event) {
 		if ev.Type == EventTypeQuestion {
@@ -364,7 +369,7 @@ func TestAskQuestion_DuplicateExplicitID(t *testing.T) {
 }
 
 func TestAskQuestion_ConcurrentIsolation(t *testing.T) {
-	s := newQuestionOnlySession("q-conc", func(c *Config) { c.QuestionBlocking = true })
+	s := newQuestionOnlySession(t, "q-conc", func(c *Config) { c.QuestionBlocking = true })
 	events := make(chan *Event, 8)
 	s.Subscribe(ObserverFunc(func(ev *Event) {
 		if ev.Type == EventTypeQuestion {
@@ -425,7 +430,7 @@ func TestAskQuestion_ConcurrentIsolation(t *testing.T) {
 }
 
 func TestAnswerQuestionWithData_Unknown(t *testing.T) {
-	s := newQuestionOnlySession("q-unknown", func(c *Config) { c.QuestionBlocking = true })
+	s := newQuestionOnlySession(t, "q-unknown", func(c *Config) { c.QuestionBlocking = true })
 	if err := s.AnswerQuestionWithData("nope", map[string][]string{"a": {"b"}}); !errors.Is(err, question.ErrUnknownQuestion) {
 		t.Errorf("err = %v, want ErrUnknownQuestion", err)
 	}

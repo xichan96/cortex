@@ -3,6 +3,7 @@ package memkit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -104,15 +105,18 @@ func TestTenantPageIndex_DeleteOtherUser(t *testing.T) {
 }
 
 func TestManager_SyncPageIndex_BatchedKnowledge(t *testing.T) {
-	t.Skip("skip: test has deduplication issue from existing code, not related to recent changes")
 	page := stores.NewInMemoryPageIndexStore()
 	cfg := DefaultMemoryConfig()
 	m := NewManagerWithStores(stores.NewInMemoryPreferenceStore(), stores.NewInMemoryKnowledgeStore(), stores.NewInMemoryIndexStore(), cfg, page)
 	ctx := context.Background()
 	const uid = "bulk"
-	// 使用唯一内容避免去重影响
+	// Generate 501 distinct entries so the test crosses SyncPageIndex's
+	// 500-row batch boundary. The previous content template only produced 260
+	// distinct strings (26 letters × 10 digits), so the store's content
+	// deduplication legitimately collapsed the rest and the assertion could
+	// never hold.
 	for i := 0; i < 501; i++ {
-		content := "unique knowledge entry " + string(rune('a'+i%26)) + " item " + string(rune('0'+i%10))
+		content := fmt.Sprintf("unique knowledge entry number %d", i)
 		if err := m.AddKnowledge(ctx, uid, content); err != nil {
 			t.Fatal(err)
 		}
