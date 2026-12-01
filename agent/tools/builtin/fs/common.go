@@ -42,6 +42,9 @@ func ContextWithApprovedPrefix(ctx context.Context, dir string) context.Context 
 }
 
 func isUnderApprovedPrefix(ctx context.Context, abs string) bool {
+	if ctx == nil {
+		return false
+	}
 	prefixes, ok := ctx.Value(prefixApproveCtxKey{}).([]string)
 	if !ok || len(prefixes) == 0 {
 		return false
