@@ -559,6 +559,25 @@ func TestAgentEngine_Stop(t *testing.T) {
 	}
 }
 
+func TestAgentEngine_StopCancelsAndClearsRunning(t *testing.T) {
+	engine := newTestEngine(t, NewMockLLMProvider(), types.NewAgentConfig())
+	ctx, cancel := context.WithCancel(context.Background())
+
+	engine.mu.Lock()
+	engine.cancel = cancel
+	engine.isRunning.Store(true)
+	engine.mu.Unlock()
+
+	engine.Stop(context.Background())
+
+	if err := ctx.Err(); !stderrors.Is(err, context.Canceled) {
+		t.Fatalf("Stop did not cancel the active run: %v", err)
+	}
+	if engine.isRunning.Load() {
+		t.Fatal("Stop left isRunning set")
+	}
+}
+
 func TestAgentEngine_GetTotalUsage(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/xichan96/cortex/pkg/sandbox"
@@ -41,6 +42,32 @@ func TestHostSandboxReadDirRejectsEscape(t *testing.T) {
 	_, err := sb.ReadDir(context.Background(), "..")
 	if !errors.Is(err, sandbox.ErrPathEscape) {
 		t.Fatalf("ReadDir(..) error = %v, want ErrPathEscape", err)
+	}
+}
+
+func TestHostSandboxReadDirRejectsSymlinkEscape(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation needs privileges on Windows")
+	}
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	sb := newHost(t, sandbox.HostOptions{Root: root})
+	if _, err := sb.ReadDir(context.Background(), "link"); !errors.Is(err, sandbox.ErrPathEscape) {
+		t.Fatalf("ReadDir(symlink) error = %v, want ErrPathEscape", err)
+	}
+}
+
+func TestHostSandboxReadDirPropagatesReadDirError(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "file.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sb := newHost(t, sandbox.HostOptions{Root: root})
+	if _, err := sb.ReadDir(context.Background(), "file.txt"); err == nil {
+		t.Fatal("ReadDir on a regular file should fail")
 	}
 }
 
