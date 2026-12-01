@@ -21,5 +21,6 @@ import (
 func TestMain(m *testing.M) {
 	goleak.VerifyTestMain(m,
 		goleak.IgnoreAnyFunction("mvdan.cc/sh/v3/interp.DefaultExecHandler.func1.1"),
+		goleak.IgnoreAnyFunction("mvdan.cc/sh/v3/interp.(*Runner).Reset.DefaultExecHandler.func1.1"),
 	)
 }
