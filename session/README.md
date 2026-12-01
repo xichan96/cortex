@@ -1,16 +1,16 @@
-# Dino - Cortex Advanced Orchestration
-  
+# Session — Cortex Advanced Orchestration
+
 <p align="center">
   <strong>English</strong> | <a href="README-CN.md">简体中文</a>
 </p>
 
-Dino is the advanced orchestration component of the [Cortex](https://github.com/xichan96/cortex) framework. It provides enterprise-grade session management, resource budgeting, loop detection, and tool orchestration capabilities for building production-ready AI agents.
+The session stack is the advanced orchestration layer of the [Cortex](https://github.com/xichan96/cortex) framework. It provides enterprise-grade session management, resource budgeting, loop detection, and tool orchestration capabilities for building production-ready AI agents. **Dino** is the assistant product built on top of this stack.
 
 ---
 
 ## Overview
 
-Dino extends the core Cortex agent capabilities with advanced features designed for production environments:
+The session stack extends the core Cortex agent capabilities with advanced features designed for production environments:
 
 - **Multi-Session Management**: Handle multiple concurrent user sessions with isolated context
 - **Resource Budgeting**: Prevent runaway costs with token, tool call, and time limits
@@ -49,23 +49,25 @@ Dino extends the core Cortex agent capabilities with advanced features designed 
 - Auto-approval option for trusted workflows
 - Plan visualization through events
 
-### Long-running tasks (`dino/task`)
-- **`dino/task`**: neutral types (`Task`, `TaskConfig`, `StopReason`, checkpoint `TaskSession`, `SessionSwapper`, …)
+### Long-running tasks (`session/task`)
+- **`session/task`**: neutral types (`Task`, `TaskConfig`, `StopReason`, checkpoint `TaskSession`, `SessionSwapper`, …)
 
 ### Chat history vs structured memory (naming)
-- **`dino/chatstore`**: per-session **chat transcript** `Provider` for the factory (`OpenSharedChatStore`, SQLite / in-memory backends)
+- **`session/chatstore`**: per-session **chat transcript** `Provider` for the factory (`OpenSharedChatStore`, SQLite / in-memory backends)
 - **`pkg/memkit`**: **preferences, knowledge, index, PageIndex** — structured memory; complements `chatstore`, different role
 
-### Embedding Dino in a host app (`mem`, `pkg`)
-- **`dino/mem`**: optional **memory ingest loop** and **memory tool** wiring over `memkit`. Conversation history is read from cortex's own chat SQLite by default, or from a host-supplied **`mem.IngestSource`** (set `MemLongTermConfig.IngestSource`, e.g. for a MySQL-backed host). Host supplies the LLM factory, paths, and logging via options; **`DisableIngest`** keeps Phase 1 running in exactly one factory in multi-factory deployments.
-- **`dino/pkg`**: small **non-config** helpers only, e.g. **user-echo skip** (`MarkPendingUserEcho` / `TakePendingUserEchoMatch`) and **scheduler tools bound to a chat session id**.
+### Embedding the session stack in a host app (`mem`)
+- **`session/mem`**: optional **memory ingest loop** and **memory tool** wiring over `memkit`. Conversation history is read from cortex's own chat SQLite by default, or from a host-supplied **`mem.IngestSource`** (set `MemLongTermConfig.IngestSource`, e.g. for a MySQL-backed host). Host supplies the LLM factory, paths, and logging via options; **`DisableIngest`** keeps Phase 1 running in exactly one factory in multi-factory deployments.
+
+### On-disk state
+State lives in the working directory under `.cortex/`: `sessions/` (chatstore and memory), `sessions/transcripts/` (JSONL transcripts), and `traces/` (context traces). `factory.New` migrates a legacy `./dino_sessions` tree once at startup (see `session/statedir`).
 
 ---
 
 ## Installation
 
 ```Bash
-go get github.com/xichan96/cortex/dino
+go get github.com/xichan96/cortex/session
 ```
 
 ---
@@ -80,34 +82,36 @@ import (
     "fmt"
     "log"
 
-    "github.com/xichan96/cortex/dino"
+    "github.com/xichan96/cortex/session/client"
+    "github.com/xichan96/cortex/session/config"
+    "github.com/xichan96/cortex/session/factory"
 )
 
 func main() {
     // 1. Create configuration
-    cfg := dino.DefaultConfig()
+    cfg := config.DefaultConfig()
     cfg.Provider.APIKey = "your-api-key"
     cfg.WorkspaceRoot = "/path/to/workspace"
 
     // 2. Create factory
-    factory, err := dino.NewDinoFactory(cfg)
+    f, err := factory.New(cfg)
     if err != nil {
         log.Fatal(err)
     }
-    defer factory.Shutdown(context.Background())
+    defer f.Shutdown(context.Background())
 
     // 3. Create client
-    client := dino.NewClient(factory)
+    c := client.NewClient(f)
 
     // 4. Create session
-    session, err := client.CreateSession(context.Background(), "session-1")
+    sess, err := c.CreateSession(context.Background(), "session-1")
     if err != nil {
         log.Fatal(err)
     }
 
     // 5. Send message and get response
     ctx := context.Background()
-    event, err := session.SendAndWait(ctx, "List files in the current directory")
+    event, err := sess.SendAndWait(ctx, "List files in the current directory")
     if err != nil {
         log.Fatal(err)
     }
@@ -121,7 +125,7 @@ func main() {
 ## Configuration
 
 ```yaml
-# dino.yaml
+# session.yaml
 default_model: gpt-4o-mini
 default_provider: openai
 temperature: 0.7
@@ -179,31 +183,31 @@ func (h *StreamHandler) SendStreamEvent(sessionID string, event interface{}) {
     // Handle stream events
 }
 
-factory, _ := dino.NewDinoFactory(cfg, dino.WithStreamEventSender(handler))
+f, _ := factory.New(cfg, factory.WithStreamEventSender(handler))
 ```
 
 ### With Task Queue
 
 ```go
-import "github.com/xichan96/cortex/dino/queue"
+import "github.com/xichan96/cortex/session/queue"
 
-session, _ := client.CreateSession(ctx, "queue-session", dino.WithQueueEnabled(100, 10))
-resultChan, _ := session.Enqueue("task 1", queue.PriorityNormal)
+sess, _ := c.CreateSession(ctx, "queue-session", client.WithQueueEnabled(100, 10))
+resultChan, _ := sess.Enqueue("task 1", queue.PriorityNormal)
 result := <-resultChan
 ```
 
 ### With Event Observers
 
 ```go
-session.SubscribeFunc(func(event *dino.Event) {
+sess.SubscribeFunc(func(event *session.Event) {
     switch event.Type {
-    case dino.EventTypeMessage:
+    case session.EventTypeMessage:
         fmt.Println("Message:", event.Content)
-    case dino.EventTypeThinking:
+    case session.EventTypeThinking:
         fmt.Println("Thinking:", event.Thinking)
-    case dino.EventTypeToolCall:
+    case session.EventTypeToolCall:
         fmt.Println("Tool:", event.ToolName)
-    case dino.EventTypeDone:
+    case session.EventTypeDone:
         fmt.Println("Done")
     }
 })
@@ -215,38 +219,38 @@ session.SubscribeFunc(func(event *dino.Event) {
 
 | Type | Description |
 |------|-------------|
-| `Client` | Main entry point for session management |
-| `Session` | Represents a single user conversation |
-| `Config` | Configuration for Dino factory |
-| `Event` | Real-time event during execution |
-| `Skill` | Custom prompt template for specific tasks |
-| `Budget` | Resource usage tracking and limits |
+| `client.Client` | Main entry point for session management |
+| `session.Session` | Represents a single user conversation |
+| `config.Config` | Configuration for the session factory |
+| `session.Event` | Real-time event during execution |
+| `client.Skill` | Custom prompt template for specific tasks |
+| `client.Budget` | Resource usage tracking and limits |
 
 ---
 
 ## Architecture
 
 ```
-dino/
-├── client.go        # Client and session management
-├── factory.go       # Session factory, tool registry, budget
-├── config.go        # Configuration types
-├── defined_tool.go  # DefinedTool, ToolContext, ApprovalStore
-├── types.go         # Core type definitions
-├── bus.go           # Event bus
-├── session/         # Session implementation
-│   ├── session.go   # Core session logic
-│   ├── event.go     # Event definitions
-│   ├── info.go      # Session info
-│   └── planner.go   # Planner helper
+session/
+├── session.go       # Core session logic
+├── event.go         # Event definitions
+├── info.go          # Session info
+├── planner.go       # Planner helper
+├── client/          # Host-facing client and session management
+├── factory/         # Session factory, tool registry, budget
+├── config/          # Configuration types
 ├── queue/           # Task queue
 ├── task/            # Long-task types (Task, StopReason, SessionStore)
 ├── chatstore/       # Session chat transcript Provider (SQLite / in-memory)
 ├── mem/             # Memory ingest loop + memory tools (host-injected deps)
-├── pkg/             # Echo-skip + scheduler session tool wrappers
 ├── permission/      # Tool permission
+├── policy/          # Command policy
+├── sandbox/         # Sandboxed tool wrappers
 ├── agent/           # Subagent and prompts
-└── tools/           # Registry, builtin, skill, MCP
+├── tools/           # Registry, builtin, skill, MCP
+├── trace/  verify/  # Context traces, verification
+├── statedir/        # On-disk layout and legacy migration
+└── proto/ store/ transport/ runtime/  # Protocol, persistence, transports
 ```
 
 ---

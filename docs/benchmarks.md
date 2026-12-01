@@ -12,10 +12,10 @@ make bench
 ```
 
 `make bench` runs `go test -run '^$' -bench . -benchmem` for
-`./agent/engine`, `./dino/queue`, and `./pkg/eventbus`. To run one package:
+`./agent/engine`, `./session/queue`, and `./pkg/eventbus`. To run one package:
 
 ```sh
-go test ./dino/queue -run '^$' -bench . -benchmem
+go test ./session/queue -run '^$' -bench . -benchmem
 ```
 
 None of the benchmarks open a socket. The engine benchmarks replay a fixed
@@ -31,8 +31,8 @@ deterministic summary generator.
 | `agent/engine` | `BenchmarkToolScheduling/serial_barrier` | 8 mutating tool calls (barrier → serial) |
 | `agent/engine` | `BenchmarkCompaction/legacy_tail_trim` | legacy tail-only budget trim over 200 messages |
 | `agent/engine` | `BenchmarkCompaction/prefix_compaction` | three-phase head/summary/tail compaction |
-| `dino/queue` | `BenchmarkEnqueue/{single,batch16}/{High,Normal,Low}` | enqueue per priority tier |
-| `dino/queue` | `BenchmarkComplete/{single,batch16}` | completion accounting |
+| `session/queue` | `BenchmarkEnqueue/{single,batch16}/{High,Normal,Low}` | enqueue per priority tier |
+| `session/queue` | `BenchmarkComplete/{single,batch16}` | completion accounting |
 | `pkg/eventbus` | `BenchmarkEmitSync/handlers=N` | synchronous dispatch to N handlers |
 | `pkg/eventbus` | `BenchmarkEmitAsync/handlers=N` | async dispatch (+ `WaitAsync`) to N handlers |
 

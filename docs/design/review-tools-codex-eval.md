@@ -1,3 +1,5 @@
+> 历史文档：包名已迁移（dino/* → session/*），文中旧路径与旧 API 名称仅作历史记录，不再逐条改写。
+
 # 评审报告 · `tools-codex-eval.md`（工具系统向 Codex 借鉴 · 评估与设计方案）
 
 > 被评文档：`docs/design/tools-codex-eval.md`（分支 `tools-codex-review`，5 个 commit，head `9808d78`）

@@ -14,6 +14,7 @@ import (
 	agentutils "github.com/xichan96/cortex/agent/utils"
 	"github.com/xichan96/cortex/session"
 	"github.com/xichan96/cortex/session/queue"
+	"github.com/xichan96/cortex/session/statedir"
 	"github.com/xichan96/cortex/session/tools"
 )
 
@@ -3788,7 +3789,7 @@ func TestNewMigratesLegacySessionState(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 
-	legacy := filepath.Join(dir, "dino_sessions")
+	legacy := filepath.Join(dir, statedir.LegacyRootDir)
 	if err := os.MkdirAll(legacy, 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}

@@ -1,16 +1,16 @@
-# Dino - Cortex 高级编排
+# Session - Cortex 高级编排
 
 <p align="center">
   <a href="README.md">English</a> | <strong>简体中文</strong>
 </p>
 
-Dino 是 [Cortex](https://github.com/xichan96/cortex) 框架的高级编排组件。它提供了企业级的会话管理、资源预算、循环检测和工具编排能力，用于构建生产级别的 AI 代理。
+会话栈（`session`）是 [Cortex](https://github.com/xichan96/cortex) 框架的高级编排层。它提供了企业级的会话管理、资源预算、循环检测和工具编排能力，用于构建生产级别的 AI 代理。**Dino** 是构建在该会话栈之上的助手产品。
 
 ---
 
 ## 概述
 
-Dino 在核心 Cortex 代理能力的基础上，添加了专为生产环境设计的高级功能：
+会话栈在核心 Cortex 代理能力的基础上，添加了专为生产环境设计的高级功能：
 
 - **多会话管理**：处理多个并发用户会话，每个会话上下文隔离
 - **资源预算**：通过 token、工具调用次数和时间限制防止成本失控
@@ -49,23 +49,25 @@ Dino 在核心 Cortex 代理能力的基础上，添加了专为生产环境设�
 - 信任工作流可选择自动审批
 - 通过事件可视化计划
 
-### 长任务（`dino/task`）
-- **`dino/task`**：`Task` / `TaskConfig` / `StopReason`、检查点会话 `TaskSession`、`SessionSwapper` 等中性类型
+### 长任务（`session/task`）
+- **`session/task`**：`Task` / `TaskConfig` / `StopReason`、检查点会话 `TaskSession`、`SessionSwapper` 等中性类型
 
 ### 聊天记录与结构化记忆（命名区分）
-- **`dino/chatstore`**：Dino 工厂使用的**会话聊天记录** `Provider`（`OpenSharedChatStore`、按会话 SQLite / InMemory）
+- **`session/chatstore`**：会话工厂使用的**会话聊天记录** `Provider`（`OpenSharedChatStore`、按会话 SQLite / InMemory）
 - **`pkg/memkit`**（模块 `github.com/xichan96/cortex/pkg/memkit`）：**偏好 / 知识 / 索引 / PageIndex** 等结构化记忆，与 `chatstore` 并列使用、职责不同
 
-### 宿主嵌入 Dino（`mem`、`pkg`）
-- **`dino/mem`**：基于 `memkit` 的 **memory ingest 循环** 与 **memory 工具** 装配。会话数据默认读 cortex 自己的 chat SQLite，也可由宿主注入 **`mem.IngestSource`**（如 Dojo 的 MySQL）；**`DisableIngest`** 用于多工厂部署时只让一个工厂跑 Phase 1。LLM、路径、日志等由宿主注入。
-- **`dino/pkg`**：与配置无关的小工具，例如 **用户回显跳过**（`MarkPendingUserEcho` / `TakePendingUserEchoMatch`）和 **按会话 id 绑定的调度器工具**。
+### 宿主嵌入会话栈（`mem`）
+- **`session/mem`**：基于 `memkit` 的 **memory ingest 循环** 与 **memory 工具** 装配。会话数据默认读 cortex 自己的 chat SQLite，也可由宿主注入 **`mem.IngestSource`**（如 Dojo 的 MySQL）；**`DisableIngest`** 用于多工厂部署时只让一个工厂跑 Phase 1。LLM、路径、日志等由宿主注入。
+
+### 磁盘状态
+状态默认落在工作目录的 `.cortex/` 下：`sessions/`（chatstore 与记忆）、`sessions/transcripts/`（JSONL 记录）、`traces/`（上下文 trace）。`factory.New` 启动时会一次性迁移旧版 `./dino_sessions`（见 `session/statedir`）。
 
 ---
 
 ## 安装
 
 ```Bash
-go get github.com/xichan96/cortex/dino
+go get github.com/xichan96/cortex/session
 ```
 
 ---
@@ -80,34 +82,36 @@ import (
     "fmt"
     "log"
 
-    "github.com/xichan96/cortex/dino"
+    "github.com/xichan96/cortex/session/client"
+    "github.com/xichan96/cortex/session/config"
+    "github.com/xichan96/cortex/session/factory"
 )
 
 func main() {
     // 1. 创建配置
-    cfg := dino.DefaultConfig()
+    cfg := config.DefaultConfig()
     cfg.Provider.APIKey = "your-api-key"
     cfg.WorkspaceRoot = "/path/to/workspace"
 
     // 2. 创建工厂
-    factory, err := dino.NewDinoFactory(cfg)
+    f, err := factory.New(cfg)
     if err != nil {
         log.Fatal(err)
     }
-    defer factory.Shutdown(context.Background())
+    defer f.Shutdown(context.Background())
 
     // 3. 创建客户端
-    client := dino.NewClient(factory)
+    c := client.NewClient(f)
 
     // 4. 创建会话
-    session, err := client.CreateSession(context.Background(), "session-1")
+    sess, err := c.CreateSession(context.Background(), "session-1")
     if err != nil {
         log.Fatal(err)
     }
 
     // 5. 发送消息并获取响应
     ctx := context.Background()
-    event, err := session.SendAndWait(ctx, "列出当前目录的文件")
+    event, err := sess.SendAndWait(ctx, "列出当前目录的文件")
     if err != nil {
         log.Fatal(err)
     }
@@ -121,7 +125,7 @@ func main() {
 ## 配置
 
 ```yaml
-# dino.yaml
+# session.yaml
 default_model: gpt-4o-mini
 default_provider: openai
 temperature: 0.7
@@ -179,31 +183,31 @@ func (h *StreamHandler) SendStreamEvent(sessionID string, event interface{}) {
     // 处理流式事件
 }
 
-factory, _ := dino.NewDinoFactory(cfg, dino.WithStreamEventSender(handler))
+f, _ := factory.New(cfg, factory.WithStreamEventSender(handler))
 ```
 
 ### 任务队列
 
 ```go
-import "github.com/xichan96/cortex/dino/queue"
+import "github.com/xichan96/cortex/session/queue"
 
-session, _ := client.CreateSession(ctx, "queue-session", dino.WithQueueEnabled(100, 10))
-resultChan, _ := session.Enqueue("任务 1", queue.PriorityNormal)
+sess, _ := c.CreateSession(ctx, "queue-session", client.WithQueueEnabled(100, 10))
+resultChan, _ := sess.Enqueue("任务 1", queue.PriorityNormal)
 result := <-resultChan
 ```
 
 ### 事件观察者
 
 ```go
-session.SubscribeFunc(func(event *dino.Event) {
+sess.SubscribeFunc(func(event *session.Event) {
     switch event.Type {
-    case dino.EventTypeMessage:
+    case session.EventTypeMessage:
         fmt.Println("消息:", event.Content)
-    case dino.EventTypeThinking:
+    case session.EventTypeThinking:
         fmt.Println("思考:", event.Thinking)
-    case dino.EventTypeToolCall:
+    case session.EventTypeToolCall:
         fmt.Println("工具:", event.ToolName)
-    case dino.EventTypeDone:
+    case session.EventTypeDone:
         fmt.Println("完成")
     }
 })
@@ -215,38 +219,38 @@ session.SubscribeFunc(func(event *dino.Event) {
 
 | 类型 | 描述 |
 |------|------|
-| `Client` | 会话管理的主要入口点 |
-| `Session` | 代表单个用户对话 |
-| `Config` | Dino 工厂的配置 |
-| `Event` | 执行过程中的实时事件 |
-| `Skill` | 特定任务的自定义提示模板 |
-| `Budget` | 资源使用追踪和限制 |
+| `client.Client` | 会话管理的主要入口点 |
+| `session.Session` | 代表单个用户对话 |
+| `config.Config` | 会话工厂的配置 |
+| `session.Event` | 执行过程中的实时事件 |
+| `client.Skill` | 特定任务的自定义提示模板 |
+| `client.Budget` | 资源使用追踪和限制 |
 
 ---
 
 ## 架构
 
 ```
-dino/
-├── client.go        # 客户端和会话管理
-├── factory.go       # 会话工厂、工具注册表、预算
-├── config.go        # 配置类型
-├── defined_tool.go  # DefinedTool、ToolContext、ApprovalStore
-├── types.go         # 核心类型定义
-├── bus.go           # 事件总线
-├── session/         # 会话实现
-│   ├── session.go   # 核心会话逻辑
-│   ├── event.go     # 事件定义
-│   ├── info.go      # 会话信息
-│   └── planner.go   # 计划助手
+session/
+├── session.go       # 核心会话逻辑
+├── event.go         # 事件定义
+├── info.go          # 会话信息
+├── planner.go       # 计划助手
+├── client/          # 宿主客户端和会话管理
+├── factory/         # 会话工厂、工具注册表、预算
+├── config/          # 配置类型
 ├── queue/           # 任务队列
 ├── task/            # 长任务类型（Task、StopReason、SessionStore 接口）
 ├── chatstore/       # 会话聊天记录 Provider（SQLite / 内存）
 ├── mem/             # memory ingest 与 memory 工具（宿主注入依赖）
-├── pkg/             # 回显跳过 + 调度器会话工具包装
 ├── permission/      # 工具权限
+├── policy/          # 命令策略
+├── sandbox/         # 沙箱化工具包装
 ├── agent/           # 子代理与提示词
-└── tools/           # 注册表、内置工具、技能、MCP
+├── tools/           # 注册表、内置工具、技能、MCP
+├── trace/  verify/  # 上下文 trace、结果校验
+├── statedir/        # 磁盘布局与旧版迁移
+└── proto/ store/ transport/ runtime/  # 协议、持久化、传输
 ```
 
 ---

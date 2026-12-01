@@ -1,3 +1,5 @@
+> 历史文档：包名已迁移（dino/* → session/*），文中旧路径与旧 API 名称仅作历史记录，不再逐条改写。
+
 # 工具执行管线修复方案（tool-pipeline.md）· 深度技术评审
 
 > 被评文档：`docs/design/tool-pipeline.md`（F1–F7）

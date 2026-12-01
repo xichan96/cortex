@@ -43,7 +43,7 @@ linters:
       # and check; remove a rule once the underlying code is cleaned up.
       # ------------------------------------------------------------------
       - linters: [ineffassign]
-        path: 'dino/mem/subsystem\.go'
+        path: 'session/mem/subsystem\.go'
         text: 'ineffectual assignment to interval'
       - linters: [ineffassign]
         path: 'pkg/xcron/scheduler\.go'
@@ -58,10 +58,10 @@ linters:
         path: 'agent/providers/(mongomemory|redismemory)/'
         text: 'SA9003'
       - linters: [staticcheck]
-        path: 'dino/trace/replay\.go'
+        path: 'session/trace/replay\.go'
         text: 'SA9003'
       - linters: [staticcheck]
-        path: 'dino/mem/ingest\.go'
+        path: 'session/mem/ingest\.go'
         text: 'SA1029'
       - linters: [staticcheck]
         path: 'pkg/memkit/sqlite/sqlite_knowledge\.go'
@@ -73,7 +73,7 @@ linters:
         path: 'pkg/middle/redis/client\.go'
         text: 'SA5008'
       - linters: [staticcheck]
-        path: 'dino/config/clone\.go'
+        path: 'session/config/clone\.go'
         text: 'SA1026'
       # Dead helpers/fields in tests and examples are low-value noise.
       - linters: [unused]

@@ -8,7 +8,7 @@ build:
 	$(GO) build ./...
 
 fmt:
-	gofmt -w $$(find agent dino pkg agentapi cmd examples scripts -name '*.go' -type f)
+	gofmt -w $$(find agent session pkg agentapi cmd examples scripts -name '*.go' -type f)
 
 vet:
 	$(GO) vet ./...
@@ -25,7 +25,7 @@ cover:
 
 # Enforce docs/design/package-layout.md.
 layers:
-	@! $(GO) list -deps ./agent/... | grep -q 'github.com/xichan96/cortex/dino'
+	@! $(GO) list -deps ./agent/... | grep -q 'github.com/xichan96/cortex/session'
 	@! $(GO) list -deps ./agent/... | grep -q 'github.com/xichan96/cortex/agentapi'
 	@! $(GO) list -deps ./pkg/... | grep -q 'github.com/xichan96/cortex/agent/'
 	@echo "layer boundaries OK"
@@ -45,7 +45,7 @@ tidy:
 	$(GO) mod tidy -diff
 
 bench:
-	$(GO) test -run '^$$' -bench . -benchmem ./agent/engine ./dino/queue ./pkg/eventbus
+	$(GO) test -run '^$$' -bench . -benchmem ./agent/engine ./session/queue ./pkg/eventbus
 
 clean:
 	rm -f coverage.out quickstart sbom.json

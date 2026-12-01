@@ -35,7 +35,7 @@ func mustNotExist(t *testing.T, path string) {
 
 func TestMigrateLegacyMovesDataWithoutLoss(t *testing.T) {
 	base := t.TempDir()
-	oldRoot := filepath.Join(base, "dino_sessions")
+	oldRoot := filepath.Join(base, LegacyRootDir)
 	newRoot := filepath.Join(base, ".cortex", "sessions")
 	newTraces := filepath.Join(base, ".cortex", "traces")
 
@@ -60,7 +60,7 @@ func TestMigrateLegacyMovesDataWithoutLoss(t *testing.T) {
 
 func TestMigrateLegacyHoistsTraces(t *testing.T) {
 	base := t.TempDir()
-	oldRoot := filepath.Join(base, "dino_sessions")
+	oldRoot := filepath.Join(base, LegacyRootDir)
 	newRoot := filepath.Join(base, ".cortex", "sessions")
 	newTraces := filepath.Join(base, ".cortex", "traces")
 
@@ -85,7 +85,7 @@ func TestMigrateLegacyHoistsTraces(t *testing.T) {
 
 func TestMigrateLegacyDoesNotOverwriteExistingState(t *testing.T) {
 	base := t.TempDir()
-	oldRoot := filepath.Join(base, "dino_sessions")
+	oldRoot := filepath.Join(base, LegacyRootDir)
 	newRoot := filepath.Join(base, ".cortex", "sessions")
 
 	writeTestFile(t, filepath.Join(oldRoot, "legacy.db"), "legacy")
@@ -111,7 +111,7 @@ func TestMigrateLegacyDoesNotOverwriteExistingState(t *testing.T) {
 
 func TestMigrateLegacyKeepsTracesWhenDestinationExists(t *testing.T) {
 	base := t.TempDir()
-	oldRoot := filepath.Join(base, "dino_sessions")
+	oldRoot := filepath.Join(base, LegacyRootDir)
 	newRoot := filepath.Join(base, ".cortex", "sessions")
 	newTraces := filepath.Join(base, ".cortex", "traces")
 
@@ -137,7 +137,7 @@ func TestMigrateLegacyKeepsTracesWhenDestinationExists(t *testing.T) {
 
 func TestMigrateLegacyIsIdempotent(t *testing.T) {
 	base := t.TempDir()
-	oldRoot := filepath.Join(base, "dino_sessions")
+	oldRoot := filepath.Join(base, LegacyRootDir)
 	newRoot := filepath.Join(base, ".cortex", "sessions")
 	writeTestFile(t, filepath.Join(oldRoot, "shared_chat.db"), "db")
 
@@ -158,7 +158,7 @@ func TestMigrateLegacyIsIdempotent(t *testing.T) {
 
 func TestMigrateLegacyConcurrentCallsMoveOnce(t *testing.T) {
 	base := t.TempDir()
-	oldRoot := filepath.Join(base, "dino_sessions")
+	oldRoot := filepath.Join(base, LegacyRootDir)
 	newRoot := filepath.Join(base, ".cortex", "sessions")
 	writeTestFile(t, filepath.Join(oldRoot, "shared_chat.db"), "db")
 
@@ -216,7 +216,7 @@ func TestMigrateDefaultResolvesRelativePaths(t *testing.T) {
 
 func TestMigrateLegacyRejectsNestedPaths(t *testing.T) {
 	base := t.TempDir()
-	oldRoot := filepath.Join(base, "dino_sessions")
+	oldRoot := filepath.Join(base, LegacyRootDir)
 	writeTestFile(t, filepath.Join(oldRoot, "shared_chat.db"), "db")
 
 	if _, err := MigrateLegacy(oldRoot, filepath.Join(oldRoot, "nested"), ""); err == nil {

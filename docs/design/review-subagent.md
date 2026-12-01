@@ -1,3 +1,5 @@
+> 历史文档：包名已迁移（dino/* → session/*），文中旧路径与旧 API 名称仅作历史记录，不再逐条改写。
+
 # 评审报告：《子代理系统改造设计：结果结构化 + 完成通知推送》
 
 > 被评设计：`docs/design/subagent.md`（基于 worktree HEAD `33fd4ca`，设计自述基于 `5d5130c`）

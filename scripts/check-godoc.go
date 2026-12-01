@@ -1,6 +1,6 @@
 // check-godoc reports exported top-level identifiers that have no godoc
 // comment. It is a lightweight, dependency-free AST scan intended for the
-// Beta public layers (session/factory, session/client, session/session by default).
+// Beta public layers (session, session/factory, session/client by default).
 //
 // Usage:
 //
@@ -24,9 +24,9 @@ import (
 
 // defaultPackages are the Beta API layers this check guards.
 var defaultPackages = []string{
+	"session",
 	"session/factory",
 	"session/client",
-	"session/session",
 }
 
 // exemptIdentifiers lists exported identifiers that intentionally carry no

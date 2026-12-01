@@ -27,13 +27,13 @@ commit the vendor delta. Do not remove `vendor/` in a feature PR.
 Run these before opening a pull request:
 
 ```bash
-gofmt -l agent dino pkg agentapi cmd examples
+gofmt -l agent session pkg agentapi cmd examples
 go build ./...
 go vet ./...
 go test -race ./... -count=1 -timeout=10m
 go test ./... -coverprofile=coverage.out
 go tool cover -func=coverage.out | tail -1     # must stay >= 55%
-go list -deps ./agent/... | grep -E 'cortex/(dino|agentapi)'   # must be empty
+go list -deps ./agent/... | grep -E 'cortex/(session|agentapi)'   # must be empty
 go list -deps ./pkg/...   | grep 'cortex/agent/'               # must be empty
 go mod tidy -diff
 ```
@@ -59,21 +59,21 @@ CI additionally runs `govulncheck`.
   existing comments: translation churn hides real changes in review.
 - New or edited public API comments must be English even when the surrounding
   implementation comments are Chinese.
-- After changing `dino/factory`, `dino/client`, or `dino/session`, run
+- After changing `session/factory`, `session/client`, or `session`, run
   `make godoc` (or `go run ./scripts/check-godoc.go -strict`). It lists exported
   top-level identifiers that lack a doc comment. The target is a local aid, not
   a CI gate; known intentional gaps belong in the script's exemption list.
 
 ## Layering
 
-`docs/design/package-layout.md` defines L1 `pkg/`, L2 `agent/`, L3 `dino/`, and
+`docs/design/package-layout.md` defines L1 `pkg/`, L2 `agent/`, L3 `session/`, and
 L4 `agentapi/`. The CI gate is authoritative:
 
-- `pkg/` must not import `agent/`, `dino/`, or `agentapi/`.
-- `agent/` must not import `dino/` or `agentapi/`.
-- `dino/` may import `agent/` and `pkg/`.
-- `agentapi/` may import `agent/` and `dino/session` (including protocol and
-  runtime), but no product code.
+- `pkg/` must not import `agent/`, `session/`, or `agentapi/`.
+- `agent/` must not import `session/` or `agentapi/`.
+- `session/` may import `agent/` and `pkg/`.
+- `agentapi/` may import `agent/` and `session/` (root, protocol and runtime),
+  but no product code.
 
 New implementation packages should live under `internal/`; only packages listed
 as Stable/Beta in [VERSIONING.md](VERSIONING.md) should be importable.

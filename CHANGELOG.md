@@ -16,9 +16,9 @@ See [VERSIONING.md](VERSIONING.md).
 
 ### Added
 
-- `cmd/trace-replay`: offline diagnostic CLI for `dino/trace` JSONL files
+- `cmd/trace-replay`: offline diagnostic CLI for `session/trace` JSONL files
   (`--format text|json`, `--jsonl`, session/trace/thread filters).
-- True three-tier priority in `dino/queue` (High > Normal > Low, FIFO within a
+- True three-tier priority in `session/queue` (High > Normal > Low, FIFO within a
   tier), with starvation policy documented and tested.
 - `pkg/eventbus.EmitE` and exported error sentinels; standard bus dispatch no
   longer panics on nil or mismatched handler arguments.
@@ -27,17 +27,19 @@ See [VERSIONING.md](VERSIONING.md).
   bounded output buffer (4 MiB per stream by default).
 - `pkg/tokencount`: one rough token estimator used by engine budgets, chatstore
   compaction, and memkit.
-- `agentapi.TaskManager` and `dino/conversation` adapters for the L2/L3
+- `agentapi.TaskManager` and `session/conversation` adapters for the L2/L3
   boundary.
+- `session/statedir` owns the `.cortex` layout and migrates legacy
+  `./dino_sessions` state without data loss.
 - CI layer-boundary gate, 55% aggregate coverage floor, `govulncheck`, and
   short fuzz runs for untrusted parsers.
 - `examples/quickstart`: the README snippet is compiled by CI.
 - Fuzz targets for tool-argument repair, JSON schema parsing, and image data
   URLs.
 - `agent/engine` split into `internal/stream` and `internal/compact`; the
-  public engine surface is unchanged. `dino/session/proto` split persistence
-  and WebSocket transport into `dino/session/store` and
-  `dino/session/transport`.
+  public engine surface is unchanged. `session/proto` split persistence
+  and WebSocket transport into `session/store` and
+  `session/transport`.
 - Governance: `VERSIONING.md`, `CONTRIBUTING.md`, `SECURITY.md`,
   `CODE_OF_CONDUCT.md`, issue/PR templates, and `ROADMAP.md`.
 
@@ -49,7 +51,7 @@ See [VERSIONING.md](VERSIONING.md).
   `buger/jsonparser`, `klauspost/compress`, `go-redis`, `goldmark`,
   `mongo-driver`, `edwards25519`, and `mcp-go` (pre-release pseudo-version
   until an upstream tag exists). `govulncheck ./...` reports none reachable.
-- `dino/queue.New` copies the caller's config instead of mutating it.
+- `session/queue.New` copies the caller's config instead of mutating it.
 - `pkg/logger` defaults to stderr (stdout remains usable for stdio protocols).
 - `pkg/middle/sql` default resolver is synchronized; `SqlTX` fails closed on a
   nil default DB and on `Begin` errors.
@@ -58,7 +60,7 @@ See [VERSIONING.md](VERSIONING.md).
   estimates as well.
 - The event bus shares one core implementation between generic and reflection
   buses; transactional batches are per topic and ordered.
-- `dino/factory` now splits session wiring into `internal/homecfg`,
+- `session/factory` now splits session wiring into `internal/homecfg`,
   `internal/transcript`, and `internal/memadapter` (6280 → 4755 non-test lines).
   `CloseSession` and `Shutdown` remove entries under `f.mu` and perform slow
   teardown outside it, so one slow session cannot block the factory and a
@@ -94,6 +96,19 @@ See [VERSIONING.md](VERSIONING.md).
 v1.75.0 is **not** source-compatible with v1.74.0. See
 [`docs/migration/v1.75.0.md`](docs/migration/v1.75.0.md).
 
+- **The `dino/` tree is renamed to `session/`.** Imports move from
+  `github.com/xichan96/cortex/dino/...` to `.../session/...`; the module path
+  stays `github.com/xichan96/cortex` (no `/v2`). `dino/session` becomes the
+  root `session` package, `proto`/`store`/`transport`/`runtime` move up one
+  level, and the old `dino` facade is deleted. `client.DinoFactory` →
+  `client.Factory`, `factory.NewDinoFactory` → `factory.New`, and
+  `agentapi/dinoruntime` → `agentapi/sessionruntime`.
+- **On-disk state moves to `.cortex/`:** `./dino_sessions` →
+  `.cortex/sessions`, `./dino_sessions/traces` → `.cortex/traces`, and
+  `dino_sessions/transcripts` → `.cortex/sessions/transcripts`.
+  `factory.New` performs a one-time, idempotent migration; if both trees exist
+  the legacy directory is left untouched with a warning.
+
 - Removed the unused LangChain layer (`LangChainAgentEngine`,
   `LangChainToolWrapper`, `LangChainToolAdapter`). Cortex never depended on
   LangChain.
@@ -101,14 +116,14 @@ v1.75.0 is **not** source-compatible with v1.74.0. See
 - `agent/task.Request.Manager` is now the narrow `task.Manager` interface, and
   `Parts` uses `[]types.MessagePart`. Use `agentapi.TaskManager`.
 - `agent/conversation` export/snapshot consume a neutral message view; map
-  protocol rows with `dino/conversation`.
+  protocol rows with `session/conversation`.
 - `agent/subagent.Config` requires a `Backend`; use
-  `dinoagent.NewReadonlyBackend` on the L3 side.
+  `sessionagent.NewReadonlyBackend` on the L3 side.
 - `agent/subagent/manager.New` takes a `Backend`; `Capabilities`/`Factory` are
   replaced by the backend contract.
-- `dino/session/proto` persistence and WebSocket constructors moved to
-  `dino/session/store` and `dino/session/transport`.
-- `dino/sandbox` keeps forwarding aliases for the moved sandbox core; new code
+- `session/proto` persistence and WebSocket constructors moved to
+  `session/store` and `session/transport`.
+- `session/sandbox` keeps forwarding aliases for the moved sandbox core; new code
   should import `pkg/sandbox`.
 - Builds require **Go 1.26+**.
 

@@ -33,7 +33,7 @@ Designed for production environments, CORTEX prioritizes reliability, configurab
 
 **Design Philosophy**: CORTEX adopts a minimalist approach, focusing on streamlined integration and low resource footprint. It eliminates heavy dependencies and complex orchestration overhead, making it the ideal choice for developers who need powerful Agent capabilities without the bloat of a full-fledged workflow automation platform.
 
-**`agent` vs Dino**: **`agent`** (`github.com/xichan96/cortex/agent`) is the baseline—when you do **not** need complex multi-turn chat with the model **autonomously deciding and chaining tools**, integrate it directly into your project: one-shot report generation, summarization, extraction, classification, structured output, etc., using `engine` + `model` and optional tools (no Dino required). **`dino`** (`github.com/xichan96/cortex/dino`) is the advanced stack for **intelligent agents** (assistants, IDE agents, bots): multi-turn dialogue, automatic tool decisions and multi-step execution, plus session isolation, budgets, approvals, and observability.
+**`agent` vs `session`**: **`agent`** (`github.com/xichan96/cortex/agent`) is the baseline—when you do **not** need complex multi-turn chat with the model **autonomously deciding and chaining tools**, integrate it directly into your project: one-shot report generation, summarization, extraction, classification, structured output, etc., using `engine` + `model` and optional tools (no session stack required). **`session`** (`github.com/xichan96/cortex/session`) is the advanced stack for **intelligent agents** (assistants, IDE agents, bots): multi-turn dialogue, automatic tool decisions and multi-step execution, plus session isolation, budgets, approvals, and observability. **Dino** is the assistant product built on top of this session stack.
 
 ## Features
 
@@ -47,7 +47,7 @@ Designed for production environments, CORTEX prioritizes reliability, configurab
 - **Granular Configuration**: Extensive options to fine-tune agent behavior and performance.
 - **Parallel Execution**: Efficiently execute multiple tool calls concurrently to minimize wait times.
 - **Production-Grade Reliability**: Comprehensive error handling and retry mechanisms built for stability.
-- **Dino production orchestration**: Multi-session isolation, real-time event subscription, token/tool/time budgets, loop detection, approval for risky tools, priority task queue, planner mode, and subagents; session snapshot save/restore (messages window, usage, memory turn counter); YAML memory tuning (`max_budget_tokens`, `compact_after_turns`) and optional subagent replay into parent memory; curated builtins plus MCP and skills integration.
+- **Session-stack production orchestration** (the basis of Dino): Multi-session isolation, real-time event subscription, token/tool/time budgets, loop detection, approval for risky tools, priority task queue, planner mode, and subagents; session snapshot save/restore (messages window, usage, memory turn counter); YAML memory tuning (`max_budget_tokens`, `compact_after_turns`) and optional subagent replay into parent memory; curated builtins plus MCP and skills integration.
 
 ## Architecture Overview
 
@@ -57,7 +57,7 @@ Cortex follows a modular architecture with the following key components:
 
 ```
 cortex/
-├── agent/             # L2: core agent framework (no dino/agentapi dependency)
+├── agent/             # L2: core agent framework (no session/agentapi dependency)
 │   ├── engine/        # Agent loop, tool dispatch, compaction
 │   ├── model/         # LLM providers (OpenAI-compatible, Anthropic)
 │   ├── memory/        # Memory interfaces, recall and stores
@@ -69,14 +69,13 @@ cortex/
 │   ├── workspace/ execution/ conversation/  # Workspace, execution plane, session logic
 │   ├── runtime/       # Transport-neutral runtime (stdio RPC, HTTP/WS)
 │   └── types/ utils/ home/ extensions/ subagent/ task/
-├── dino/              # L3: session stack
+├── session/           # L3: session stack
 │   ├── factory/ client/ config/  # Factory, host client, configuration
-│   ├── session/       # Session + protocol/runtime
+│   ├── proto/ store/ transport/ runtime/  # Protocol, persistence, transports
 │   ├── agent/         # Subagent orchestration
 │   ├── chatstore/ mem/ # Chat history and long-term memory
 │   ├── tools/ permission/ policy/ sandbox/
-│   ├── queue/ trace/ task/ verify/
-│   └── facade.go      # Backward-compatible aliases
+│   └── queue/ trace/ task/ verify/
 ├── agentapi/          # L4: session protocol service (HTTP/WS, manager, autocompact)
 ├── pkg/               # L1: base libraries (errors, eventbus, logger, shell, sandbox, tokencount)
 └── examples/          # Runnable examples
@@ -139,8 +138,8 @@ func main() {
 ```
 
 A single `AgentEngine` runs one turn at a time (`Execute`/`ExecuteStream` use an
-`isRunning` CAS). Create one engine per concurrent conversation; Dino already
-does this per session.
+`isRunning` CAS). Create one engine per concurrent conversation; the session
+stack already does this per session.
 
 ### Run the examples
 
@@ -151,7 +150,7 @@ style:
 
 ```bash
 go run ./examples/basic     # minimal agent loop
-go run ./examples/dino      # dino sessions, budget, approval
+go run ./examples/session   # sessions, budget, approval
 go run ./examples/skills    # dynamic skills
 go run ./examples/scheduler # scheduled agent tasks
 go run ./examples/agentapi  # HTTP/WS server with in-memory store
@@ -172,7 +171,7 @@ auth, provider configuration and product-specific routes.
   terminal/JSONL transport.
 - `agent/runtime/gateway`: HTTP/SSE + WebSocket (`/rpc`, `/events`, `/ws`,
   `/health`) plus optional `/ui/*` approval relay, for any `runtime.Runtime`
-  implementation such as `dino.SessionRuntime`.
+  implementation such as `session.SessionRuntime`.
 
 ## Contributing
 

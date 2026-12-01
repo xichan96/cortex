@@ -58,7 +58,7 @@ Goal: survive crash, restart, load, and hostile input.
 
 - Durable execution: checkpoint/resume, tool idempotency, at-least-once
   semantics for long-running tasks.
-- Deterministic replay: re-run inference/tool decisions from `dino/trace`.
+- Deterministic replay: re-run inference/tool decisions from `session/trace`.
 - Multi-tenant governance: per-tenant quotas, token/concurrency/memory limits,
   session-scoped maps instead of process globals.
 - Real sandbox backends: seccomp/landlock, gVisor, microVM; egress policy;

@@ -1,3 +1,5 @@
+> 历史文档：包名已迁移（dino/* → session/*），文中旧路径与旧 API 名称仅作历史记录，不再逐条改写。
+
 # 评审报告：压缩系统升级设计方案（P3.4/P3.5）
 
 > 评审对象：`docs/design/compression-upgrade.md`

@@ -1,3 +1,5 @@
+> 历史文档：包名已迁移（dino/* → session/*），文中旧路径与旧 API 名称仅作历史记录，不再逐条改写。
+
 # 评审报告：question-reflow（AnswerQuestion 回答回流）
 
 - 被评设计：`docs/design/question-reflow.md`（commit 见 git log）

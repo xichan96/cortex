@@ -1,3 +1,5 @@
+> 历史文档：包名已迁移（dino/* → session/*），文中旧路径与旧 API 名称仅作历史记录，不再逐条改写。
+
 # 评审报告：长期记忆 user 全局合并（P3.2）设计
 
 > 评审对象：`docs/design/user-global-merge.md`（2026-08-29）
