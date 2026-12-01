@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -30,18 +31,50 @@ const (
 
 type WebFetchTool struct {
 	client *http.Client
+	policy *ssrfPolicy
+	// allowLoopbackForTest relaxes only the loopback part of the SSRF policy
+	// so tests can target httptest servers. Production constructors never set
+	// it; private, link-local, multicast, and metadata addresses stay blocked.
+	allowLoopbackForTest bool
 }
 
 func NewWebFetchTool() types.Tool {
+	return newWebFetchTool(false)
+}
+
+func newWebFetchTool(allowLoopbackForTest bool) *WebFetchTool {
+	t := &WebFetchTool{allowLoopbackForTest: allowLoopbackForTest}
+
+	block := func(ip net.IP) bool {
+		if ip != nil && t.allowLoopbackForTest && ip.IsLoopback() {
+			return false
+		}
+		return isForbiddenIP(ip)
+	}
+	t.policy = newSSRFPolicy(block)
+
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConns = 100
 	transport.MaxIdleConnsPerHost = 10
 	transport.IdleConnTimeout = 90 * time.Second
+	transport.DialContext = newSSRFDialer(block).DialContext
+
 	client := &http.Client{
 		Timeout:   defaultTimeout,
 		Transport: transport,
 	}
-	return &WebFetchTool{client: client}
+	// Redirect targets go through the same host validation. The dialer checks
+	// the connected IP as well, which is what actually prevents a redirect
+	// (or a rebinding answer) from reaching an internal address.
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("stopped after 10 redirects")
+		}
+		return t.policy.validateHost(req.Context(), req.URL.Hostname())
+	}
+
+	t.client = client
+	return t
 }
 
 func (t *WebFetchTool) Name() string {
@@ -110,6 +143,10 @@ func (t *WebFetchTool) Execute(ctx context.Context, input map[string]interface{}
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+
+	if err := t.policy.validateURL(ctx, url); err != nil {
+		return nil, errors.EC_TOOL_EXECUTION_FAILED.Wrap(err)
+	}
 
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
