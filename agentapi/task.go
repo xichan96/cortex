@@ -74,6 +74,8 @@ func (t *TaskManager) Subscribe(
 			select {
 			case <-done:
 				return
+			case <-ctx.Done():
+				return
 			case env, ok := <-src:
 				if !ok {
 					return
