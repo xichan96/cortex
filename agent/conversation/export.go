@@ -1,3 +1,4 @@
+// Package conversation provides pure session-level export and snapshot logic.
 package conversation
 
 import (

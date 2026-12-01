@@ -1,6 +1,6 @@
-// check-godoc reports exported top-level identifiers that have no godoc
-// comment. It is a lightweight, dependency-free AST scan intended for the
-// Beta public layers (session, session/factory, session/client by default).
+// check-godoc reports exported top-level identifiers and packages that have
+// no godoc comment. It is a lightweight, dependency-free AST scan for the
+// Stable/Beta public layers.
 //
 // Usage:
 //
@@ -22,11 +22,23 @@ import (
 	"strings"
 )
 
-// defaultPackages are the Beta API layers this check guards.
+// defaultPackages are the Beta API layers whose exported identifiers must
+// carry godoc.
 var defaultPackages = []string{
 	"session",
 	"session/factory",
 	"session/client",
+}
+
+// packageDocPackages are the Stable/Beta packages that must carry a package
+// comment. Identifier checks stay limited to defaultPackages.
+var packageDocPackages = []string{
+	"agent/types", "agent/engine", "agent/model", "agent/tools", "agent/pipeline",
+	"agent/approval", "agentapi", "pkg/sandbox", "pkg/tokencount", "pkg/errors",
+	"pkg/logger", "session", "session/factory", "session/client", "session/config",
+	"session/chatstore", "agent/skills", "agent/memory", "agent/memory/providers",
+	"agent/home", "agent/transcript", "agent/execution", "agent/context",
+	"agent/conversation", "agent/mcp",
 }
 
 // exemptIdentifiers lists exported identifiers that intentionally carry no
@@ -42,7 +54,7 @@ type missingDoc struct {
 
 // scanPackage reports exported top-level identifiers in dir that lack a doc
 // comment. It excludes test files and generated files.
-func scanPackage(dir string) ([]missingDoc, error) {
+func scanPackage(dir string, checkIdentifiers bool) ([]missingDoc, error) {
 	fset := token.NewFileSet()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -50,6 +62,9 @@ func scanPackage(dir string) ([]missingDoc, error) {
 	}
 
 	var missing []missingDoc
+	var pkgName string
+	var pkgPos token.Position
+	packageDoc := false
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
@@ -63,17 +78,29 @@ func scanPackage(dir string) ([]missingDoc, error) {
 		if ast.IsGenerated(file) {
 			continue
 		}
-		for _, ident := range undocumentedTopLevel(file) {
-			kind := "ident"
-			if ident.Obj != nil {
-				kind = ident.Obj.Kind.String()
-			}
-			missing = append(missing, missingDoc{
-				Pos:  fset.Position(ident.Pos()),
-				Name: ident.Name,
-				Kind: kind,
-			})
+		if pkgName == "" {
+			pkgName = file.Name.Name
+			pkgPos = fset.Position(file.Package)
 		}
+		if hasDoc(file.Doc) {
+			packageDoc = true
+		}
+		if checkIdentifiers {
+			for _, ident := range undocumentedTopLevel(file) {
+				kind := "ident"
+				if ident.Obj != nil {
+					kind = ident.Obj.Kind.String()
+				}
+				missing = append(missing, missingDoc{
+					Pos:  fset.Position(ident.Pos()),
+					Name: ident.Name,
+					Kind: kind,
+				})
+			}
+		}
+	}
+	if pkgName != "" && !packageDoc {
+		missing = append(missing, missingDoc{Pos: pkgPos, Name: pkgName, Kind: "package"})
 	}
 	return missing, nil
 }
@@ -142,15 +169,33 @@ func main() {
 	strict := flag.Bool("strict", false, "exit non-zero when undocumented identifiers remain")
 	flag.Parse()
 
+	checks := make(map[string]bool)
 	pkgs := flag.Args()
-	if len(pkgs) == 0 {
-		pkgs = defaultPackages
+	if len(pkgs) > 0 {
+		// Explicit arguments check both identifiers and package docs.
+		for _, p := range pkgs {
+			checks[p] = true
+		}
+	} else {
+		for _, p := range defaultPackages {
+			checks[p] = true
+		}
+		for _, p := range packageDocPackages {
+			if _, ok := checks[p]; !ok {
+				checks[p] = false
+			}
+		}
+		pkgs = make([]string, 0, len(checks))
+		for p := range checks {
+			pkgs = append(pkgs, p)
+		}
+		sort.Strings(pkgs)
 	}
 
 	total := 0
 	exempted := 0
 	for _, pkg := range pkgs {
-		missing, err := scanPackage(pkg)
+		missing, err := scanPackage(pkg, checks[pkg])
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "check-godoc: %v\n", err)
 			os.Exit(2)

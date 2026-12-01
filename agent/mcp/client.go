@@ -1,3 +1,4 @@
+// Package mcp implements the MCP client and exposes remote tools.
 package mcp
 
 import (

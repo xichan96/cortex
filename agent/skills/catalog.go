@@ -1,3 +1,4 @@
+// Package skills loads and indexes file-system skills and their prompts.
 package skills
 
 import (

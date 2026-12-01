@@ -107,6 +107,9 @@ package p
 
 func GeneratedNoDoc() {}
 `,
+		"doc.go": `// Package p is a test package.
+package p
+`,
 	}
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
@@ -114,7 +117,7 @@ func GeneratedNoDoc() {}
 		}
 	}
 
-	got, err := scanPackage(dir)
+	got, err := scanPackage(dir, true)
 	if err != nil {
 		t.Fatalf("scanPackage: %v", err)
 	}

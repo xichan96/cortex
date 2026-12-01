@@ -1,3 +1,5 @@
+// Package chatstore provides session message history, summaries and
+// compression providers.
 package chatstore
 
 import (

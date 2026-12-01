@@ -1,6 +1,6 @@
 module github.com/xichan96/cortex
 
-go 1.26.11
+go 1.26.0
 
 require (
 	github.com/PuerkitoBio/goquery v1.11.0
