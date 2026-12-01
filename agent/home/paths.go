@@ -231,8 +231,8 @@ func SessionDirForCWD(cwd string) string {
 // sessions/--<encoded-cwd>--/<timestamp>_<session-id>.jsonl.
 //
 // Characters that are not portable in file names (":" and "." in ISO
-// timestamps, path separators) are replaced by "-". This mirrors pi's on-disk
-// naming so existing session directories stay readable.
+// timestamps, path separators) are replaced by "-" so existing session
+// directories stay readable.
 func SessionPath(cwd, timestamp, sessionID string) string {
 	return filepath.Join(SessionDirForCWD(cwd), sessionFileName(timestamp, sessionID))
 }

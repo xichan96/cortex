@@ -15,8 +15,6 @@ var ContextFileCandidates = []string{
 	"AGENTS.md",
 	"AGENTS.MD",
 	"CORTEX.md",
-	"CLAUDE.md",
-	"CLAUDE.MD",
 }
 
 // ContextFile is one loaded instruction file.
@@ -26,7 +24,7 @@ type ContextFile struct {
 	Content string
 }
 
-// LoadContextFiles loads project instruction files the way pi does:
+// LoadContextFiles loads project instruction files:
 //
 //  1. one global file from the agent home root;
 //  2. then one file per directory from the filesystem root down to cwd.

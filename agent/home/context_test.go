@@ -81,7 +81,7 @@ func TestLoadContextFilesOrder(t *testing.T) {
 func TestContextPerDirectoryOnlyOneFile(t *testing.T) {
 	home := t.TempDir()
 	cwd := t.TempDir()
-	writeTestFile(t, filepath.Join(cwd, "CLAUDE.md"), "claude")
+	writeTestFile(t, filepath.Join(cwd, "AGENTS.md"), "agents")
 	writeTestFile(t, filepath.Join(cwd, "CORTEX.md"), "cortex")
 
 	allFiles, _, err := LoadContextFiles(context.Background(), contextTestPaths(t, home, cwd))
@@ -93,15 +93,15 @@ func TestContextPerDirectoryOnlyOneFile(t *testing.T) {
 	for _, f := range files {
 		contents = append(contents, f.Content)
 	}
-	if len(contents) != 1 || contents[0] != "cortex" {
-		t.Fatalf("contents = %v, want only CORTEX.md (higher precedence than CLAUDE.md)", contents)
+	if len(contents) != 1 || contents[0] != "agents" {
+		t.Fatalf("contents = %v, want only AGENTS.md (higher precedence than CORTEX.md)", contents)
 	}
 }
 
 func TestContextCandidatePrecedence(t *testing.T) {
 	home := t.TempDir()
 	cwd := t.TempDir()
-	writeTestFile(t, filepath.Join(cwd, "CLAUDE.md"), "claude")
+	writeTestFile(t, filepath.Join(cwd, "CORTEX.md"), "cortex")
 	writeTestFile(t, filepath.Join(cwd, "AGENTS.MD"), "agents-upper")
 	writeTestFile(t, filepath.Join(cwd, "AGENTS.md"), "agents")
 	writeTestFile(t, filepath.Join(cwd, "AGENTS.override.md"), "override")
@@ -113,6 +113,25 @@ func TestContextCandidatePrecedence(t *testing.T) {
 	files := filterContextFiles(allFiles, cwd)
 	if len(files) != 1 || files[0].Content != "override" {
 		t.Fatalf("contents = %+v, want AGENTS.override.md", files)
+	}
+}
+
+func TestContextIgnoresClaudeMD(t *testing.T) {
+	home := t.TempDir()
+	cwd := t.TempDir()
+	writeTestFile(t, filepath.Join(home, "CLAUDE.md"), "global-claude")
+	writeTestFile(t, filepath.Join(cwd, "CLAUDE.md"), "project-claude")
+	writeTestFile(t, filepath.Join(cwd, "CLAUDE.MD"), "project-claude-upper")
+
+	allFiles, diags, err := LoadContextFiles(context.Background(), contextTestPaths(t, home, cwd))
+	if err != nil {
+		t.Fatalf("LoadContextFiles: %v", err)
+	}
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %+v", diags)
+	}
+	if files := filterContextFiles(allFiles, home, cwd); len(files) != 0 {
+		t.Fatalf("CLAUDE.md must not be loaded as context: %+v", files)
 	}
 }
 

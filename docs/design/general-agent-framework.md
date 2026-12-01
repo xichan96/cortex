@@ -75,7 +75,7 @@
   auth.json                # API key / OAuth（0600 + 文件锁）
   trust.json               # 规范路径 -> true/false；trust.json.lock
   permissions.json         # 记住的审批 scope（workspace/always）
-  AGENTS.override.md       # 用户全局指令（也接受 AGENTS.md / CORTEX.md / CLAUDE.md）
+  AGENTS.override.md       # 用户全局指令（也接受 AGENTS.md / CORTEX.md）
   SYSTEM.md                # 替换默认 system prompt
   APPEND_SYSTEM.md         # 追加 system prompt
   skills/<name>/SKILL.md + scripts/ references/ assets/
@@ -109,7 +109,7 @@
   agents/
   plugins/
   memory/                  # 项目级长期记忆
-<cwd>/AGENTS.md            # 项目 context（也接受 CORTEX.md / CLAUDE.md）
+<cwd>/AGENTS.md            # 项目 context（也接受 CORTEX.md）
 ```
 
 `.agents/skills` 是跨工具约定：从 cwd 向上走到 git repo root（含）收集；`~/.agents/skills` 视为可信用户内容。
@@ -171,12 +171,12 @@ type Resolved struct {
 
 ### 2.3 context 文件
 
-规则与 pi 一致：
+规则如下：
 
 1. 先加载 `<agent-dir>` 的一个全局文件。
 2. 再从文件系统根到 cwd，逐目录加载；每目录**只取一个**。
-3. 候选顺序：`AGENTS.override.md > AGENTS.md > AGENTS.MD > CORTEX.md > CLAUDE.md > CLAUDE.MD`。
-4. `AGENTS.override.md` 只替换**同目录**的 `AGENTS.md`/`CORTEX.md`/`CLAUDE.md`，不抑制其他目录或全局文件。
+3. 候选顺序：`AGENTS.override.md > AGENTS.md > AGENTS.MD > CORTEX.md`。
+4. `AGENTS.override.md` 只替换**同目录**的 `AGENTS.md`/`CORTEX.md`，不抑制其他目录或全局文件。
 5. 每个文件以 `<project_instructions path="...">…</project_instructions>` 包裹；BOM 去除；核心层不截断，注入时按 token 预算裁剪并显式标注。
 6. context 文件**不需要 project trust**；它们是内容，不是可执行资源。
 7. 嵌套 git worktree：worktree 自己的 context 文件遮蔽主仓库同名文件，避免重复注入（按 realpath 比较目录）。
@@ -1581,7 +1581,7 @@ cmd/*                       → agent/runtime 或 dino
 | pi | cortex 目标 |
 |---|---|
 | `~/.pi/agent` + `.pi` | `~/.cortex` + `.cortex` |
-| `AGENTS.md`/`CLAUDE.md` context | `AGENTS.md`/`CORTEX.md`/`CLAUDE.md` |
+| `AGENTS.md`/`CLAUDE.md` context | `AGENTS.md`/`CORTEX.md` |
 | `sessions/--cwd--/<ts>_<id>.jsonl` | 同构 |
 | `CompactionEntry.firstKeptEntryId` | 同构 |
 | `beforeToolCall/afterToolCall` | pipeline `before_hooks/after_hooks` |
