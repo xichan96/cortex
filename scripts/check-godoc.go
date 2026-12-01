@@ -16,6 +16,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -166,11 +167,21 @@ func filterExempt(pkg string, missing []missingDoc) (kept []missingDoc, exempted
 }
 
 func main() {
-	strict := flag.Bool("strict", false, "exit non-zero when undocumented identifiers remain")
-	flag.Parse()
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run executes the checker and returns the process exit code. It is separated
+// from main so the flag handling and reporting paths can be exercised in tests.
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("check-godoc", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	strict := fs.Bool("strict", false, "exit non-zero when undocumented identifiers remain")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
 
 	checks := make(map[string]bool)
-	pkgs := flag.Args()
+	pkgs := fs.Args()
 	if len(pkgs) > 0 {
 		// Explicit arguments check both identifiers and package docs.
 		for _, p := range pkgs {
@@ -197,8 +208,8 @@ func main() {
 	for _, pkg := range pkgs {
 		missing, err := scanPackage(pkg, checks[pkg])
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "check-godoc: %v\n", err)
-			os.Exit(2)
+			fmt.Fprintf(stderr, "check-godoc: %v\n", err)
+			return 2
 		}
 		reported, skipped := filterExempt(pkg, missing)
 		exempted += skipped
@@ -206,14 +217,15 @@ func main() {
 			return reported[i].Pos.String() < reported[j].Pos.String()
 		})
 		for _, m := range reported {
-			fmt.Printf("%s: %s %s: missing doc comment\n", m.Pos, m.Kind, m.Name)
+			fmt.Fprintf(stdout, "%s: %s %s: missing doc comment\n", m.Pos, m.Kind, m.Name)
 		}
-		fmt.Printf("%s: %d undocumented (exempt %d)\n", pkg, len(reported), skipped)
+		fmt.Fprintf(stdout, "%s: %d undocumented (exempt %d)\n", pkg, len(reported), skipped)
 		total += len(reported)
 	}
 
-	fmt.Printf("total undocumented top-level identifiers: %d\n", total)
+	fmt.Fprintf(stdout, "total undocumented top-level identifiers: %d\n", total)
 	if *strict && total > 0 {
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }

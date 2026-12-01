@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"go.mongodb.org/mongo-driver/bson"
+
 	cerrors "github.com/xichan96/cortex/pkg/errors"
 )
 
@@ -240,6 +242,38 @@ func TestWriteConcernOption(t *testing.T) {
 				t.Fatalf("W = %v (%T), want %v (%T)", cfg.writeConcern.W, cfg.writeConcern.W, tt.want, tt.want)
 			}
 		})
+	}
+}
+
+func TestNewClientAgainstFakeServer(t *testing.T) {
+	fake := &fakeMongo{updateMatched: 1, updateModified: 1, deleteCount: 1}
+	addr := listenFakeMongo(t, fake)
+
+	client, err := NewClient(
+		SetURI("mongodb://"+addr+"/?directConnection=true"),
+		SetDatabase("testdb"),
+		SetCollection("testcoll"),
+		SetReadConcern("local"),
+		SetWriteConcern(1),
+	)
+	if err != nil {
+		t.Fatalf("NewClient against fake server: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close(context.Background()) })
+
+	if client.Coll == nil || client.DB == nil || client.Client == nil {
+		t.Fatal("NewClient returned a client with nil handles")
+	}
+	if got := client.Coll.GetCollectionName(); got != "testcoll" {
+		t.Fatalf("collection = %q, want testcoll", got)
+	}
+	if client.Config.readConcern == nil || client.Config.writeConcern == nil {
+		t.Fatal("read/write concern options were not applied")
+	}
+
+	var docs []bson.M
+	if err := client.FindAll(context.Background(), bson.M{}, &docs); err != nil {
+		t.Fatalf("FindAll through NewClient: %v", err)
 	}
 }
 
