@@ -1,3 +1,27 @@
+// Package tools adapts cortex's model-visible tool calls to a per-session
+// execution.Backend, so command tools (Bash/command/execute_command), file
+// tools (Read/Write/Edit) and search tools (Glob/Grep) can run on the local
+// host or an edge device without changing the tool set the model sees.
+//
+// Experimental: this package is a host/edge adapter surface, not part of the
+// stable v1 API. Its exported symbols (NewExecutor, Options, EdgeStat,
+// ShellQuote, SessionToolSchema, WithDeviceSchema, the Is*ToolName predicates
+// and ExecuteEdgeGrepLimited) may evolve in a minor release accompanied by
+// migration notes.
+//
+// It is intentionally not wired into the in-tree agent pipeline. A host that
+// wants execution-plane routing:
+//
+//   - builds an execution.Router, registers its backends and optionally binds
+//     sessions/devices;
+//   - installs NewExecutor(Options{Router: router}) as its pipeline.Executor;
+//   - installs SessionToolSchema as the session tool-schema provider while
+//     execution_backend=local, so tools advertise the optional "device"
+//     argument.
+//
+// When every call is meant to run locally, the legacy tools already do that;
+// this package is for hosts that need local/edge dispatch per session or
+// device.
 package tools
 
 import (
