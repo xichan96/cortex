@@ -2,7 +2,7 @@
 // layered configuration, trust decisions, and context files that live in it.
 //
 // The package depends only on the standard library (plus yaml for settings
-// compatibility) so that every higher layer — engine, runtime, dino, CLI — can
+// compatibility) so that every higher layer — engine, runtime, session, CLI — can
 // import it without creating cycles.
 package home
 

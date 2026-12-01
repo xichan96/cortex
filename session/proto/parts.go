@@ -154,7 +154,7 @@ func FailurePlaceholder(reason, lastTool, stopCause string) string {
 	return b.String()
 }
 
-// FailReason maps a dino session error to a protocol failure reason.
+// FailReason maps a session session error to a protocol failure reason.
 func FailReason(ev *session.Event) string {
 	if ev == nil {
 		return AgentFailReasonUnknown
@@ -180,7 +180,7 @@ func FailReason(ev *session.Event) string {
 	}
 }
 
-// ProtocolPartsToCortex converts protocol parts to dino input parts. Only text
+// ProtocolPartsToCortex converts protocol parts to session input parts. Only text
 // and inline image data URLs are mapped; tool_call/card parts are server-side
 // and are never user input.
 func ProtocolPartsToCortex(parts []AgentMessagePart) []types.MessagePart {

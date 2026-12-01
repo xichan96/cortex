@@ -16,7 +16,7 @@ import (
 
 // P6-C: in-process extension event bridge.
 //
-// The sink below turns dino session notifications into extensions.EventEnvelope
+// The sink below turns session session notifications into extensions.EventEnvelope
 // dispatches. It is deliberately notification-only: it never gates a tool call
 // or rewrites message content, and registry handler failures are isolated by
 // the dispatcher (returned in EmitResult.Errors), so an extension can never
@@ -26,8 +26,14 @@ import (
 // counts only. Prompt text, assistant output and tool arguments/results never
 // leave the session through this bridge.
 
-// extensionEventSource identifies dino as the emitter of bridged events.
-var extensionEventSource = extensions.SourceInfo{Kind: extensions.SourceBuiltin, ID: "dino-session"}
+// extensionEventSource identifies the session layer as the emitter of bridged
+// events. Before v1.75.0 the ID was "session-session"; hosts that filter on the
+// source ID should accept both values for one release.
+var extensionEventSource = extensions.SourceInfo{Kind: extensions.SourceBuiltin, ID: "session"}
+
+// LegacyExtensionSourceID is the pre-v1.75.0 extension source ID. It is kept
+// so hosts can recognise events emitted by older sessions.
+const LegacyExtensionSourceID = "dino-session"
 
 // ExtensionSessionPayload is the payload of session_start/session_shutdown.
 type ExtensionSessionPayload struct {
@@ -73,7 +79,7 @@ type extensionEventSink struct {
 	subscriptionID string
 
 	mu sync.Mutex
-	// turnID is empty while the session is idle. Dino does not expose turn
+	// turnID is empty while the session is idle. The session layer does not expose turn
 	// identifiers, so the sink mints a per-session monotonic one.
 	turnID  string
 	turnSeq int
@@ -90,7 +96,7 @@ func newExtensionEventSink(registry *extensions.Registry, sessionID string) *ext
 	}
 }
 
-// OnEvent maps one dino session event onto zero or more extension events.
+// OnEvent maps one session session event onto zero or more extension events.
 func (s *extensionEventSink) OnEvent(ev *session.Event) {
 	if s == nil || s.registry == nil || ev == nil {
 		return
@@ -255,7 +261,7 @@ func (s *extensionEventSink) emitLocked(event extensions.Event, toolCallID strin
 	}
 	result := s.registry.Emit(context.Background(), env)
 	for _, handlerErr := range result.Errors {
-		logger.Warn("[DinoFactory] extension event handler failed",
+		logger.Warn("[session] extension event handler failed",
 			slog.String("event", string(event)),
 			slog.String("session_id", s.sessionID),
 			slog.String("owner", handlerErr.Owner),
@@ -267,7 +273,7 @@ func (s *extensionEventSink) emitLocked(event extensions.Event, toolCallID strin
 // is a no-op unless WithExtensionRegistry was used. Called from CreateSession
 // while f.mu is held: handlers must be non-blocking (they are trusted
 // in-process extension code and do not receive the factory).
-func (f *dinoFactory) attachExtensionEvents(sess *session.Session, sessionID string) {
+func (f *sessionFactory) attachExtensionEvents(sess *session.Session, sessionID string) {
 	if f.extensionRegistry == nil || sess == nil {
 		return
 	}
@@ -283,7 +289,7 @@ func (f *dinoFactory) attachExtensionEvents(sess *session.Session, sessionID str
 // takeExtensionSink removes and returns the session's event sink.
 //
 // Lock boundary: the caller holds f.mu.
-func (f *dinoFactory) takeExtensionSink(sessionID string) *extensionEventSink {
+func (f *sessionFactory) takeExtensionSink(sessionID string) *extensionEventSink {
 	sink := f.extensionEventSinks[sessionID]
 	delete(f.extensionEventSinks, sessionID)
 	return sink
@@ -336,17 +342,17 @@ func (a *extensionToolAdapter) Metadata() types.ToolMetadata { return a.meta }
 // to every session. The registry itself is owned by the host; extensions are
 // registered (and revoked) there.
 func WithExtensionRegistry(reg *extensions.Registry) FactoryOption {
-	return func(f *dinoFactory) {
+	return func(f *sessionFactory) {
 		if reg != nil {
 			f.extensionRegistry = reg
 		}
 	}
 }
 
-// registerExtensionTools copies the registry's active tools into the dino tool
+// registerExtensionTools copies the registry's active tools into the session tool
 // registry. It runs after all FactoryOptions so hosts can install the registry
 // in the same call that builds the factory.
-func (f *dinoFactory) registerExtensionTools() {
+func (f *sessionFactory) registerExtensionTools() {
 	if f.extensionRegistry == nil {
 		return
 	}
@@ -367,7 +373,7 @@ func (f *dinoFactory) registerExtensionTools() {
 			},
 		}
 		if err := f.tools.Register(adapter); err != nil {
-			logger.Warn("[DinoFactory] Failed to register extension tool",
+			logger.Warn("[session] Failed to register extension tool",
 				slog.String("tool", reg.Name),
 				slog.String("source", reg.Source.String()),
 				slog.String("error", err.Error()))

@@ -91,10 +91,10 @@ func (echoTool) Execute(context.Context, map[string]interface{}) (interface{}, e
 	return "echoed", nil
 }
 
-// fakeDinoFactory implements DinoFactory on top of real dino sessions backed by
+// fakeFactory implements Factory on top of real session sessions backed by
 // scriptedProvider. Only the session lifecycle methods carry behavior; the rest
 // are inert stubs required by the interface.
-type fakeDinoFactory struct {
+type fakeFactory struct {
 	mu        sync.Mutex
 	provider  *scriptedProvider
 	tools     []types.Tool
@@ -103,11 +103,11 @@ type fakeDinoFactory struct {
 	sessions  map[string]*session.Session
 }
 
-func newFakeDinoFactory(p *scriptedProvider) *fakeDinoFactory {
-	return &fakeDinoFactory{provider: p, sessions: make(map[string]*session.Session)}
+func newFakeFactory(p *scriptedProvider) *fakeFactory {
+	return &fakeFactory{provider: p, sessions: make(map[string]*session.Session)}
 }
 
-func (f *fakeDinoFactory) CreateSession(ctx context.Context, sessionID string, opts ...session.Option) (*session.Session, error) {
+func (f *fakeFactory) CreateSession(ctx context.Context, sessionID string, opts ...session.Option) (*session.Session, error) {
 	if f.createErr != nil {
 		return nil, f.createErr
 	}
@@ -132,13 +132,13 @@ func (f *fakeDinoFactory) CreateSession(ctx context.Context, sessionID string, o
 	return sess, nil
 }
 
-func (f *fakeDinoFactory) GetSession(sessionID string) *session.Session {
+func (f *fakeFactory) GetSession(sessionID string) *session.Session {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.sessions[sessionID]
 }
 
-func (f *fakeDinoFactory) CloseSession(sessionID string) {
+func (f *fakeFactory) CloseSession(sessionID string) {
 	f.mu.Lock()
 	sess := f.sessions[sessionID]
 	delete(f.sessions, sessionID)
@@ -148,7 +148,7 @@ func (f *fakeDinoFactory) CloseSession(sessionID string) {
 	}
 }
 
-func (f *fakeDinoFactory) CloseAll() {
+func (f *fakeFactory) CloseAll() {
 	f.mu.Lock()
 	sessions := f.sessions
 	f.sessions = make(map[string]*session.Session)
@@ -158,41 +158,41 @@ func (f *fakeDinoFactory) CloseAll() {
 	}
 }
 
-func (f *fakeDinoFactory) createdCount() int {
+func (f *fakeFactory) createdCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return len(f.created)
 }
 
-func (f *fakeDinoFactory) GetTools() []types.Tool { return f.tools }
-func (f *fakeDinoFactory) GetSkills() []*Skill    { return nil }
-func (f *fakeDinoFactory) SkillIndex() *agentskills.Index {
+func (f *fakeFactory) GetTools() []types.Tool { return f.tools }
+func (f *fakeFactory) GetSkills() []*Skill    { return nil }
+func (f *fakeFactory) SkillIndex() *agentskills.Index {
 	return nil
 }
-func (f *fakeDinoFactory) ReloadSkills(context.Context) error         { return nil }
-func (f *fakeDinoFactory) SkillAllowedTools(string) ([]string, bool)  { return nil, false }
-func (f *fakeDinoFactory) GrantSkillAllowedTools(string, string) bool { return false }
-func (f *fakeDinoFactory) GetToolPipeline() *pipeline.Pipeline        { return nil }
-func (f *fakeDinoFactory) SetApprovalScope(string) error              { return nil }
-func (f *fakeDinoFactory) Shutdown(context.Context) error             { return nil }
-func (f *fakeDinoFactory) GetLLMProvider() types.LLMProvider          { return f.provider }
-func (f *fakeDinoFactory) LongTermMemory() *sessionMem.LongTermMem    { return nil }
-func (f *fakeDinoFactory) GetPlannerConfig() *sessionConfig.PlannerModeConfig {
+func (f *fakeFactory) ReloadSkills(context.Context) error         { return nil }
+func (f *fakeFactory) SkillAllowedTools(string) ([]string, bool)  { return nil, false }
+func (f *fakeFactory) GrantSkillAllowedTools(string, string) bool { return false }
+func (f *fakeFactory) GetToolPipeline() *pipeline.Pipeline        { return nil }
+func (f *fakeFactory) SetApprovalScope(string) error              { return nil }
+func (f *fakeFactory) Shutdown(context.Context) error             { return nil }
+func (f *fakeFactory) GetLLMProvider() types.LLMProvider          { return f.provider }
+func (f *fakeFactory) LongTermMemory() *sessionMem.LongTermMem    { return nil }
+func (f *fakeFactory) GetPlannerConfig() *sessionConfig.PlannerModeConfig {
 	return nil
 }
-func (f *fakeDinoFactory) Budget() Budget                                     { return nil }
-func (f *fakeDinoFactory) RespondToolApproval(string, bool)                   {}
-func (f *fakeDinoFactory) RespondToolApprovalWithReason(string, bool, string) {}
-func (f *fakeDinoFactory) SaveSessionSnapshot(context.Context, string, string) (string, error) {
+func (f *fakeFactory) Budget() Budget                                     { return nil }
+func (f *fakeFactory) RespondToolApproval(string, bool)                   {}
+func (f *fakeFactory) RespondToolApprovalWithReason(string, bool, string) {}
+func (f *fakeFactory) SaveSessionSnapshot(context.Context, string, string) (string, error) {
 	return "", nil
 }
-func (f *fakeDinoFactory) RestoreSessionSnapshot(context.Context, string, string) error {
+func (f *fakeFactory) RestoreSessionSnapshot(context.Context, string, string) error {
 	return nil
 }
-func (f *fakeDinoFactory) ExportSessionTranscript(context.Context, string) (string, error) {
+func (f *fakeFactory) ExportSessionTranscript(context.Context, string) (string, error) {
 	return "", nil
 }
-func (f *fakeDinoFactory) ImportSessionTranscript(context.Context, string) ([]types.Message, error) {
+func (f *fakeFactory) ImportSessionTranscript(context.Context, string) ([]types.Message, error) {
 	return nil, nil
 }
 
@@ -219,7 +219,7 @@ func collectUntilTerminal(t *testing.T, cs *ClientSession) []*Event {
 }
 
 func TestNewClientLifecycle(t *testing.T) {
-	factory := newFakeDinoFactory(&scriptedProvider{reply: "ok"})
+	factory := newFakeFactory(&scriptedProvider{reply: "ok"})
 	client := NewClient(factory, WithSessionBufferSize(4), WithSessionQueueEnabled(10, 2))
 	ctx := context.Background()
 
@@ -272,7 +272,7 @@ func TestNewClientLifecycle(t *testing.T) {
 
 func TestCreateSessionError(t *testing.T) {
 	want := errors.New("create failed")
-	factory := newFakeDinoFactory(&scriptedProvider{})
+	factory := newFakeFactory(&scriptedProvider{})
 	factory.createErr = want
 	client := NewClient(factory)
 	if _, err := client.CreateSession(context.Background(), "c1"); !errors.Is(err, want) {
@@ -284,7 +284,7 @@ func TestCreateSessionError(t *testing.T) {
 }
 
 func TestClientSessionSendReceive(t *testing.T) {
-	factory := newFakeDinoFactory(&scriptedProvider{reply: "hello from fake"})
+	factory := newFakeFactory(&scriptedProvider{reply: "hello from fake"})
 	client := NewClient(factory)
 	cs, err := client.CreateSession(context.Background(), "c1")
 	if err != nil {
@@ -318,7 +318,7 @@ func TestClientSessionSendReceive(t *testing.T) {
 }
 
 func TestClientSessionSendAndWaitSuccess(t *testing.T) {
-	factory := newFakeDinoFactory(&scriptedProvider{reply: "waited"})
+	factory := newFakeFactory(&scriptedProvider{reply: "waited"})
 	client := NewClient(factory)
 	cs, err := client.CreateSession(context.Background(), "c1")
 	if err != nil {
@@ -336,7 +336,7 @@ func TestClientSessionSendAndWaitSuccess(t *testing.T) {
 }
 
 func TestClientSessionSendAndWaitProviderError(t *testing.T) {
-	factory := newFakeDinoFactory(&scriptedProvider{streamErr: errors.New("model down")})
+	factory := newFakeFactory(&scriptedProvider{streamErr: errors.New("model down")})
 	client := NewClient(factory)
 	cs, err := client.CreateSession(context.Background(), "c1")
 	if err != nil {
@@ -354,7 +354,7 @@ func TestClientSessionSendAndWaitProviderError(t *testing.T) {
 }
 
 func TestClientSessionSendAfterClose(t *testing.T) {
-	factory := newFakeDinoFactory(&scriptedProvider{reply: "x"})
+	factory := newFakeFactory(&scriptedProvider{reply: "x"})
 	client := NewClient(factory)
 	cs, err := client.CreateSession(context.Background(), "c1")
 	if err != nil {
@@ -373,7 +373,7 @@ func TestClientSessionSendAfterClose(t *testing.T) {
 }
 
 func TestClientSessionConcurrentClose(t *testing.T) {
-	factory := newFakeDinoFactory(&scriptedProvider{reply: "x"})
+	factory := newFakeFactory(&scriptedProvider{reply: "x"})
 	client := NewClient(factory)
 	cs, err := client.CreateSession(context.Background(), "c1")
 	if err != nil {
@@ -465,7 +465,7 @@ func TestClientSessionSendContextCancelled(t *testing.T) {
 }
 
 func TestHandlerBuilderRoutesEvents(t *testing.T) {
-	factory := newFakeDinoFactory(&scriptedProvider{reply: "final", reasoning: "pondering"})
+	factory := newFakeFactory(&scriptedProvider{reply: "final", reasoning: "pondering"})
 	client := NewClient(factory)
 	cs, err := client.CreateSession(context.Background(), "c1")
 	if err != nil {
@@ -533,7 +533,7 @@ func TestHandlerBuilderRoutesEvents(t *testing.T) {
 }
 
 func TestHandlerBuilderOnError(t *testing.T) {
-	factory := newFakeDinoFactory(&scriptedProvider{streamErr: errors.New("kaboom")})
+	factory := newFakeFactory(&scriptedProvider{streamErr: errors.New("kaboom")})
 	client := NewClient(factory)
 	cs, err := client.CreateSession(context.Background(), "c1")
 	if err != nil {
@@ -561,7 +561,7 @@ func TestHandlerBuilderToolCallbacks(t *testing.T) {
 			Function: types.ToolFunction{Name: "echo", Arguments: map[string]interface{}{"x": "y"}},
 		}},
 	}
-	factory := newFakeDinoFactory(provider)
+	factory := newFakeFactory(provider)
 	factory.tools = []types.Tool{echoTool{}}
 	client := NewClient(factory)
 	cs, err := client.CreateSession(context.Background(), "c1")

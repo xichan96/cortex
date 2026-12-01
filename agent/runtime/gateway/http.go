@@ -13,7 +13,7 @@ import (
 //	GET  /ws      bidirectional WebSocket runtime transport
 //	GET  /health  liveness probe
 //
-// It depends only on runtime.Runtime, not on dino or the agent engine. Mount it
+// It depends only on runtime.Runtime, not on session or the agent engine. Mount it
 // on a mux or StripPrefix router; other transport handlers are unaffected.
 func RuntimeHandler(rt runtime.Runtime) http.Handler {
 	return &runtimeHandler{server: NewRuntimeServer(rt), ws: WebSocketHandler(rt)}

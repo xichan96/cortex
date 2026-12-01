@@ -37,7 +37,7 @@ type ApprovalRequest struct {
 	Rule       string
 	Scopes     []ApprovalScope
 	// Timeout is the approval wait limit. Zero means wait forever (manual
-	// approval mode), exactly like dino's ApprovalStore.
+	// approval mode), exactly like session's ApprovalStore.
 	Timeout time.Duration
 }
 

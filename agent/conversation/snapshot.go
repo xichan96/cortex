@@ -87,7 +87,7 @@ func skillCommandName(text string) string {
 }
 
 // ContextSnapshotMessage 纯聚合函数的输入：只依赖中性消息视图里与快照相关
-// 的字段（dino/conversation 负责从协议消息转换），测试可以直接构造，不需要
+// 的字段（session/conversation 负责从协议消息转换），测试可以直接构造，不需要
 // 数据库。
 type ContextSnapshotMessage struct {
 	ID        string

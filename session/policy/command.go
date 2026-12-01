@@ -55,7 +55,7 @@ type CommandPolicy interface {
 }
 
 // isCommandToolName reports the tool names that carry a shell command. "Bash"
-// is the dino builtin; the other two are the runtime tool names hosts may
+// is the session builtin; the other two are the runtime tool names hosts may
 // inject under the same semantics.
 func isCommandToolName(name string) bool {
 	switch name {

@@ -497,7 +497,7 @@ func (s *Session) GetMemory() types.MemoryProvider {
 }
 
 // CompactResult is the engine's manual compaction report, re-exported so hosts
-// that only import dino/session can describe the outcome without also importing
+// that only import session/session can describe the outcome without also importing
 // agent/engine.
 type CompactResult = engine.CompactResult
 

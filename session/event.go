@@ -56,7 +56,7 @@ type Event struct {
 	// 用户决议」（RequestID 可用于回灌），而不是「策略已给出结论」。
 	ApprovalPending bool `json:"approval_pending,omitempty"`
 	// RequestID 审批请求 ID（ApprovalPending 为 true 时有值）。
-	// 消费方拿到后调 DinoFactory.RespondToolApproval(requestID, approved) 回灌。
+	// 消费方拿到后调 Factory.RespondToolApproval(requestID, approved) 回灌。
 	RequestID  string          `json:"request_id,omitempty"`
 	Usage      *Usage          `json:"usage,omitempty"`
 	Plan       *Plan           `json:"plan,omitempty"`

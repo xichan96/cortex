@@ -11,14 +11,14 @@ import (
 	sessionAgent "github.com/xichan96/cortex/session/agent"
 )
 
-func newTestDinoFactory(t *testing.T, cfg *Config) *dinoFactory {
+func newTestFactory(t *testing.T, cfg *Config) *sessionFactory {
 	t.Helper()
-	raw, err := NewDinoFactory(cfg)
+	raw, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	t.Cleanup(raw.CloseAll)
-	f, ok := raw.(*dinoFactory)
+	f, ok := raw.(*sessionFactory)
 	if !ok {
 		t.Fatalf("unexpected factory type %T", raw)
 	}
@@ -34,7 +34,7 @@ func TestConfigureSessionAgentCopiesFactorySettings(t *testing.T) {
 	cfg.Tools.StreamBufferSize = 32
 	cfg.Tools.MaxToolParallelism = 0 // falls back to MaxToolCallsPerRound
 	cfg.Budget.Enabled = false
-	f := newTestDinoFactory(t, cfg)
+	f := newTestFactory(t, cfg)
 
 	ac := types.NewAgentConfig()
 	gotThreshold := f.configureSessionAgent(ac, "system prompt", "sid")
@@ -71,7 +71,7 @@ func TestConfigureSessionAgentCopiesFactorySettings(t *testing.T) {
 func TestBuildSessionSystemPromptComposesAndResolvesUser(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.SystemPrompt = "base prompt"
-	f := newTestDinoFactory(t, cfg)
+	f := newTestFactory(t, cfg)
 
 	sessCfg := session.DefaultConfig()
 	sessCfg.ExtraSystemPrompt = "extra requirement"
@@ -116,7 +116,7 @@ func TestBuildSessionResourcesLoadsSkills(t *testing.T) {
 func TestSetupToolPipelineDisabledByConfig(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.ToolPipeline.Enabled = false
-	f := newTestDinoFactory(t, cfg)
+	f := newTestFactory(t, cfg)
 	if f.toolPipeline != nil {
 		t.Fatal("tool pipeline should be nil when disabled")
 	}
@@ -126,7 +126,7 @@ func TestSetupToolPipelineApprovalAuthorizer(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.ToolPipeline.Enabled = true
 	cfg.ToolPipeline.Authorizer = ToolPipelineAuthorizerApproval
-	f := newTestDinoFactory(t, cfg)
+	f := newTestFactory(t, cfg)
 	if f.toolPipeline == nil {
 		t.Fatal("tool pipeline not created")
 	}
@@ -140,7 +140,7 @@ func TestConfigureSessionMemoryDisabled(t *testing.T) {
 	cfg.Memory.MaxHistoryMessages = 0
 	cfg.Memory.EnableCompress = false
 	cfg.Transcript.SourceOfTruth = false
-	f := newTestDinoFactory(t, cfg)
+	f := newTestFactory(t, cfg)
 
 	ag := engine.NewAgentEngine(nil, types.NewAgentConfig())
 	if err := f.configureSessionMemory(context.Background(), "sid", ag, 0); err != nil {

@@ -15,7 +15,7 @@ import (
 	"github.com/xichan96/cortex/session"
 )
 
-// newInertSession builds a real dino session with no agent and no started run
+// newInertSession builds a real session session with no agent and no started run
 // loop. ID/Context/Input/Output/Close all work, which is what ClientSession and
 // SessionRuntime touch in these unit tests.
 func newInertSession(t *testing.T, id string) *session.Session {

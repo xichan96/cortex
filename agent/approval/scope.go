@@ -1,7 +1,7 @@
 // Package approval holds the transport-neutral approval model: the Broker
 // interface, approval scopes, and the remembered-permission stores.
 //
-// It deliberately has no dependency on dino or on any transport. Hosts adapt
+// It deliberately has no dependency on session or on any transport. Hosts adapt
 // their own channel/UI approval mechanism into a Broker; the tool pipeline
 // consumes that Broker in its authorize stage.
 package approval

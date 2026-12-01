@@ -7,14 +7,14 @@ import (
 	"github.com/xichan96/cortex/session/policy"
 )
 
-// This file keeps the factory package source and its internal tests close to
-// the historical dino package spelling (Config, Event, ...) without importing
-// the facade package (which would be a cycle). New code should import
-// dino/config and dino/client directly.
+// This file re-exports config, client and policy helpers from the factory
+// package so factory sources and tests can name them without repeating
+// qualified imports. New code should import session/config, session/client and
+// session/policy directly.
 
-// --- dino/config -----------------------------------------------------------
+// --- session/config -----------------------------------------------------------
 
-// Configuration aliases re-exported from dino/config.
+// Configuration aliases re-exported from session/config.
 type (
 	Config              = config.Config
 	TranscriptConfig    = config.TranscriptConfig
@@ -37,7 +37,7 @@ type (
 	ProviderError       = config.ProviderError
 )
 
-// Configuration constant aliases re-exported from dino/config.
+// Configuration constant aliases re-exported from session/config.
 const (
 	AnthropicProviderType = config.AnthropicProviderType
 	OpenAIProviderType    = config.OpenAIProviderType
@@ -48,7 +48,7 @@ const (
 	ErrProviderNotFound = config.ErrProviderNotFound
 )
 
-// Configuration function aliases re-exported from dino/config.
+// Configuration function aliases re-exported from session/config.
 var (
 	DefaultConfig             = config.DefaultConfig
 	CloneConfig               = config.CloneConfig
@@ -77,15 +77,15 @@ const (
 	ResourceScopeProject = homecfg.ResourceScopeProject
 )
 
-// --- dino/policy -----------------------------------------------------------
+// --- session/policy -----------------------------------------------------------
 
-// Command policy aliases re-exported from dino/policy.
+// Command policy aliases re-exported from session/policy.
 type (
 	CommandPolicy   = policy.CommandPolicy
 	CommandDecision = policy.CommandDecision
 )
 
-// Command decision constants re-exported from dino/policy.
+// Command decision constants re-exported from session/policy.
 const (
 	CommandAllow = policy.CommandAllow
 	CommandAsk   = policy.CommandAsk
@@ -99,9 +99,9 @@ var (
 	commandFromCall          = policy.CommandFromCall
 )
 
-// --- dino/client -----------------------------------------------------------
+// --- session/client -----------------------------------------------------------
 
-// Client and session type aliases re-exported from dino/client.
+// Client and session type aliases re-exported from session/client.
 type (
 	Session                = client.Session
 	SessionOption          = client.SessionOption
@@ -119,7 +119,7 @@ type (
 	StreamEvent            = client.StreamEvent
 	Skill                  = client.Skill
 	StreamEventSender      = client.StreamEventSender
-	DinoFactory            = client.DinoFactory
+	Factory                = client.Factory
 	Client                 = client.Client
 	ClientOption           = client.ClientOption
 	ClientSession          = client.ClientSession
@@ -134,7 +134,7 @@ type (
 	SessionRuntime         = client.SessionRuntime
 )
 
-// Bus event constants re-exported from dino/client.
+// Bus event constants re-exported from session/client.
 const (
 	EventTypeMessage    = client.EventTypeMessage
 	EventTypeThinking   = client.EventTypeThinking
@@ -184,7 +184,7 @@ const (
 	EventPermissionReply = client.EventPermissionReply
 )
 
-// Client constructor and bus function aliases re-exported from dino/client.
+// Client constructor and bus function aliases re-exported from session/client.
 var (
 	WithInputBufferSize     = client.WithInputBufferSize
 	WithOutputBufferSize    = client.WithOutputBufferSize

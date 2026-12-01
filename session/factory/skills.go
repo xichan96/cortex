@@ -20,7 +20,7 @@ import (
 // The provider is called on every LLM request (AgentConfig.SystemPromptProvider),
 // so ReloadSkills is visible to active sessions on their next request without
 // recreating them. Rendering is cheap (index metadata only).
-func (f *dinoFactory) skillIndexPrompt() string {
+func (f *sessionFactory) skillIndexPrompt() string {
 	return f.skillIndexPromptForSession("")
 }
 
@@ -28,7 +28,7 @@ func (f *dinoFactory) skillIndexPrompt() string {
 // skill filter (WithSessionSkillFilter). An empty session id means no
 // filtering, so skillIndexPrompt and callers without session context keep the
 // unfiltered v1.27 output.
-func (f *dinoFactory) skillIndexPromptForSession(sessionID string) string {
+func (f *sessionFactory) skillIndexPromptForSession(sessionID string) string {
 	catalog, _ := f.renderSkillCatalogForSession(sessionID)
 	if strings.TrimSpace(catalog) == "" {
 		return ""
@@ -46,7 +46,7 @@ const skillMissingInstruction = `缺失技能：点名技能不在上面的列�
 const skillIndexInstructions = `Skill usage: when a task matches a skill description, load it with the "skill" tool before acting. Follow the loaded body directly; do not Glob/Grep/Read only to verify the skill, an output path, or an existing file unless the body says so. Skill-body paths are relative to the skill directory; write files the user asks for to the workspace root.`
 
 // renderSkillCatalog renders the current catalog and its degradation stats.
-func (f *dinoFactory) renderSkillCatalog() (string, agentskills.CatalogStats) {
+func (f *sessionFactory) renderSkillCatalog() (string, agentskills.CatalogStats) {
 	return f.renderSkillCatalogForSession("")
 }
 
@@ -54,7 +54,7 @@ func (f *dinoFactory) renderSkillCatalog() (string, agentskills.CatalogStats) {
 // Rendering is cheap (metadata only) and is intentionally not cached: a cache
 // would need invalidation on ReloadSkills and on session close for every
 // filter, while the index is in-memory metadata.
-func (f *dinoFactory) renderSkillCatalogForSession(sessionID string) (string, agentskills.CatalogStats) {
+func (f *sessionFactory) renderSkillCatalogForSession(sessionID string) (string, agentskills.CatalogStats) {
 	if f.skillIndex == nil {
 		return "", agentskills.CatalogStats{}
 	}
@@ -81,7 +81,7 @@ func (f *dinoFactory) renderSkillCatalogForSession(sessionID string) (string, ag
 // model catalog and the "skill" tool per session but cannot narrow this
 // pointer. Hosts that need per-session visibility must apply their own filter
 // to the returned entries (Dojo's UI already filters by role).
-func (f *dinoFactory) SkillIndex() *agentskills.Index {
+func (f *sessionFactory) SkillIndex() *agentskills.Index {
 	return f.skillIndex
 }
 
@@ -95,7 +95,7 @@ func (f *dinoFactory) SkillIndex() *agentskills.Index {
 // discovered skill is filtered like any other on its first render. The
 // degradation warning below is computed from the factory-wide catalog, not
 // from any single session's filtered view.
-func (f *dinoFactory) ReloadSkills(ctx context.Context) error {
+func (f *sessionFactory) ReloadSkills(ctx context.Context) error {
 	if f.skillIndex == nil {
 		return nil
 	}
@@ -108,7 +108,7 @@ func (f *dinoFactory) ReloadSkills(ctx context.Context) error {
 		warnUnknownSkillTools(f.tools, f.skillIndex.All())
 	}
 	if _, stats := f.renderSkillCatalog(); stats.Degraded {
-		logger.Warn("[DinoFactory] skill catalog degraded to fit the prompt budget",
+		logger.Warn("[session] skill catalog degraded to fit the prompt budget",
 			slog.String("stats", stats.String()))
 	}
 	return nil
@@ -118,7 +118,7 @@ func (f *dinoFactory) ReloadSkills(ctx context.Context) error {
 // second result is false when the skill is unknown or unrestricted. This is
 // the read side of allowed_tools pre-approval; see GrantSkillAllowedTools and
 // RestrictToolNames for the enforcement/filtering alternatives.
-func (f *dinoFactory) SkillAllowedTools(name string) ([]string, bool) {
+func (f *sessionFactory) SkillAllowedTools(name string) ([]string, bool) {
 	entry, ok := f.lookupSkill(name)
 	if !ok {
 		return nil, false
@@ -130,7 +130,7 @@ func (f *dinoFactory) SkillAllowedTools(name string) ([]string, bool) {
 // GrantSkillAllowedTools records a skill's allowed-tools for one session. The
 // model "skill" tool calls the same grant callback automatically; hosts that
 // expand /skill:name themselves use this method instead.
-func (f *dinoFactory) GrantSkillAllowedTools(sessionID, name string) bool {
+func (f *sessionFactory) GrantSkillAllowedTools(sessionID, name string) bool {
 	if f.skillGrants == nil || sessionID == "" {
 		return false
 	}
@@ -147,7 +147,7 @@ func (f *dinoFactory) GrantSkillAllowedTools(sessionID, name string) bool {
 }
 
 // lookupSkill resolves a name case-insensitively, matching the tool behavior.
-func (f *dinoFactory) lookupSkill(name string) (*agentskills.Entry, bool) {
+func (f *sessionFactory) lookupSkill(name string) (*agentskills.Entry, bool) {
 	if f.skillIndex == nil {
 		return nil, false
 	}
@@ -170,7 +170,7 @@ func (f *dinoFactory) lookupSkill(name string) (*agentskills.Entry, bool) {
 // exist in available are ignored — they are reported at startup by
 // warnUnknownSkillTools instead. The order of available is preserved.
 //
-// dino's built-in behavior is pre-approval (Skills.PreApproveAllowedTools),
+// session's built-in behavior is pre-approval (Skills.PreApproveAllowedTools),
 // not hard restriction. Hosts that want to limit the exposed tool set can use
 // this helper; the engine does not apply it automatically.
 func RestrictToolNames(available, allowed []string) []string {

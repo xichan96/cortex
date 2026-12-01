@@ -30,14 +30,14 @@ func defaultTraceDir(cfg *Config) string {
 	return filepath.Join(".", "dino_sessions", "traces")
 }
 
-func (f *dinoFactory) GetSession(sessionID string) *session.Session {
+func (f *sessionFactory) GetSession(sessionID string) *session.Session {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	return f.sessions[sessionID]
 }
 
 // sessionMailbox 返回指定 session 的 mailbox（工具闭包用；读锁保护）。
-func (f *dinoFactory) sessionMailbox(sessionID string) *sessionAgent.Mailbox {
+func (f *sessionFactory) sessionMailbox(sessionID string) *sessionAgent.Mailbox {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	return f.sessionMailboxes[sessionID]
@@ -47,7 +47,7 @@ func (f *dinoFactory) sessionMailbox(sessionID string) *sessionAgent.Mailbox {
 // manager.
 //
 // Lock boundary: the caller holds f.mu.
-func (f *dinoFactory) takeBackgroundManager(sessionID string) *shell.BackgroundShellManager {
+func (f *sessionFactory) takeBackgroundManager(sessionID string) *shell.BackgroundShellManager {
 	mgr := f.sessionBgManagers[sessionID]
 	delete(f.sessionBgManagers, sessionID)
 	return mgr
@@ -64,7 +64,7 @@ func closeBackgroundManager(sessionID string, mgr *shell.BackgroundShellManager)
 	ctx, cancel := context.WithTimeout(context.Background(), shell.DefaultBackgroundCloseTimeout)
 	defer cancel()
 	if err := mgr.Close(ctx); err != nil {
-		logger.Warn("[DinoFactory] background shells did not exit before close",
+		logger.Warn("[session] background shells did not exit before close",
 			slog.String("session_id", sessionID),
 			slog.String("error", err.Error()))
 	}
@@ -74,7 +74,7 @@ func closeBackgroundManager(sessionID string, mgr *shell.BackgroundShellManager)
 // f.mu: the session loop drain, extension shutdown handlers, transcript
 // fsyncs, and the bounded background-shell wait all run with the factory lock
 // released, so a slow or wedged session cannot block other sessions.
-func (f *dinoFactory) CloseSession(sessionID string) {
+func (f *sessionFactory) CloseSession(sessionID string) {
 	f.mu.Lock()
 	sess, exists := f.sessions[sessionID]
 	delete(f.sessions, sessionID)
@@ -140,7 +140,7 @@ func (f *dinoFactory) CloseSession(sessionID string) {
 
 // CloseAll tears down every session. Like CloseSession it snapshots the maps
 // under f.mu and performs the slow teardown outside the lock.
-func (f *dinoFactory) CloseAll() {
+func (f *sessionFactory) CloseAll() {
 	f.mu.Lock()
 	sessions := f.sessions
 	f.sessions = make(map[string]*session.Session)
@@ -204,18 +204,18 @@ func (f *dinoFactory) CloseAll() {
 	f.transcripts.StopAllSources()
 }
 
-func (f *dinoFactory) GetTools() []types.Tool {
+func (f *sessionFactory) GetTools() []types.Tool {
 	return f.tools.GetAll()
 }
 
-func (f *dinoFactory) GetToolPipeline() *pipeline.Pipeline {
+func (f *sessionFactory) GetToolPipeline() *pipeline.Pipeline {
 	return f.toolPipeline
 }
 
 // GetSkills reports the indexed skills as metadata only. Prompt is left empty
 // on purpose: bodies are lazy (see the "skill" tool and
 // agentskills.Index.LoadBody), so eager body caching no longer happens.
-func (f *dinoFactory) GetSkills() []*Skill {
+func (f *sessionFactory) GetSkills() []*Skill {
 	if f.skillIndex == nil {
 		return nil
 	}
@@ -232,18 +232,18 @@ func (f *dinoFactory) GetSkills() []*Skill {
 	return result
 }
 
-func (f *dinoFactory) RespondToolApproval(requestID string, approved bool) {
+func (f *sessionFactory) RespondToolApproval(requestID string, approved bool) {
 	f.RespondToolApprovalWithReason(requestID, approved, "")
 }
 
-func (f *dinoFactory) RespondToolApprovalWithReason(requestID string, approved bool, reason string) {
+func (f *sessionFactory) RespondToolApprovalWithReason(requestID string, approved bool, reason string) {
 	if f.approvalStore != nil {
 		f.approvalStore.RespondWithReason(requestID, approved, reason)
 	}
 }
 
 // SaveSessionSnapshot writes JSON with GetChatHistory-shaped messages (windowed), not a full DB export.
-func (f *dinoFactory) SaveSessionSnapshot(ctx context.Context, sessionID string, dir string) (string, error) {
+func (f *sessionFactory) SaveSessionSnapshot(ctx context.Context, sessionID string, dir string) (string, error) {
 	f.mu.RLock()
 	s := f.sessions[sessionID]
 	f.mu.RUnlock()
@@ -267,7 +267,7 @@ func (f *dinoFactory) SaveSessionSnapshot(ctx context.Context, sessionID string,
 	return path, nil
 }
 
-func (f *dinoFactory) RestoreSessionSnapshot(ctx context.Context, sessionID string, snapPath string) error {
+func (f *sessionFactory) RestoreSessionSnapshot(ctx context.Context, sessionID string, snapPath string) error {
 	snap, err := session.LoadFileSnapshot(snapPath)
 	if err != nil {
 		return err
@@ -299,7 +299,7 @@ func (f *dinoFactory) RestoreSessionSnapshot(ctx context.Context, sessionID stri
 // approval decisions. When true, wrapSessionTool must not add the legacy
 // ApprovalTool: every engine tool call already passes through the pipeline's
 // authorize stage, and stacking both would prompt twice.
-func (f *dinoFactory) pipelineHandlesApproval() bool {
+func (f *sessionFactory) pipelineHandlesApproval() bool {
 	return f.toolPipeline != nil && f.config.ToolPipeline.UsesApprovalAuthorizer()
 }
 
@@ -320,7 +320,7 @@ func (f *dinoFactory) pipelineHandlesApproval() bool {
 // When the pipeline approval authorizer is active, the explicit ApprovalTool
 // layer is skipped (the pipeline is the single approval gate); path approval,
 // limiter, nonFatal, and loop detection remain.
-func (f *dinoFactory) wrapSessionTool(t types.Tool, sessionID string, senderAdapter *toolEventSenderAdapter, needApproval map[string]bool) types.Tool {
+func (f *sessionFactory) wrapSessionTool(t types.Tool, sessionID string, senderAdapter *toolEventSenderAdapter, needApproval map[string]bool) types.Tool {
 	wrapped := wrapWorkspacePathTools(t, f.config.WorkspaceRoot, sessionID, f.approvalStore, f.config.AllowedReadRoots)
 	if needApproval[t.Name()] && !f.pipelineHandlesApproval() {
 		wrapped = NewApprovalTool(wrapped, sessionID, f.approvalStore, needApproval)
@@ -356,7 +356,7 @@ func (f *dinoFactory) wrapSessionTool(t types.Tool, sessionID string, senderAdap
 //
 // injectFn 默认是 engine.AddTools（在锁外调用：agent.AddTools 拿 ae.mu，与
 // discoverMu 无关，不会死锁）。测试注入可替换为记录函数。
-func (f *dinoFactory) discoverTool(ctx context.Context, sessionID, name string, injectFn func(context.Context, []types.Tool)) error {
+func (f *sessionFactory) discoverTool(ctx context.Context, sessionID, name string, injectFn func(context.Context, []types.Tool)) error {
 	f.discoverMu.Lock()
 	discovered := f.sessionDiscoveredTools[sessionID]
 	if capLimit := f.config.Tools.MaxDiscoveredTools; capLimit > 0 && len(discovered) >= capLimit {
@@ -379,7 +379,7 @@ func (f *dinoFactory) discoverTool(ctx context.Context, sessionID, name string, 
 	f.discoverMu.Unlock()
 
 	injectFn(ctx, []types.Tool{wrapped})
-	logger.Info("[DinoFactory] Discovered deferred tool via tool_search",
+	logger.Info("[session] Discovered deferred tool via tool_search",
 		slog.String("tool", name),
 		slog.Int("discovered_total", total))
 	return nil
@@ -396,7 +396,7 @@ func wrapWorkspacePathTools(t types.Tool, workspaceRoot, sessionID string, store
 
 const shutdownTimeout = 30 * time.Second
 
-func (f *dinoFactory) Shutdown(ctx context.Context) error {
+func (f *sessionFactory) Shutdown(ctx context.Context) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 

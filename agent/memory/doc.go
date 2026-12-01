@@ -5,7 +5,7 @@
 // Hosts (for example Dojo) implement Provider on top of their own memory
 // store; the recall engine in agent/memory/recall consumes it.
 //
-// Layering: agent/memory is L2 and must not import dino/, agentapi/, or
+// Layering: agent/memory is L2 and must not import session/, agentapi/, or
 // product packages. Optional in-memory implementations for tests live in
 // agent/memory/store.
 package memory

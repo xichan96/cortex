@@ -3,7 +3,7 @@ package sandbox
 // The backend-neutral core (Sandbox, HostSandbox, ExecSpec and the sentinel
 // errors) lives in pkg/sandbox so that lower layers such as agent/execution can
 // use it without depending on the session stack. This file keeps the historical
-// dino/sandbox API working by forwarding the core identifiers unchanged.
+// session/sandbox API working by forwarding the core identifiers unchanged.
 //
 // Tool wrappers that are specific to the agent tool surface stay here in
 // tools.go.

@@ -1,4 +1,4 @@
-// Package-level mapper: dino session events -> protocol frames + local
+// Package-level mapper: session session events -> protocol frames + local
 // assistant-message state. Hosts supply persistence and side-effect callbacks
 // through MapperContext, so the message.new/delta/tool_call/finalize state
 // machine is shared by every host that speaks the session protocol.
@@ -17,10 +17,10 @@ import (
 	"github.com/xichan96/cortex/session"
 )
 
-// EventMapper 把一轮 dino 事件翻译成协议帧，并维护「这一轮助手消息」的本地状态。
+// EventMapper 把一轮 session 事件翻译成协议帧，并维护「这一轮助手消息」的本地状态。
 //
 // 为什么需要状态：协议 §5.6/§5.7 要求同一条消息的 delta / tool_call / Finalize
-// **共用该消息的 seq**，而 dino 的事件里没有消息 ID / seq。所以：
+// **共用该消息的 seq**，而 session 的事件里没有消息 ID / seq。所以：
 //
 //   - 第一条正文、思考或工具事件到来时才**创建**助手消息（落协议行拿 seq），
 //     先发 message.new{state=streaming}，再发 delta / tool_call；
@@ -54,7 +54,7 @@ type EventMapper struct {
 	// 正持有 mu（例如卡在落库/广播）时也能立即完成，否则「停止」会跟着卡死，
 	// 用户只能刷新页面。
 	Cancelled atomic.Bool
-	// stopCause dino 在 Done 上给出的停止原因（max_iterations / doom_loop）。
+	// stopCause session 在 Done 上给出的停止原因（max_iterations / doom_loop）。
 	// 有值时表明这一轮是被**截断**的，不是正常完成。
 	StopCause string
 	// lastTool 本轮最近一次工具调用名，只用于失败时的占位诊断。
@@ -92,7 +92,7 @@ func NewEventMapper(convID, userID string) *EventMapper {
 // Bind 注入落库/用量/收尾回调。必须在事件到达前调用。
 func (m *EventMapper) Bind(ctx MapperContext) { m.Ctx = ctx }
 
-// NoteStopCause 记录 dino 的截断原因（迭代上限 / 死循环）。
+// NoteStopCause 记录 session 的截断原因（迭代上限 / 死循环）。
 //
 // **调用方必须已持有 m.Mu**：MapEvent 在锁内调用它。这里不能再 Lock——sync.Mutex
 // 不可重入，Done 撞上限/死循环时会自死锁：事件泵永久占着 mapper 锁，轮次既不
@@ -101,7 +101,7 @@ func (m *EventMapper) NoteStopCause(cause string) {
 	m.StopCause = cause
 }
 
-// MarkCancelled 用户主动停止：dino 随后发来的 Done 要落成 cancelled 而非 final。
+// MarkCancelled 用户主动停止：session 随后发来的 Done 要落成 cancelled 而非 final。
 func (m *EventMapper) MarkCancelled() {
 	// 不拿 m.Mu：停止是用户可见的兜底操作，泵卡在锁里时它仍必须返回。
 	m.Cancelled.Store(true)
@@ -143,7 +143,7 @@ type FailureInfo struct {
 // StartRound 轮次启动时就创建占位消息并广播 message.new{state=streaming}。
 //
 // 与 MapEvent 里的 EnsureMessage 是同一个入口，区别只在**调用时机**：
-// 在把输入交给 dino 之前调用，让前端在模型吐第一个 token（甚至开始思考）之前
+// 在把输入交给 session 之前调用，让前端在模型吐第一个 token（甚至开始思考）之前
 // 就能亮起「正在回复」与「停止」——首 token 延迟可达十几秒，只靠第一条
 // delta 才建消息会让这段时间看起来像什么都没发生。
 //
@@ -452,7 +452,7 @@ func (m *EventMapper) MapEvent(ev *session.Event, emit func(AgentEnvelope)) {
 }
 
 func (m *EventMapper) mapMessage(ev *session.Event, emit func(AgentEnvelope)) {
-	// 用户消息的回声：dino 在 turn 开始时 emit 一条 Source=user 的 message，
+	// 用户消息的回声：session 在 turn 开始时 emit 一条 Source=user 的 message，
 	// 内容是用户输入。它已经在 send 里落库并 ack 过了，不能再当助手正文发出去。
 	if ev.Source == session.EventSourceUser || ev.Source == session.EventSourceSubagent {
 		return
@@ -587,7 +587,7 @@ func (m *EventMapper) mapCompaction(ev *session.Event, emit func(AgentEnvelope))
 }
 
 func (m *EventMapper) mapApproval(ev *session.Event, emit func(AgentEnvelope)) {
-	// 工具需要人工审批（manual 模式）。dino 会**阻塞**在该工具上直到收到
+	// 工具需要人工审批（manual 模式）。session 会**阻塞**在该工具上直到收到
 	// approval.respond——没有答复就一直等，不超时也不静默放行。
 	//
 	// 帧挂在助手消息上（审批是针对"这条消息里的某个工具调用"）。还没有
@@ -711,12 +711,12 @@ func (m *EventMapper) mapError(ev *session.Event, emit func(AgentEnvelope)) {
 }
 
 func (m *EventMapper) mapDone(ev *session.Event, emit func(AgentEnvelope)) {
-	// 被用户停止的轮次：dino 只发 Done，不带原因，靠 mapper 上的标记。
+	// 被用户停止的轮次：session 只发 Done，不带原因，靠 mapper 上的标记。
 	if m.Cancelled.Load() {
 		m.Finalize(emit, AgentMessageStateCancelled, "")
 		return
 	}
-	// 撞迭代上限 / 死循环：dino 会在 Done 上带 StopCause。此时最后一轮的
+	// 撞迭代上限 / 死循环：session 会在 Done 上带 StopCause。此时最后一轮的
 	// 工具调用被跳过、正文也常常是空的，用户只看到「停下来了」而不知为何。
 	// 显式落成 failed 并给出可读原因，UI 会显示「重试」。
 	if ev.StopCause == string(types.AgentStopCauseMaxIterations) ||
@@ -898,9 +898,9 @@ func stringifyToolOutput(output any) string {
 	}
 }
 
-// FailReason 把 dino 的错误归到协议枚举（protocol §4.3）。
+// FailReason 把 session 的错误归到协议枚举（protocol §4.3）。
 
-// protocolPartsToCortex 协议分片 → dino 输入分片（只映射 text：tool_call/card
+// protocolPartsToCortex 协议分片 → session 输入分片（只映射 text：tool_call/card
 // 分片是服务端与模型产的，用户不会上报）。
 
 // ParseImageDataURL 解析 `data:image/<mime>;base64,<payload>`。

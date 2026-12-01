@@ -11,9 +11,9 @@ import (
 
 func TestSessionRuntimePromptAndEvents(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -85,9 +85,9 @@ func TestSessionRuntimePromptAndEvents(t *testing.T) {
 
 func TestSessionRuntimePromptBusy(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 

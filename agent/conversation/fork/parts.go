@@ -7,7 +7,7 @@ import (
 )
 
 // Anchor user messages are written back as a memory row in the same format
-// dino's memory adapter uses. These helpers keep that format local instead of
+// session's memory adapter uses. These helpers keep that format local instead of
 // importing a session/protocol package.
 const (
 	partTypeText  = "text"
@@ -101,7 +101,7 @@ func serializeInputParts(parts []inputPart) (string, error) {
 	return string(encoded), nil
 }
 
-// wrapInputContent reproduces dino's memoryAdapter.SaveContext wrapper:
+// wrapInputContent reproduces session's memoryAdapter.SaveContext wrapper:
 //
 //	Input: {"input":"...","role":"user","parts":[...]}
 //

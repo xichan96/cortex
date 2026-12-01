@@ -89,7 +89,7 @@ func TestNarrowRulesetCustomWhitelist(t *testing.T) {
 
 func TestNarrowRulesetEmptyParentDeniesEverything(t *testing.T) {
 	// 空父规则集没有 allow 项：只读交集为空，末尾的 * → deny 生效，
-	// 子代理拿不到任何工具（与 dino 的 restrict-only 语义一致）。
+	// 子代理拿不到任何工具（与 session 的 restrict-only 语义一致）。
 	child := agentutils.NewPermEvaluator(NarrowRuleset(nil, nil))
 	for _, name := range DefaultReadonlyTools {
 		if got := child.Evaluate(name, nil); got != agentutils.PermActionDeny {

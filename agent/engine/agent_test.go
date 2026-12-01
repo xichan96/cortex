@@ -129,7 +129,7 @@ func (p *cacheConfigurableProvider) PromptCacheOptions() types.PromptCacheOption
 
 // TestNewAgentEngine_PropagatesPromptCacheConfig (R4) verifies that the engine
 // applies PromptCaching to a PromptCacheConfigurer provider at construction —
-// dino/factory.go never calls SetConfig, so this is the only guaranteed path.
+// session/factory.go never calls SetConfig, so this is the only guaranteed path.
 func TestNewAgentEngine_PropagatesPromptCacheConfig(t *testing.T) {
 	inner := NewMockLLMProvider()
 	provider := &cacheConfigurableProvider{LLMProvider: inner}
@@ -151,7 +151,7 @@ func TestNewAgentEngine_PropagatesPromptCacheConfig(t *testing.T) {
 }
 
 // TestNewAgentEngine_PreservesPromptCacheSubfields verifies the engine merges
-// only the Enabled flag onto pre-existing provider options (dino sets
+// only the Enabled flag onto pre-existing provider options (session sets
 // sub-field overrides at factory construction).
 func TestNewAgentEngine_PreservesPromptCacheSubfields(t *testing.T) {
 	inner := NewMockLLMProvider()
@@ -1343,7 +1343,7 @@ func (t *fatalReturningTool) Execute(ctx context.Context, input map[string]inter
 }
 
 // TestFatal_ExecutionErrorShortCircuits verifies that a fatal error returned from
-// a tool's Execute (e.g. a user veto / loop surfaced by the dino wrappers) short-
+// a tool's Execute (e.g. a user veto / loop surfaced by the session wrappers) short-
 // circuits the errgroup: a same-layer sibling blocking on ctx is released, and
 // the fatal step records the error observation. (P4.2)
 func TestFatal_ExecutionErrorShortCircuits(t *testing.T) {

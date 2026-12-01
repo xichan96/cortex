@@ -13,7 +13,7 @@ import (
 // database/sql.(*DB).connectionOpener is ignored on purpose: tests that
 // exercise Memory.PersistEnabled / Type=sqlite create a chatstore SQLite
 // provider, whose *sql.DB comes from the process-wide shared pool
-// (dino/chatstore: sharedDBBy). That pool outlives every factory and
+// (session/chatstore: sharedDBBy). That pool outlives every factory and
 // SQLite.Close is a no-op, so its opener goroutine cannot be stopped from a
 // test. Ignoring exactly that top frame keeps factory/session/queue leaks
 // fatal.

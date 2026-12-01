@@ -249,7 +249,7 @@ func (s *SQLiteKnowledgeStore) Search(ctx context.Context, userID string, opts *
 }
 
 // RecordKnowledgeUse 记录一条知识被实际引用：usage_count + 1 并刷新 last_usage。
-// 仅由「模型实际引用」路径调用（见 dino/mem 引用反馈），不用于「返回即计数」。
+// 仅由「模型实际引用」路径调用（见 session/mem 引用反馈），不用于「返回即计数」。
 func (s *SQLiteKnowledgeStore) RecordKnowledgeUse(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE knowledge SET usage_count = COALESCE(usage_count, 0) + 1, last_usage = ? WHERE id = ?`,

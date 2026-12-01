@@ -1,7 +1,7 @@
-// Package memadapter adapts dino's chatstore providers (and the transcript
+// Package memadapter adapts session's chatstore providers (and the transcript
 // source-of-truth provider) to the agent's types.MemoryProvider contract.
 //
-// It is shared by dino/factory and dino/factory/internal/transcript so the
+// It is shared by session/factory and session/factory/internal/transcript so the
 // input/output -> message serialization stays byte-for-byte identical across
 // both memory backends.
 package memadapter

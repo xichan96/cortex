@@ -12,13 +12,13 @@ import (
 	sessionQueue "github.com/xichan96/cortex/session/queue"
 )
 
-// SessionRuntime adapts a dino ClientSession to the transport-neutral
+// SessionRuntime adapts a session ClientSession to the transport-neutral
 // agent/runtime.Runtime interface. It owns one session and translates the
 // session's event stream into runtime events.
 //
 // This is the bridge used by gateway/CLI transports: the transports speak
-// runtime.Runtime, while existing dino sessions keep their current execution
-// path. Queue delivery is best-effort (dino's Session.Enqueue), and Entries is
+// runtime.Runtime, while existing session sessions keep their current execution
+// path. Queue delivery is best-effort (session's Session.Enqueue), and Entries is
 // backed by the session's MemoryProvider until live transcripts are wired.
 type SessionRuntime struct {
 	cs *ClientSession
@@ -256,7 +256,7 @@ func imagesToParts(images []runtime.Image) []types.MessagePart {
 	return parts
 }
 
-// Steer implements runtime.Runtime. dino delivers queued messages between
+// Steer implements runtime.Runtime. session delivers queued messages between
 // turns; true mid-turn steering is not exposed by ClientSession.
 func (a *SessionRuntime) Steer(_ context.Context, m runtime.Message) error {
 	_, err := a.cs.Enqueue(m.Text, sessionQueue.PriorityHigh)

@@ -61,7 +61,7 @@ type SessionToolPolicyProvider func(sessionID string) *SessionToolPolicy
 //   - the pipeline approval authorizer, which resolves the evaluator by
 //     pipeline.Call.SessionID instead of using the construction-time snapshot.
 func WithSessionToolPolicy(provider SessionToolPolicyProvider) FactoryOption {
-	return func(f *dinoFactory) {
+	return func(f *sessionFactory) {
 		f.sessionToolPolicy = provider
 		// The approval authorizer is built during construction, before options
 		// run; keep its resolver in sync. A nil provider restores the
@@ -74,7 +74,7 @@ func WithSessionToolPolicy(provider SessionToolPolicyProvider) FactoryOption {
 
 // ruleset builds the tool-name ruleset for this policy using the same rule
 // order and wildcard semantics as permission.FromAllowDenyAsk +
-// permission.DefaultRuleset in dinoFactory.permissionRuleset.
+// permission.DefaultRuleset in sessionFactory.permissionRuleset.
 func (p *SessionToolPolicy) ruleset() permission.Ruleset {
 	if p == nil {
 		return nil
@@ -88,7 +88,7 @@ func (p *SessionToolPolicy) ruleset() permission.Ruleset {
 // resolveSessionToolPolicy invokes the host provider outside any factory lock.
 // It must be called before f.mu is acquired so host code can re-enter the
 // factory without deadlocking.
-func (f *dinoFactory) resolveSessionToolPolicy(sessionID string) *SessionToolPolicy {
+func (f *sessionFactory) resolveSessionToolPolicy(sessionID string) *SessionToolPolicy {
 	if f == nil || f.sessionToolPolicy == nil {
 		return nil
 	}
@@ -98,7 +98,7 @@ func (f *dinoFactory) resolveSessionToolPolicy(sessionID string) *SessionToolPol
 // newSessionEvaluator returns the evaluator for a resolved policy. A nil policy
 // falls back to the factory-wide ruleset, so the nil path allocates exactly the
 // same evaluator as before this feature.
-func (f *dinoFactory) newSessionEvaluator(policy *SessionToolPolicy) *permission.Evaluator {
+func (f *sessionFactory) newSessionEvaluator(policy *SessionToolPolicy) *permission.Evaluator {
 	if policy != nil {
 		return permission.NewEvaluator(policy.ruleset())
 	}
@@ -127,7 +127,7 @@ type SessionSystemPromptProvider func(sessionID string) (prompt string, ok bool)
 // WithSessionSystemPrompt installs a per-session base system prompt provider.
 // Passing nil keeps the factory-wide base for every session.
 func WithSessionSystemPrompt(provider SessionSystemPromptProvider) FactoryOption {
-	return func(f *dinoFactory) {
+	return func(f *sessionFactory) {
 		f.sessionSystemPrompt = provider
 	}
 }
@@ -156,7 +156,7 @@ type SessionSkillFilter func(sessionID string, entry *agentskills.Entry) bool
 // must be installed before sessions are created; the filter itself may be
 // called concurrently by several sessions and must be safe for that.
 func WithSessionSkillFilter(filter SessionSkillFilter) FactoryOption {
-	return func(f *dinoFactory) {
+	return func(f *sessionFactory) {
 		f.sessionSkillFilter = filter
 		// The skill tool is built during construction, before options run; keep
 		// the shared instance in sync so loads are filtered too.
@@ -169,7 +169,7 @@ func WithSessionSkillFilter(filter SessionSkillFilter) FactoryOption {
 // resolveSessionSystemPrompt invokes the host provider outside any factory
 // lock. It must be called before f.mu is acquired so host code can re-enter
 // the factory without deadlocking.
-func (f *dinoFactory) resolveSessionSystemPrompt(sessionID string) (string, bool) {
+func (f *sessionFactory) resolveSessionSystemPrompt(sessionID string) (string, bool) {
 	if f == nil || f.sessionSystemPrompt == nil {
 		return "", false
 	}
@@ -178,7 +178,7 @@ func (f *dinoFactory) resolveSessionSystemPrompt(sessionID string) (string, bool
 
 // skillVisibleToSession reports whether entry is visible to sessionID. An
 // empty session id or a nil filter means visible (v1.27 behavior).
-func (f *dinoFactory) skillVisibleToSession(sessionID string, entry *agentskills.Entry) bool {
+func (f *sessionFactory) skillVisibleToSession(sessionID string, entry *agentskills.Entry) bool {
 	if f == nil || f.sessionSkillFilter == nil || sessionID == "" {
 		return true
 	}
@@ -192,7 +192,7 @@ func (f *dinoFactory) skillVisibleToSession(sessionID string, entry *agentskills
 // There is deliberately no per-session cache: the filter is evaluated against
 // the live index on every call, so ReloadSkills needs no invalidation step and
 // CloseSession has no per-session state to drop.
-func (f *dinoFactory) advertisableSkillsForSession(sessionID string) []*agentskills.Entry {
+func (f *sessionFactory) advertisableSkillsForSession(sessionID string) []*agentskills.Entry {
 	if f == nil || f.skillIndex == nil {
 		return nil
 	}
@@ -228,7 +228,7 @@ type SessionToolSchemaProvider func(sessionID, toolName string, schema map[strin
 // WithSessionToolSchema installs a per-session tool schema provider. Passing
 // nil disables augmentation for every session.
 func WithSessionToolSchema(provider SessionToolSchemaProvider) FactoryOption {
-	return func(f *dinoFactory) {
+	return func(f *sessionFactory) {
 		f.sessionToolSchema = provider
 	}
 }
@@ -254,7 +254,7 @@ func (t *sessionSchemaTool) Metadata() types.ToolMetadata { return t.inner.Metad
 
 // applySessionToolSchema wraps tool with the host provider's schema. It is a
 // no-op when no provider is installed or the provider returns nil.
-func (f *dinoFactory) applySessionToolSchema(sessionID string, tool types.Tool) types.Tool {
+func (f *sessionFactory) applySessionToolSchema(sessionID string, tool types.Tool) types.Tool {
 	if f == nil || f.sessionToolSchema == nil || tool == nil {
 		return tool
 	}

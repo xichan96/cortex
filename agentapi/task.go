@@ -27,7 +27,7 @@ type taskRuntime interface {
 
 // TaskManager adapts a conversation runtime to task.Manager. It is the L4
 // boundary that converts protocol DTOs into the neutral types L2 understands,
-// keeping agent/task free of dino and agentapi imports.
+// keeping agent/task free of session and agentapi imports.
 type TaskManager struct {
 	inner taskRuntime
 }

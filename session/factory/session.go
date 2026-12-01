@@ -27,7 +27,7 @@ import (
 	sessionTrace "github.com/xichan96/cortex/session/trace"
 )
 
-func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts ...session.Option) (*session.Session, error) {
+func (f *sessionFactory) CreateSession(ctx context.Context, sessionID string, opts ...session.Option) (*session.Session, error) {
 	// Resolve per-session host providers before taking f.mu: they are host code
 	// and may re-enter the factory. nil keeps the factory-wide behavior.
 	toolPolicy := f.resolveSessionToolPolicy(sessionID)
@@ -61,7 +61,7 @@ func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts 
 		agent.SetToolPipeline(f.toolPipeline)
 	}
 	// 三段式前缀保留（P3.1）：SummaryGenerator 由构造方注入确定性压缩闭包，
-	// engine 自身不 import dino/chatstore（评审 BLOCKER B1）。P3.4 换 LLM 摘要
+	// engine 自身不 import session/chatstore（评审 BLOCKER B1）。P3.4 换 LLM 摘要
 	// 时只需替换此闭包，engine 侧接口（func(existingSummary, mid)) 不变（R3）。
 	//
 	// EnableLLMCompress 打开时再注入 LLMSummaryGenerator：三段式中间段改由
@@ -176,7 +176,7 @@ func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts 
 // on every request, so reloads stay visible to active sessions. Context files
 // already present verbatim in the base are skipped, so a host that also
 // injected AGENTS.md via hostconfig does not get duplicates.
-func (f *dinoFactory) composeSystemPrompt(extra string) string {
+func (f *sessionFactory) composeSystemPrompt(extra string) string {
 	return f.composeSystemPromptWithBase(extra, "", false)
 }
 
@@ -184,7 +184,7 @@ func (f *dinoFactory) composeSystemPrompt(extra string) string {
 // per-session base override (WithSessionSystemPrompt). When hasBase is true the
 // override replaces the normal base (Config.SystemPrompt or the home SYSTEM.md
 // prompt); APPEND_SYSTEM.md, context files, and extra are still appended.
-func (f *dinoFactory) composeSystemPromptWithBase(extra, baseOverride string, hasBase bool) string {
+func (f *sessionFactory) composeSystemPromptWithBase(extra, baseOverride string, hasBase bool) string {
 	base := f.config.SystemPrompt
 	appendPrompt := ""
 	if f.home != nil {
@@ -218,11 +218,11 @@ func (f *dinoFactory) composeSystemPromptWithBase(extra, baseOverride string, ha
 
 // buildSessionSystemPrompt composes the session system prompt and resolves the
 // user id used by long-term memory tools and the L1 prompt layer.
-func (f *dinoFactory) buildSessionSystemPrompt(ctx context.Context, cfg *session.Config, basePrompt string, hasBasePrompt bool, sessionID string) (string, string) {
+func (f *sessionFactory) buildSessionSystemPrompt(ctx context.Context, cfg *session.Config, basePrompt string, hasBasePrompt bool, sessionID string) (string, string) {
 	// 会话级追加提示词（WithExtraSystemPrompt）在 composeSystemPrompt 中处理：
 	// 顺序为 SYSTEM/APPEND → context 文件 → 会话额外要求。技能索引只含元数据，
 	// 由 SystemPromptProvider 在每次 LLM 请求时追加在末尾（见
-	// dino/factory/skills.go），因此 ReloadSkills 后活跃会话下一轮就能看到新目录。
+	// session/factory/skills.go），因此 ReloadSkills 后活跃会话下一轮就能看到新目录。
 	systemPrompt := f.composeSystemPromptWithBase(cfg.ExtraSystemPrompt, basePrompt, hasBasePrompt)
 	// 长期记忆 user 全局合并（P3.2）：
 	//   - UserMergeEnabled=true 时，把 session 归属到 user（WithUserID > DefaultUserID
@@ -235,7 +235,7 @@ func (f *dinoFactory) buildSessionSystemPrompt(ctx context.Context, cfg *session
 	if f.longTermMem != nil && f.config.LongTermMemory.UserMergeEnabled {
 		resolved := sessionMem.ResolveUserID(cfg.UserID, f.config.LongTermMemory.DefaultUserID)
 		if err := f.longTermMem.SetSessionUser(ctx, sessionID, resolved); err != nil {
-			logger.Warn("[DinoFactory] set session user",
+			logger.Warn("[session] set session user",
 				slog.String("session_id", sessionID),
 				slog.String("user_id", resolved),
 				slog.String("error", err.Error()))
@@ -260,7 +260,7 @@ func (f *dinoFactory) buildSessionSystemPrompt(ctx context.Context, cfg *session
 
 // configureSessionAgent copies factory settings onto the agent config and
 // returns the memory compression threshold derived from config.
-func (f *dinoFactory) configureSessionAgent(agentConfig *types.AgentConfig, systemPrompt, sessionID string) int {
+func (f *sessionFactory) configureSessionAgent(agentConfig *types.AgentConfig, systemPrompt, sessionID string) int {
 	// 技能索引：仅 name/description/location + 约束元数据；正文由 "skill" 工具
 	// 按需读取。Provider 在每次请求时重新渲染，目录变更不需要重建会话。
 	agentConfig.SystemMessage = systemPrompt
@@ -337,7 +337,7 @@ func (f *dinoFactory) configureSessionAgent(agentConfig *types.AgentConfig, syst
 //
 // Lock boundary: the caller holds f.mu, so this must not touch it; session
 // tracers are guarded by the leaf traceMu.
-func (f *dinoFactory) attachTraceRecorder(agent *engine.AgentEngine, sessionID string) hooks.Tracer {
+func (f *sessionFactory) attachTraceRecorder(agent *engine.AgentEngine, sessionID string) hooks.Tracer {
 	if !f.config.Trace.Enabled {
 		return nil
 	}
@@ -356,7 +356,7 @@ func (f *dinoFactory) attachTraceRecorder(agent *engine.AgentEngine, sessionID s
 
 	rec, err := sessionTrace.NewRecorder(traceCfg.Dir, sessionID, traceCfg)
 	if err != nil {
-		logger.Warn("[DinoFactory] Trace enabled but recorder failed; disabling", slog.String("error", err.Error()))
+		logger.Warn("[session] Trace enabled but recorder failed; disabling", slog.String("error", err.Error()))
 		return nil
 	}
 
@@ -368,7 +368,7 @@ func (f *dinoFactory) attachTraceRecorder(agent *engine.AgentEngine, sessionID s
 	if f.subagentManager != nil {
 		f.subagentManager.SetSessionTracer(sessionID, rec)
 	}
-	logger.Info("[DinoFactory] Trace recorder enabled", slog.String("session_id", sessionID), slog.String("dir", traceCfg.Dir))
+	logger.Info("[session] Trace recorder enabled", slog.String("session_id", sessionID), slog.String("dir", traceCfg.Dir))
 	return rec
 }
 
@@ -378,7 +378,7 @@ func (f *dinoFactory) attachTraceRecorder(agent *engine.AgentEngine, sessionID s
 // the single-writer contract.
 //
 // Lock boundary: the caller holds f.mu.
-func (f *dinoFactory) configureSessionMemory(ctx context.Context, sessionID string, agent *engine.AgentEngine, compressTh int) error {
+func (f *sessionFactory) configureSessionMemory(ctx context.Context, sessionID string, agent *engine.AgentEngine, compressTh int) error {
 	// P7-A：transcript source-of-truth（灰度）。开启时 JSONL 是会话唯一的记忆
 	// 真相源：写入直接 append，读取用 BuildContext 重建；不构造 chatstore，也
 	// 不启动 live mirror（同一文件只允许一个写者）。WithMemoryProvider 注入的
@@ -397,7 +397,7 @@ func (f *dinoFactory) configureSessionMemory(ctx context.Context, sessionID stri
 			return regErr
 		}
 		agent.SetMemory(ctx, memadapter.NewDirect(src))
-		logger.Info("[DinoFactory] Transcript source of truth enabled",
+		logger.Info("[session] Transcript source of truth enabled",
 			slog.String("session_id", sessionID),
 			slog.String("path", src.Path()))
 		return nil
@@ -431,14 +431,14 @@ func (f *dinoFactory) configureSessionMemory(ctx context.Context, sessionID stri
 		// WithMemoryProvider 注入：跳过 NewSQLite/NewInMemory 构造，
 		// Memory.Type / Memory.PersistEnabled 对该 factory 失效。
 		memProvider = f.memoryProvider
-		logger.Info("[DinoFactory] Using injected memory provider", slog.String("session_id", sessionID))
+		logger.Info("[session] Using injected memory provider", slog.String("session_id", sessionID))
 	} else if f.config.Memory.Type == "sqlite" || f.config.Memory.PersistEnabled {
 		memProvider, err = chatstore.NewSQLite(sessionID, memConfig)
 		if err != nil {
-			logger.Warn("[DinoFactory] Failed to create SQLite memory, falling back to in-memory", slog.String("error", err.Error()))
+			logger.Warn("[session] Failed to create SQLite memory, falling back to in-memory", slog.String("error", err.Error()))
 			memProvider = chatstore.NewInMemory(sessionID, memConfig)
 		} else {
-			logger.Info("[DinoFactory] SQLite memory enabled", slog.String("session_id", sessionID))
+			logger.Info("[session] SQLite memory enabled", slog.String("session_id", sessionID))
 		}
 	} else {
 		memProvider = chatstore.NewInMemory(sessionID, memConfig)
@@ -450,13 +450,13 @@ func (f *dinoFactory) configureSessionMemory(ctx context.Context, sessionID stri
 			lsm = chatstore.NewLLMSummaryAdapter(f.llmProvider)
 		}
 		memProvider = chatstore.NewHybrid(sessionID, memProvider, lsm, memConfig)
-		logger.Info("[DinoFactory] Hybrid memory wrapper enabled",
+		logger.Info("[session] Hybrid memory wrapper enabled",
 			slog.String("session_id", sessionID),
 			slog.Bool("llm_summary", lsm != nil))
 	}
 
 	agent.SetMemory(ctx, memadapter.New(memProvider))
-	logger.Info("[DinoFactory] Memory enabled",
+	logger.Info("[session] Memory enabled",
 		slog.String("session_id", sessionID),
 		slog.Int("max_history", f.config.Memory.MaxHistoryMessages),
 		slog.String("type", f.config.Memory.Type))
@@ -466,7 +466,7 @@ func (f *dinoFactory) configureSessionMemory(ctx context.Context, sessionID stri
 // ExportSessionTranscript writes the session's current chat history as a new
 // JSONL transcript and returns its path. The export is a point-in-time copy:
 // it reads through the session's MemoryProvider, not the live engine.
-func (f *dinoFactory) ExportSessionTranscript(ctx context.Context, sessionID string) (string, error) {
+func (f *sessionFactory) ExportSessionTranscript(ctx context.Context, sessionID string) (string, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return "", errors.New("export transcript: empty session id")
 	}
@@ -483,7 +483,7 @@ func (f *dinoFactory) ExportSessionTranscript(ctx context.Context, sessionID str
 
 // ImportSessionTranscript rebuilds the model-visible messages from a JSONL
 // transcript. It is read-only and does not attach the transcript to a session.
-func (f *dinoFactory) ImportSessionTranscript(ctx context.Context, path string) ([]types.Message, error) {
+func (f *sessionFactory) ImportSessionTranscript(ctx context.Context, path string) ([]types.Message, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("import transcript: empty path")
 	}
@@ -497,13 +497,13 @@ func (f *dinoFactory) ImportSessionTranscript(ctx context.Context, path string) 
 // registered until tool_search discovers them.
 //
 // Lock boundary: the caller holds f.mu; only the leaf discoverMu is taken here.
-func (f *dinoFactory) wrapSessionTools(ctx context.Context, sessionID, userID string, toolPolicy *SessionToolPolicy, agent *engine.AgentEngine) []types.Tool {
+func (f *sessionFactory) wrapSessionTools(ctx context.Context, sessionID, userID string, toolPolicy *SessionToolPolicy, agent *engine.AgentEngine) []types.Tool {
 	// E1：注册与模型可见性解耦。初始工具列表只取 Direct 工具；Deferred 工具
 	// 预包装入 session 级缓存，靠 tool_search 发现后注入（E2）。GetAll() 保持
 	// 原语义（全部工具）供 subagent 分发/调试。
 	allTools := f.tools.GetAllVisible()
 
-	logger.Info("[DinoFactory] Total tools in registry", slog.Int("count", len(allTools)))
+	logger.Info("[session] Total tools in registry", slog.Int("count", len(allTools)))
 	evaluator := f.newSessionEvaluator(toolPolicy)
 	senderAdapter := &toolEventSenderAdapter{sender: f.streamSender}
 	var wrappedTools []types.Tool
@@ -526,7 +526,7 @@ func (f *dinoFactory) wrapSessionTools(ctx context.Context, sessionID, userID st
 			name := t.Name()
 			action := evaluator.Evaluate(name, nil)
 			if action == permission.ActionDeny {
-				logger.Info("[DinoFactory] Deferred tool denied by permission", slog.String("tool", name))
+				logger.Info("[session] Deferred tool denied by permission", slog.String("tool", name))
 				continue
 			}
 			if action == permission.ActionAsk {
@@ -536,7 +536,7 @@ func (f *dinoFactory) wrapSessionTools(ctx context.Context, sessionID, userID st
 			f.discoverMu.Lock()
 			f.sessionDeferredTools[sessionID][name] = wrapped
 			f.discoverMu.Unlock()
-			logger.Info("[DinoFactory] Deferred tool pre-wrapped for search", slog.String("tool", name))
+			logger.Info("[session] Deferred tool pre-wrapped for search", slog.String("tool", name))
 		}
 	}
 
@@ -547,20 +547,20 @@ func (f *dinoFactory) wrapSessionTools(ctx context.Context, sessionID, userID st
 			sessionMem.WithToolNameOverride("memory"),
 			sessionMem.WithUserID(userID))
 		allTools = append(allTools, ltmTools...)
-		logger.Info("[DinoFactory] Added long-term memory tools", slog.Int("count", len(ltmTools)))
+		logger.Info("[session] Added long-term memory tools", slog.Int("count", len(ltmTools)))
 	}
 
 	for _, t := range allTools {
 		name := t.Name()
 		action := evaluator.Evaluate(name, nil)
 		if action == permission.ActionDeny {
-			logger.Info("[DinoFactory] Tool denied by permission", slog.String("tool", name))
+			logger.Info("[session] Tool denied by permission", slog.String("tool", name))
 			continue
 		}
 		if action == permission.ActionAsk {
 			needApproval[name] = true
 		}
-		logger.Info("[DinoFactory] Adding tool", slog.String("tool", name), slog.String("permission", string(action)))
+		logger.Info("[session] Adding tool", slog.String("tool", name), slog.String("permission", string(action)))
 		wrappedTools = append(wrappedTools, f.wrapSessionTool(t, sessionID, senderAdapter, needApproval))
 	}
 
@@ -572,13 +572,13 @@ func (f *dinoFactory) wrapSessionTools(ctx context.Context, sessionID, userID st
 			name := t.Name()
 			action := evaluator.Evaluate(name, nil)
 			if action == permission.ActionDeny {
-				logger.Info("[DinoFactory] Tool denied by permission", slog.String("tool", name))
+				logger.Info("[session] Tool denied by permission", slog.String("tool", name))
 				continue
 			}
 			if action == permission.ActionAsk {
 				needApproval[name] = true
 			}
-			logger.Info("[DinoFactory] Adding tool", slog.String("tool", name), slog.String("permission", string(action)))
+			logger.Info("[session] Adding tool", slog.String("tool", name), slog.String("permission", string(action)))
 			wrappedTools = append(wrappedTools, f.wrapSessionTool(t, sessionID, senderAdapter, needApproval))
 		}
 	}
@@ -597,7 +597,7 @@ func (f *dinoFactory) wrapSessionTools(ctx context.Context, sessionID, userID st
 		wrapped = sessionTools.WrapNonFatalTool(wrapped)
 		wrapped = sessionTools.WrapLoopDetection(wrapped, sessionID, f.loopDetector, senderAdapter)
 		wrappedTools = append(wrappedTools, wrapped)
-		logger.Info("[DinoFactory] Adding tool", slog.String("tool", registerDelegate.Name()))
+		logger.Info("[session] Adding tool", slog.String("tool", registerDelegate.Name()))
 
 		// —— S3：spawn_agent / wait_agent 工具族（subagent-s3s4 §3/§5.2）——
 		// 每 session 一个 mailbox，工具用闭包注入（不持 session 状态，实例可复用）。
@@ -621,11 +621,11 @@ func (f *dinoFactory) wrapSessionTools(ctx context.Context, sessionID, userID st
 			wrapped = sessionTools.WrapNonFatalTool(wrapped)
 			wrapped = sessionTools.WrapLoopDetection(wrapped, sessionID, f.loopDetector, senderAdapter)
 			wrappedTools = append(wrappedTools, wrapped)
-			logger.Info("[DinoFactory] Adding tool", slog.String("tool", t.Name()))
+			logger.Info("[session] Adding tool", slog.String("tool", t.Name()))
 		}
 	}
 
-	logger.Info("[DinoFactory] Total tools added to agent", slog.Int("count", len(wrappedTools)))
+	logger.Info("[session] Total tools added to agent", slog.Int("count", len(wrappedTools)))
 
 	// —— E2：注入 tool_search 并接线 discover 闭包（机制 A，评审 BLOCKER B1）——
 	// Execute 内直接 AddTools 注入（语义内聚），不依赖 tool_result 分支。
@@ -640,7 +640,7 @@ func (f *dinoFactory) wrapSessionTools(ctx context.Context, sessionID, userID st
 		action := evaluator.Evaluate(toolSearch.Name(), nil)
 		if action != permission.ActionDeny {
 			wrappedTools = append(wrappedTools, f.wrapSessionTool(toolSearch, sessionID, senderAdapter, needApproval))
-			logger.Info("[DinoFactory] Adding tool_search tool")
+			logger.Info("[session] Adding tool_search tool")
 		}
 	}
 
@@ -653,7 +653,7 @@ func (f *dinoFactory) wrapSessionTools(ctx context.Context, sessionID, userID st
 // session_start event or the first turn's completion.
 //
 // Lock boundary: the caller holds f.mu.
-func (f *dinoFactory) registerSession(sess *session.Session, sessionID string) {
+func (f *sessionFactory) registerSession(sess *session.Session, sessionID string) {
 	f.sessions[sessionID] = sess
 
 	// P6-C：in-process extension 事件桥。订阅须在 Start 之前完成，session_start

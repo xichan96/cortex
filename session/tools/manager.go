@@ -71,7 +71,7 @@ func (m *MCPManager) AddServer(ctx context.Context, name string, config *ServerC
 		return fmt.Errorf("failed to connect to MCP server %s: %w", name, err)
 	}
 
-	// Build allow-set from env (populated by MergeMCPServersIntoDino).
+	// Build allow-set from env (populated by the MCP merge helper).
 	var allowSet map[string]struct{}
 	if raw := config.Env["_goclaw_mcp_allow"]; raw != "" {
 		parts := strings.Split(raw, "\x1e")

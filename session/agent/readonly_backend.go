@@ -12,7 +12,7 @@ import (
 // SubagentManager. It narrows the parent ruleset to the read-only tool
 // whitelist so a subagent can never be more privileged than its parent.
 //
-// agent/subagent stays protocol- and dino-free: hosts inject the returned
+// agent/subagent stays protocol- and session-free: hosts inject the returned
 // backend into subagent.Config.Backend.
 func NewReadonlyBackend(
 	factory SubagentManagerFactory, readonlyTools []string, maxHistoryMessages int,
@@ -55,7 +55,7 @@ func (f *readonlyFactory) GetParentRuleset() permission.Ruleset {
 	return manager.NarrowRuleset(f.factory.GetParentRuleset(), f.readonlyTools)
 }
 
-// readonlyBackend adapts *SubagentManager to manager.Backend, converting dino
+// readonlyBackend adapts *SubagentManager to manager.Backend, converting session
 // results into the neutral manager.Result.
 type readonlyBackend struct {
 	inner *SubagentManager
@@ -71,7 +71,7 @@ func (b *readonlyBackend) ExecuteWithSession(
 	if err != nil {
 		return nil, err
 	}
-	return managerResultFromDino(res), nil
+	return managerResultFromSession(res), nil
 }
 
 func (b *readonlyBackend) SyncTool(sessionID string) types.Tool {
@@ -95,8 +95,8 @@ func (b *readonlyBackend) CloseSession(sessionID string) {
 	b.inner.CloseSession(sessionID)
 }
 
-// managerResultFromDino 把 dino 结果折叠成中性 Result。
-func managerResultFromDino(res *Result) *manager.Result {
+// managerResultFromSession 把 session 结果折叠成中性 Result。
+func managerResultFromSession(res *Result) *manager.Result {
 	if res == nil {
 		return nil
 	}

@@ -84,7 +84,7 @@ type AgentEngine struct {
 	memoryCompletedTurns atomic.Uint32
 	memoryCompressMu     sync.Mutex
 	// compactionObserver reports a completed automatic compression (threshold /
-	// turn-based). Injected by the host (dino/session) so it can surface a UI
+	// turn-based). Injected by the host (session/session) so it can surface a UI
 	// event; nil = no observer.
 	compactionObserver func(reason string, result CompactResult)
 
@@ -99,7 +99,7 @@ type AgentEngine struct {
 
 	// compaction holds prefix-preserving compaction options (P3.1). nil means
 	// disabled. Injected via SetCompactionOptions by the constructor
-	// (dino/factory.go) so agent/engine never imports dino (B1).
+	// (session/factory.go) so agent/engine never imports session (B1).
 	compaction *CompactionOptions
 
 	// compactionCache holds the last LLM-generated middle summary and the
@@ -110,14 +110,14 @@ type AgentEngine struct {
 
 	// tracer is the trace handle (context-trace). nil = disabled (zero
 	// overhead: recording points are nil-guarded pointer compares). Injected by
-	// dino/factory via SetTracer; the interface lives in agent/hooks so
-	// agent/engine never imports dino (design §3.2④).
+	// session/factory via SetTracer; the interface lives in agent/hooks so
+	// agent/engine never imports session (design §3.2④).
 	tracer hooks.Tracer
 
 	// toolPipeline, when non-nil, routes each tool call through the P0
 	// validate → authorize → before → execute → after → sanitize stages.
 	// Nil keeps the legacy executeToolWithTimeout path. Injected by the host
-	// (dino/factory) via SetToolPipeline; agent/engine does not construct it.
+	// (session/factory) via SetToolPipeline; agent/engine does not construct it.
 	toolPipeline *pipeline.Pipeline
 
 	// sessionID identifies the conversation this engine belongs to. It is
@@ -162,7 +162,7 @@ func NewAgentEngine(model types.LLMProvider, config *types.AgentConfig) *AgentEn
 	ae.async.init()
 
 	// Propagate logger + prompt caching to the provider before the engine is
-	// shared. dino never calls SetConfig, so construction-time propagation is
+	// shared. session never calls SetConfig, so construction-time propagation is
 	// the only path that guarantees prompt caching is actually enabled (R4).
 	ae.propagateConfigLocked()
 
@@ -195,8 +195,8 @@ func (ae *AgentEngine) RestoreMemoryTurnCounter(v uint32) {
 	ae.memoryCompletedTurns.Store(v)
 }
 
-// SetTracer injects (or clears, with nil) the trace handle. Called by the dino
-// layer at session construction; the engine stays ignorant of dino.
+// SetTracer injects (or clears, with nil) the trace handle. Called by the session
+// layer at session construction; the engine stays ignorant of session.
 // SetToolPipeline installs the tool-call pipeline used by every model-issued
 // tool call. A nil pipeline restores the legacy execution path. The engine
 // keeps the pipeline pointer as-is; callers are responsible for configuring

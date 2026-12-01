@@ -1,4 +1,4 @@
-package dinoruntime
+package sessionruntime
 
 import (
 	"context"

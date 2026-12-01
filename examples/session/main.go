@@ -159,7 +159,7 @@ Always provide clear and concise responses.`
 	cfg.Memory.PersistEnabled = true
 	cfg.Memory.Type = "sqlite"
 
-	f, err := factory.NewDinoFactory(cfg)
+	f, err := factory.New(cfg)
 	if err != nil {
 		log.Fatalf("Error creating Dino factory: %v", err)
 	}

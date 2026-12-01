@@ -26,7 +26,7 @@ func NewToolSearchTool(index *ToolSearchIndex) *ToolSearchTool {
 	return &ToolSearchTool{index: index}
 }
 
-// SetDiscover wires the discovery callback. Called by dino/factory at session
+// SetDiscover wires the discovery callback. Called by session/factory at session
 // construction; nil is a no-op (tool still searches but never injects).
 func (t *ToolSearchTool) SetDiscover(fn func(ctx context.Context, name string) error) {
 	t.discover = fn

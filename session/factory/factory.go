@@ -217,14 +217,14 @@ func (a *toolEventSenderAdapter) SendToolError(sessionID, toolCallID, toolName s
 	}
 }
 
-type dinoFactory struct {
+type sessionFactory struct {
 	config       *Config
 	llmProvider  types.LLMProvider
 	tools        *sessionTools.Registry
 	loopDetector agentutils.LoopDetector
 	budget       Budget
-	// skillIndex is the metadata-only skill view built by NewDinoFactory.
-	// Bodies are read on demand through LoadBody (see dino/factory/skills.go).
+	// skillIndex is the metadata-only skill view built by New.
+	// Bodies are read on demand through LoadBody (see session/factory/skills.go).
 	skillIndex *agentskills.Index
 	// skillTool is retained so WithSkillObserver can install an observer after
 	// factory options are applied (options run after tool construction).
@@ -233,7 +233,7 @@ type dinoFactory struct {
 	skillGrants   *skillGrantStore
 	skillObserver sessionTools.SkillObserver
 	// cortexSkills is retained for compatibility with the legacy hook in
-	// session.go composeSystemPrompt. NewDinoFactory leaves it empty: the
+	// session.go composeSystemPrompt. New leaves it empty: the
 	// index is injected by AgentConfig.SystemPromptProvider on every request
 	// so skill bodies stay lazy and reloads reach active sessions.
 	cortexSkills  []*agentskills.Skill
@@ -290,7 +290,7 @@ type dinoFactory struct {
 	// approvalAuthorizer is the pipeline authorizer built when
 	// ToolPipeline.Authorizer == "approval". It is retained so WithUIBridge can
 	// swap its broker: FactoryOptions are applied after the pipeline is built,
-	// and no calls can be in flight until NewDinoFactory returns.
+	// and no calls can be in flight until New returns.
 	approvalAuthorizer *permissionAuthorizer
 	// storeBroker is the ApprovalStore-backed broker installed at construction
 	// time. WithUIBridge(nil) restores it.
@@ -306,7 +306,7 @@ type dinoFactory struct {
 
 	// —— S3/S4 mailbox（subagent-s3s4 §4/§7.2）——
 	// bus 实例级事件总线（notifier 旁路事件用，评审 BLOCKER-1：factory 层注入回调，
-	// dino/agent 不引根包）。每个 factory 一个实例，避免 GetGlobalBus 多会话串扰。
+	// session/agent 不引根包）。每个 factory 一个实例，避免 GetGlobalBus 多会话串扰。
 	bus *Bus
 	// notifier 完成通知（mailbox.Put + bus 旁路事件），跨 session 共享一份。
 	notifier *sessionAgent.CompletionNotifier
@@ -361,38 +361,38 @@ func cloneToolTimeouts(src map[string]time.Duration) map[string]time.Duration {
 	return dst
 }
 
-func (f *dinoFactory) LoopDetector() agentutils.LoopDetector {
+func (f *sessionFactory) LoopDetector() agentutils.LoopDetector {
 	return f.loopDetector
 }
 
-func (f *dinoFactory) Budget() Budget {
+func (f *sessionFactory) Budget() Budget {
 	return f.budget
 }
 
-func (f *dinoFactory) GetLLMProvider() types.LLMProvider {
+func (f *sessionFactory) GetLLMProvider() types.LLMProvider {
 	return f.llmProvider
 }
 
 // LongTermMemory exposes the LTM subsystem (nil when disabled) for host-side
 // memory management. The pointer is set once at construction and immutable.
-func (f *dinoFactory) LongTermMemory() *sessionMem.LongTermMem {
+func (f *sessionFactory) LongTermMemory() *sessionMem.LongTermMem {
 	return f.longTermMem
 }
 
-func (f *dinoFactory) GetPlannerConfig() *PlannerModeConfig {
+func (f *sessionFactory) GetPlannerConfig() *PlannerModeConfig {
 	c := f.config.PlannerMode
 	return &c
 }
 
-func (f *dinoFactory) GetSubagentManager() *sessionAgent.SubagentManager {
+func (f *sessionFactory) GetSubagentManager() *sessionAgent.SubagentManager {
 	return f.subagentManager
 }
 
-func (f *dinoFactory) GetMCPManager() *sessionTools.MCPManager {
+func (f *sessionFactory) GetMCPManager() *sessionTools.MCPManager {
 	return f.mcpManager
 }
 
-func (f *dinoFactory) GetAgent(name string) (*sessionAgent.Info, bool) {
+func (f *sessionFactory) GetAgent(name string) (*sessionAgent.Info, bool) {
 	info, exists := sessionAgent.DefaultAgents()[name]
 	return info, exists
 }
@@ -403,7 +403,7 @@ func (f *dinoFactory) GetAgent(name string) (*sessionAgent.Info, bool) {
 // drift. WithSessionToolPolicy can replace it per session (see
 // newSessionEvaluator); GetParentRuleset keeps the factory-wide value because
 // subagent tools are not session-scoped.
-func (f *dinoFactory) permissionRuleset() permission.Ruleset {
+func (f *sessionFactory) permissionRuleset() permission.Ruleset {
 	if len(f.config.Permission) > 0 {
 		return permission.Merge(permission.FromConfig(f.config.Permission), permission.DefaultRuleset())
 	}
@@ -436,28 +436,28 @@ func pipelineTruncationBudget(cfg *Config) int {
 
 // GetParentRuleset 返回父代理权限约束（restrict-only，P2.4）。
 // 子代理 filterTools 时与自身权限取交集：仅同时被两边 allow 的工具可用。
-func (f *dinoFactory) GetParentRuleset() permission.Ruleset {
+func (f *sessionFactory) GetParentRuleset() permission.Ruleset {
 	return f.permissionRuleset()
 }
 
-func (f *dinoFactory) RecordLoop(sessionID string, action agentutils.LoopDetectAction) {
+func (f *sessionFactory) RecordLoop(sessionID string, action agentutils.LoopDetectAction) {
 	f.loopDetector.Record(sessionID, action)
 }
 
-func (f *dinoFactory) RecordTokens(ctx context.Context, sessionID string, tokens int) {
+func (f *sessionFactory) RecordTokens(ctx context.Context, sessionID string, tokens int) {
 	f.budget.RecordTokens(ctx, sessionID, tokens)
 }
 
-func (f *dinoFactory) Detect(ctx context.Context, sessionID string, action agentutils.LoopDetectAction) *agentutils.LoopDetectResult {
+func (f *sessionFactory) Detect(ctx context.Context, sessionID string, action agentutils.LoopDetectAction) *agentutils.LoopDetectResult {
 	return f.loopDetector.Detect(ctx, sessionID, action)
 }
 
-// FactoryOption mutates the factory during NewDinoFactory construction.
-type FactoryOption func(*dinoFactory)
+// FactoryOption mutates the factory during New construction.
+type FactoryOption func(*sessionFactory)
 
 // WithStreamEventSender installs the host sender used for streaming events.
 func WithStreamEventSender(sender StreamEventSender) FactoryOption {
-	return func(f *dinoFactory) {
+	return func(f *sessionFactory) {
 		f.streamSender = sender
 	}
 }
@@ -465,7 +465,7 @@ func WithStreamEventSender(sender StreamEventSender) FactoryOption {
 // WithApprovalSender installs the sender used to deliver tool approval
 // requests and responses. A nil sender leaves the store unchanged.
 func WithApprovalSender(sender ApprovalSender) FactoryOption {
-	return func(f *dinoFactory) {
+	return func(f *sessionFactory) {
 		if sender != nil && f.approvalStore != nil {
 			f.approvalStore.SetSender(sender)
 		}
@@ -479,7 +479,7 @@ func WithApprovalSender(sender ApprovalSender) FactoryOption {
 // unchanged, and the option has no effect when ToolPipeline.Enabled is false or
 // the authorizer is not "approval".
 func WithUIBridge(b approval.Bridge) FactoryOption {
-	return func(f *dinoFactory) {
+	return func(f *sessionFactory) {
 		f.uiBridge = b
 		if f.approvalAuthorizer == nil {
 			return
@@ -495,7 +495,7 @@ func WithUIBridge(b approval.Bridge) FactoryOption {
 // WithSessionTools installs a provider that returns host-defined tools for a
 // newly created session.
 func WithSessionTools(fn func(sessionID string) []types.Tool) FactoryOption {
-	return func(f *dinoFactory) {
+	return func(f *sessionFactory) {
 		f.sessionToolsProvider = fn
 	}
 }
@@ -507,7 +507,7 @@ func WithSessionTools(fn func(sessionID string) []types.Tool) FactoryOption {
 // ask defers to the normal approval flow, allow does not skip either gate.
 // Passing nil (or not using the option) keeps behavior unchanged.
 func WithCommandPolicy(policy CommandPolicy) FactoryOption {
-	return func(f *dinoFactory) {
+	return func(f *sessionFactory) {
 		f.commandPolicy = policy
 		// The pipeline approval authorizer is built during construction, before
 		// options run; keep its copy in sync so approval mode sees the policy.
@@ -521,7 +521,7 @@ func WithCommandPolicy(policy CommandPolicy) FactoryOption {
 // call). Explicit /skill:name expansion is host-driven and emits its own
 // event. The callback runs inline after the load; keep it non-blocking.
 func WithSkillObserver(obs sessionTools.SkillObserver) FactoryOption {
-	return func(f *dinoFactory) {
+	return func(f *sessionFactory) {
 		f.skillObserver = obs
 		if f.skillTool != nil {
 			f.skillTool.SetObserver(obs)
@@ -533,31 +533,31 @@ func WithSkillObserver(obs sessionTools.SkillObserver) FactoryOption {
 // created by this factory. This is a convenience alternative to calling
 // session.GetAgent().SetHooks() after CreateSession.
 func WithHooks(h hooks.Hooks) FactoryOption {
-	return func(f *dinoFactory) {
+	return func(f *sessionFactory) {
 		f.hooks = h
 	}
 }
 
 // WithMemoryProvider injects a caller-supplied chatstore.Provider into every
-// session created by this factory, replacing dino's built-in
+// session created by this factory, replacing session's built-in
 // NewSQLite/NewInMemory construction. While injected, Memory.Type and
 // Memory.PersistEnabled are ignored for this factory (they no longer select a
 // provider); the Memory.* tuning fields still apply. Memory.EnableLLMCompress
-// keeps working: dino wraps the injected provider in chatstore.Hybrid, so the
+// keeps working: session wraps the injected provider in chatstore.Hybrid, so the
 // caller does not need to implement compression itself. The same provider
 // instance is shared by all sessions of this factory — callers that need
 // per-session isolation must route internally by sessionID.
 func WithMemoryProvider(p chatstore.Provider) FactoryOption {
-	return func(f *dinoFactory) {
+	return func(f *sessionFactory) {
 		if p != nil {
 			f.memoryProvider = p
 		}
 	}
 }
 
-// NewDinoFactory validates cfg, resolves providers and skills, and returns a
+// New validates cfg, resolves providers and skills, and returns a
 // ready-to-use factory. A nil cfg falls back to DefaultConfig.
-func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
+func New(cfg *Config, opts ...FactoryOption) (Factory, error) {
 	if cfg == nil {
 		cfg = DefaultConfig()
 	}
@@ -573,7 +573,7 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 	// overlay is opt-in and never overrides values the host set explicitly.
 	if cfg.Home.ApplySettings {
 		for _, d := range homecfg.ApplySettings(cfg, homeEnv) {
-			logger.Warn("[DinoFactory] agent home settings", slog.String("diagnostic", d.Error()))
+			logger.Warn("[session] agent home settings", slog.String("diagnostic", d.Error()))
 		}
 	}
 
@@ -604,7 +604,7 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 	}
 	approvalStore := NewApprovalStore(approvalTimeout)
 
-	f := &dinoFactory{
+	f := &sessionFactory{
 		config:        cfg,
 		llmProvider:   llmProvider,
 		tools:         toolRegistry,
@@ -649,7 +649,7 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 		opt(f)
 	}
 	if _, stats := f.renderSkillCatalog(); stats.Degraded {
-		logger.Warn("[DinoFactory] skill catalog degraded to fit the prompt budget",
+		logger.Warn("[session] skill catalog degraded to fit the prompt budget",
 			slog.String("stats", stats.String()))
 	}
 	f.registerExtensionTools()
@@ -712,12 +712,12 @@ func buildSessionResources(cfg *Config, homeEnv *homecfg.Env) (*sessionTools.Reg
 
 // setupToolPipeline builds the shared tool pipeline, including the approval
 // authorizer when configured.
-func (f *dinoFactory) setupToolPipeline(cfg *Config, approvalTimeout time.Duration, approvalStore *ApprovalStore) {
+func (f *sessionFactory) setupToolPipeline(cfg *Config, approvalTimeout time.Duration, approvalStore *ApprovalStore) {
 	if !cfg.ToolPipeline.Enabled {
 		return
 	}
 	// Authorizer modes:
-	//   allow_all (default) — the dino wrapper stack remains the gate; the
+	//   allow_all (default) — the session wrapper stack remains the gate; the
 	//     pipeline adds validation, lifecycle hooks, normalization, and
 	//     sanitization.
 	//   approval — the pipeline's authorize stage evaluates the shared
@@ -736,7 +736,7 @@ func (f *dinoFactory) setupToolPipeline(cfg *Config, approvalTimeout time.Durati
 		}
 		scope := cfg.ToolPipeline.EffectiveApprovalScope()
 		if raw := strings.TrimSpace(cfg.ToolPipeline.ApprovalScope); raw != "" && !approval.ApprovalScope(raw).IsValid() {
-			logger.Warn("[DinoFactory] Unknown tool_pipeline.approval_scope, falling back to once",
+			logger.Warn("[session] Unknown tool_pipeline.approval_scope, falling back to once",
 				slog.String("approval_scope", raw))
 		}
 		// The store-backed broker is the default approval channel. A host
@@ -756,10 +756,10 @@ func (f *dinoFactory) setupToolPipeline(cfg *Config, approvalTimeout time.Durati
 		}
 		f.approvalAuthorizer = permissionAuth
 		authorizer = permissionAuth
-		logger.Info("[DinoFactory] Tool pipeline approval authorizer enabled",
+		logger.Info("[session] Tool pipeline approval authorizer enabled",
 			slog.String("approval_scope", string(scope)))
 	default:
-		logger.Warn("[DinoFactory] Unknown tool_pipeline.authorizer, falling back to allow_all",
+		logger.Warn("[session] Unknown tool_pipeline.authorizer, falling back to allow_all",
 			slog.String("authorizer", cfg.ToolPipeline.Authorizer))
 	}
 	f.toolPipeline = pipeline.New(pipeline.Config{
@@ -781,13 +781,13 @@ func (f *dinoFactory) setupToolPipeline(cfg *Config, approvalTimeout time.Durati
 }
 
 // setupSubagents creates the subagent manager and completion notifier.
-func (f *dinoFactory) setupSubagents(cfg *Config) {
+func (f *sessionFactory) setupSubagents(cfg *Config) {
 	f.subagentManager = sessionAgent.NewSubagentManager(&cfg.Subagent, f)
 	if f.subagentManager == nil {
 		return
 	}
 	// S3/S4 接线（评审 BLOCKER-1：notifier 拆成纯数据 + factory 注入回调，
-	// dino/agent 不引根 dino 包）。
+	// session/agent 不引根 session 包）。
 	subCfg := cfg.Subagent
 	f.subagentManager.SetMaxConcurrentSpawns(subCfg.MaxConcurrentSpawns)
 	f.notifier = sessionAgent.NewCompletionNotifier(
@@ -807,14 +807,14 @@ func (f *dinoFactory) setupSubagents(cfg *Config) {
 }
 
 // setupMCP connects configured MCP servers and registers their tools.
-func (f *dinoFactory) setupMCP(cfg *Config) {
+func (f *sessionFactory) setupMCP(cfg *Config) {
 	if !cfg.MCP.Enabled {
 		return
 	}
 	f.mcpManager = sessionTools.NewMCPManager()
 	for name, serverCfg := range cfg.MCP.Servers {
 		if serverCfg.Enabled {
-			logger.Info("[DinoFactory] Initializing MCP server", slog.String("name", name), slog.String("type", serverCfg.Type))
+			logger.Info("[session] Initializing MCP server", slog.String("name", name), slog.String("type", serverCfg.Type))
 			serverConfig := &sessionTools.ServerConfig{
 				Name:      name,
 				URL:       serverCfg.URL,
@@ -825,7 +825,7 @@ func (f *dinoFactory) setupMCP(cfg *Config) {
 				Env:       serverCfg.Env,
 			}
 			if err := f.mcpManager.AddServer(context.Background(), name, serverConfig); err != nil {
-				logger.Warn("[DinoFactory] Failed to add MCP server", slog.String("name", name), slog.String("error", err.Error()))
+				logger.Warn("[session] Failed to add MCP server", slog.String("name", name), slog.String("error", err.Error()))
 			}
 		}
 	}
@@ -839,27 +839,27 @@ func (f *dinoFactory) setupMCP(cfg *Config) {
 			t = sessionTools.NewDeferredMCPTool(t)
 		}
 		if err := f.tools.Register(t); err != nil {
-			logger.Warn("[DinoFactory] Failed to register MCP tool", slog.String("tool", t.Name()), slog.String("error", err.Error()))
+			logger.Warn("[session] Failed to register MCP tool", slog.String("tool", t.Name()), slog.String("error", err.Error()))
 		} else {
-			logger.Info("[DinoFactory] Registered MCP tool", slog.String("tool", t.Name()), slog.Bool("deferred", cfg.Tools.MCPDeferred))
+			logger.Info("[session] Registered MCP tool", slog.String("tool", t.Name()), slog.Bool("deferred", cfg.Tools.MCPDeferred))
 		}
 	}
 }
 
 // setupLongTermMemory starts the long-term memory subsystem when enabled.
-func (f *dinoFactory) setupLongTermMemory(cfg *Config) {
+func (f *sessionFactory) setupLongTermMemory(cfg *Config) {
 	if !cfg.LongTermMemory.Enabled {
 		return
 	}
 	ltm, err := sessionMem.NewLongTermMem(context.Background(), &cfg.LongTermMemory, f.llmProvider, logger.GetLogger().Slog(),
 		cfg.Memory.PersistDirectory, cfg.Memory.PersistFileName)
 	if err != nil {
-		logger.Warn("[DinoFactory] long-term memory disabled", slog.String("error", err.Error()))
+		logger.Warn("[session] long-term memory disabled", slog.String("error", err.Error()))
 		return
 	}
 	f.longTermMem = ltm
 	f.longTermMem.Start()
-	logger.Info("[DinoFactory] long-term memory enabled",
+	logger.Info("[session] long-term memory enabled",
 		slog.String("persist_dir", cfg.Memory.PersistDirectory),
 		slog.String("persist_file", cfg.Memory.PersistFileName))
 }

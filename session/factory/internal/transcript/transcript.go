@@ -1,4 +1,4 @@
-// Package transcript owns the JSONL transcript wiring used by dino's session
+// Package transcript owns the JSONL transcript wiring used by session's session
 // factory: the live dual-write mirror, the P7-A "transcript as source of
 // truth" memory provider, and export/import helpers.
 //
@@ -240,7 +240,7 @@ func (m *Manager) StartLive(sess *session.Session, sessionID string) {
 
 	dir := m.Dir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		logger.Warn("[DinoFactory] live transcript: create dir",
+		logger.Warn("[session] live transcript: create dir",
 			slog.String("session_id", sessionID),
 			slog.String("dir", dir),
 			slog.String("error", err.Error()))
@@ -261,7 +261,7 @@ func (m *Manager) StartLive(sess *session.Session, sessionID string) {
 		},
 	})
 	if err != nil {
-		logger.Warn("[DinoFactory] live transcript: open",
+		logger.Warn("[session] live transcript: open",
 			slog.String("session_id", sessionID),
 			slog.String("path", path),
 			slog.String("error", err.Error()))
@@ -295,14 +295,14 @@ func (m *Manager) StartLive(sess *session.Session, sessionID string) {
 		m.mu.Unlock()
 		sess.Unsubscribe(subID)
 		_ = log.Close()
-		logger.Warn("[DinoFactory] live transcript: duplicate writer",
+		logger.Warn("[session] live transcript: duplicate writer",
 			slog.String("session_id", sessionID))
 		return
 	}
 	m.live[sessionID] = lt
 	m.mu.Unlock()
 
-	logger.Info("[DinoFactory] live transcript enabled",
+	logger.Info("[session] live transcript enabled",
 		slog.String("session_id", sessionID),
 		slog.String("path", path))
 }
@@ -328,7 +328,7 @@ func (m *Manager) StopLive(sessionID string, sess *session.Session) {
 		mem = sess.GetMemory()
 	}
 	if err := lt.close(context.Background(), mem); err != nil {
-		logger.Warn("[DinoFactory] live transcript: close",
+		logger.Warn("[session] live transcript: close",
 			slog.String("session_id", sessionID),
 			slog.String("path", lt.path),
 			slog.String("error", err.Error()))
@@ -350,7 +350,7 @@ func (m *Manager) StopAllLive() {
 			continue
 		}
 		if err := lt.close(context.Background(), nil); err != nil {
-			logger.Warn("[DinoFactory] live transcript: close",
+			logger.Warn("[session] live transcript: close",
 				slog.String("session_id", sid),
 				slog.String("path", lt.path),
 				slog.String("error", err.Error()))
@@ -391,7 +391,7 @@ func (lt *liveTranscript) syncLocked(ctx context.Context, mem types.MemoryProvid
 	}
 	history, err := mem.GetChatHistory(ctx)
 	if err != nil {
-		logger.Warn("[DinoFactory] live transcript: read history",
+		logger.Warn("[session] live transcript: read history",
 			slog.String("path", lt.path),
 			slog.String("error", err.Error()))
 		return
@@ -401,7 +401,7 @@ func (lt *liveTranscript) syncLocked(ctx context.Context, mem types.MemoryProvid
 	}
 	for _, msg := range history[lt.appended:] {
 		if _, err := lt.log.AppendMessage(msg); err != nil {
-			logger.Warn("[DinoFactory] live transcript: append",
+			logger.Warn("[session] live transcript: append",
 				slog.String("path", lt.path),
 				slog.String("error", err.Error()))
 			return
@@ -462,7 +462,7 @@ func messagesEqual(a, b types.Message) bool {
 // rebuilds the model-visible context from it. Nothing is mirrored from
 // chatstore, so there is exactly one writer and one source.
 //
-// The provider also implements AddMessage / ReplayMessages so dino's memory
+// The provider also implements AddMessage / ReplayMessages so session's memory
 // adapter and types.MemoryReplay paths can write through it without routing
 // back through chatstore.
 //
@@ -516,7 +516,7 @@ func (p *Provider) LoadMemoryVariables(context.Context) (map[string]interface{},
 	return nil, nil
 }
 
-// SaveContext implements types.MemoryProvider by reusing the shared dino
+// SaveContext implements types.MemoryProvider by reusing the shared session
 // memory adapter conversion (input/output map -> messages) with this provider
 // as the write target. That keeps the serialized shape identical across both
 // backends.
@@ -687,7 +687,7 @@ func (m *Manager) StopSource(sessionID string) {
 		return
 	}
 	if err := src.Close(); err != nil {
-		logger.Warn("[DinoFactory] transcript source: close",
+		logger.Warn("[session] transcript source: close",
 			slog.String("session_id", sessionID),
 			slog.String("path", src.Path()),
 			slog.String("error", err.Error()))
@@ -708,7 +708,7 @@ func (m *Manager) StopAllSources() {
 			continue
 		}
 		if err := src.Close(); err != nil {
-			logger.Warn("[DinoFactory] transcript source: close",
+			logger.Warn("[session] transcript source: close",
 				slog.String("session_id", sid),
 				slog.String("path", src.Path()),
 				slog.String("error", err.Error()))

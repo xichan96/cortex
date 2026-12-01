@@ -17,9 +17,9 @@ func TestExportImportSessionTranscript(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Transcript.Dir = dir
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -85,9 +85,9 @@ func TestExportSessionTranscript_DefaultsAndErrors(t *testing.T) {
 	cfg.Transcript.Dir = ""
 	cfg.Memory.PersistDirectory = filepath.Join(t.TempDir(), "sessions")
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -193,9 +193,9 @@ func TestTranscriptLiveDualWrite(t *testing.T) {
 	cfg.Transcript.Enabled = true
 	cfg.Transcript.Dir = dir
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -303,9 +303,9 @@ func TestTranscriptSourceOfTruthRoundTrip(t *testing.T) {
 	cfg.Transcript.SourceOfTruth = true
 	cfg.Transcript.Dir = dir
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -379,9 +379,9 @@ func TestTranscriptSourceDisabledUsesChatstore(t *testing.T) {
 	cfg.Transcript.SourceOfTruth = false
 	cfg.Transcript.Dir = dir
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -403,7 +403,7 @@ func TestTranscriptSourceDisabledUsesChatstore(t *testing.T) {
 		{Role: "assistant", Content: "test response"},
 	}, "chatstore read")
 
-	if df, ok := factory.(*dinoFactory); ok {
+	if df, ok := factory.(*sessionFactory); ok {
 		if src := df.transcripts.SourceFor(sessionID); src != nil {
 			t.Fatalf("source transcript should not be registered when disabled: %s", src.Path())
 		}

@@ -8,7 +8,7 @@ import (
 )
 
 // Trace event type constants (engine side). The recorder maps these to its own
-// payload types by name; keeping them here avoids an agent/engine -> dino/trace
+// payload types by name; keeping them here avoids an agent/engine -> session/trace
 // import (design §3.2④).
 const (
 	traceTurnStart  = "turn_start"
@@ -36,7 +36,7 @@ func traceIterationPtr(iteration int) *int {
 	return &i
 }
 
-// traceTurnStartPayload mirrors dino/trace.TurnStartPayload.
+// traceTurnStartPayload mirrors session/trace.TurnStartPayload.
 type traceTurnStartPayload struct {
 	Input           types.AgentInput `json:"input"`
 	Model           string           `json:"model"`
@@ -45,7 +45,7 @@ type traceTurnStartPayload struct {
 	ToolNames       []string         `json:"tool_names,omitempty"`
 }
 
-// traceTurnEndPayload mirrors dino/trace.TurnEndPayload.
+// traceTurnEndPayload mirrors session/trace.TurnEndPayload.
 type traceTurnEndPayload struct {
 	Output     string               `json:"output"`
 	Usage      types.Usage          `json:"usage"`
@@ -54,14 +54,14 @@ type traceTurnEndPayload struct {
 	WallMS     int64                `json:"wall_ms"`
 }
 
-// traceLLMCallPayload mirrors dino/trace.LLMCallPayload.
+// traceLLMCallPayload mirrors session/trace.LLMCallPayload.
 type traceLLMCallPayload struct {
 	Messages    []types.Message `json:"messages"`
 	Tools       []string        `json:"tools,omitempty"`
 	EstTokensIn int             `json:"est_tokens_in"`
 }
 
-// traceLLMCallEndPayload mirrors dino/trace.LLMCallEndPayload.
+// traceLLMCallEndPayload mirrors session/trace.LLMCallEndPayload.
 type traceLLMCallEndPayload struct {
 	Usage      types.Usage             `json:"usage"`
 	DurationMS int64                   `json:"duration_ms"`
@@ -72,7 +72,7 @@ type traceLLMCallEndPayload struct {
 	Error      string                  `json:"error,omitempty"`
 }
 
-// traceToolCallPayload mirrors dino/trace.ToolCallPayload.
+// traceToolCallPayload mirrors session/trace.ToolCallPayload.
 type traceToolCallPayload struct {
 	ToolName    string         `json:"tool_name"`
 	ToolCallID  string         `json:"tool_call_id"`
@@ -80,7 +80,7 @@ type traceToolCallPayload struct {
 	StartWallMS int64          `json:"start_wall_ms"`
 }
 
-// traceToolResultPayload mirrors dino/trace.ToolResultPayload.
+// traceToolResultPayload mirrors session/trace.ToolResultPayload.
 type traceToolResultPayload struct {
 	ToolName   string `json:"tool_name"`
 	ToolCallID string `json:"tool_call_id"`
@@ -89,7 +89,7 @@ type traceToolResultPayload struct {
 	Cached     bool   `json:"cached,omitempty"`
 }
 
-// traceToolErrorPayload mirrors dino/trace.ToolErrorPayload.
+// traceToolErrorPayload mirrors session/trace.ToolErrorPayload.
 type traceToolErrorPayload struct {
 	ToolName   string `json:"tool_name"`
 	ToolCallID string `json:"tool_call_id"`
@@ -97,7 +97,7 @@ type traceToolErrorPayload struct {
 	DurationMS int64  `json:"duration_ms"`
 }
 
-// traceCompactionPayload mirrors dino/trace.CompactionPayload.
+// traceCompactionPayload mirrors session/trace.CompactionPayload.
 type traceCompactionPayload struct {
 	BeforeCount   int    `json:"before_count"`
 	AfterCount    int    `json:"after_count"`
@@ -107,14 +107,14 @@ type traceCompactionPayload struct {
 	Mode          string `json:"mode"`
 }
 
-// traceMemorySavePayload mirrors dino/trace.MemorySavePayload.
+// traceMemorySavePayload mirrors session/trace.MemorySavePayload.
 type traceMemorySavePayload struct {
 	InputRole         string `json:"input_role"`
 	CompressTriggered bool   `json:"compress_triggered"`
 	Reason            string `json:"reason,omitempty"`
 }
 
-// traceErrorPayload mirrors dino/trace.ErrorPayload.
+// traceErrorPayload mirrors session/trace.ErrorPayload.
 type traceErrorPayload struct {
 	Message   string               `json:"message"`
 	StopCause types.AgentStopCause `json:"stop_cause,omitempty"`

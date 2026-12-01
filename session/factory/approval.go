@@ -16,7 +16,7 @@ import (
 	"github.com/xichan96/cortex/session/permission"
 )
 
-// approvalStoreBroker adapts dino's ApprovalStore to the transport-neutral
+// approvalStoreBroker adapts session's ApprovalStore to the transport-neutral
 // approval.Broker interface used by the pipeline's authorize stage (design
 // §5.2: ChannelBroker / UI bridge). Session routing goes through
 // req.SessionID, which the engine stamps per call.
@@ -205,7 +205,7 @@ func newApprovalScopeStore(home *homecfg.Env) *approval.ScopeStore {
 
 // permissionAuthorizer is the pipeline authorizer used when
 // ToolPipeline.Authorizer == "approval". It evaluates the same ruleset as the
-// session tool filter (dinoFactory.permissionRuleset), so the pipeline gate and
+// session tool filter (sessionFactory.permissionRuleset), so the pipeline gate and
 // the tool-exposure filter cannot drift apart:
 //
 //	allow -> continue
@@ -353,7 +353,7 @@ func (a *permissionAuthorizer) offeredScopes() []approval.ApprovalScope {
 //
 // A factory whose pipeline is not in approval mode ignores the call. An empty
 // scope means once; an unknown scope is rejected.
-func (f *dinoFactory) SetApprovalScope(scope string) error {
+func (f *sessionFactory) SetApprovalScope(scope string) error {
 	raw := strings.TrimSpace(scope)
 	if raw == "" {
 		raw = string(approval.ScopeOnce)
@@ -374,7 +374,7 @@ func (f *dinoFactory) SetApprovalScope(scope string) error {
 
 // forgetSessionApprovals drops session-scoped decisions when a session ends so
 // a long-lived factory does not accumulate them.
-func (f *dinoFactory) forgetSessionApprovals(sessionID string) {
+func (f *sessionFactory) forgetSessionApprovals(sessionID string) {
 	auth := f.approvalAuthorizer
 	if auth == nil || auth.store == nil || sessionID == "" {
 		return

@@ -1,11 +1,11 @@
-// Package dinoruntime adapts a raw cortex dino session to agentapi's
+// Package sessionruntime adapts a raw cortex session to agentapi's
 // SessionRuntime contract.
 //
 // agentapi owns the conversation protocol, broker, watchdog and compaction
-// policy. This package supplies the missing bridge to dino sessions so hosts
+// policy. This package supplies the missing bridge to session sessions so hosts
 // only have to say how a session is opened and what product hooks surround it
 // (live bookkeeping on close, approval policy).
-package dinoruntime
+package sessionruntime
 
 import (
 	"context"
@@ -34,10 +34,10 @@ type Session interface {
 
 // Config wires the adapter to a host.
 type Config struct {
-	// Open creates the dino session for a conversation. Required.
+	// Open creates the session for a conversation. Required.
 	Open func(ctx context.Context, cfg agentapi.SessionConfig) (Session, error)
 	// Closed is optional. It runs after the manager forgets the conversation
-	// runtime and before the dino session is closed, so hosts can clear live
+	// runtime and before the session is closed, so hosts can clear live
 	// bookkeeping (session roles, pending approvals, factory sessions).
 	Closed func(convID string)
 	// Compactor enables per-turn automatic compaction when non-nil.
@@ -57,14 +57,14 @@ var _ agentapi.RuntimeFactory = Factory{}
 
 func (f Factory) NewSession(ctx context.Context, cfg agentapi.SessionConfig) (agentapi.SessionRuntime, error) {
 	if f.cfg.Open == nil {
-		return nil, fmt.Errorf("dinoruntime: Open is required")
+		return nil, fmt.Errorf("sessionruntime: Open is required")
 	}
 	sess, err := f.cfg.Open(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 	if sess == nil {
-		return nil, fmt.Errorf("dinoruntime: Open returned a nil session")
+		return nil, fmt.Errorf("sessionruntime: Open returned a nil session")
 	}
 	return &runtime{
 		id:        cfg.Conversation.ID,

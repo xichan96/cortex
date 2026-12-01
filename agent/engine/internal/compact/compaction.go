@@ -136,7 +136,7 @@ const (
 )
 
 // buildTailSummary renders the middle of the history into a single summary
-// string. It never imports dino: when no generator is injected the caller
+// string. It never imports session: when no generator is injected the caller
 // degrades to "drop mid, keep head+tail" (reporting false), keeping the
 // strict budget contract intact.
 func buildTailSummary(cfg *Options, existingSummary string, mid []types.Message) (string, bool) {

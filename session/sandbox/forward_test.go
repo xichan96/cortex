@@ -9,13 +9,13 @@ import (
 )
 
 // TestCoreIsForwardedFromPkgSandbox guards the compatibility layer: existing
-// dino/sandbox callers must keep working, and sentinel errors must stay
+// session/sandbox callers must keep working, and sentinel errors must stay
 // identical so errors.Is works across both import paths.
 func TestCoreIsForwardedFromPkgSandbox(t *testing.T) {
 	sentinels := []struct {
-		name string
-		dino error
-		pkg  error
+		name        string
+		sessionSide error
+		pkg         error
 	}{
 		{"ErrPathEscape", sandbox.ErrPathEscape, pkgsandbox.ErrPathEscape},
 		{"ErrTimeout", sandbox.ErrTimeout, pkgsandbox.ErrTimeout},
@@ -23,8 +23,8 @@ func TestCoreIsForwardedFromPkgSandbox(t *testing.T) {
 		{"ErrInvalidSpec", sandbox.ErrInvalidSpec, pkgsandbox.ErrInvalidSpec},
 	}
 	for _, s := range sentinels {
-		if !errors.Is(s.dino, s.pkg) || !errors.Is(s.pkg, s.dino) {
-			t.Errorf("%s is not shared between dino/sandbox and pkg/sandbox", s.name)
+		if !errors.Is(s.sessionSide, s.pkg) || !errors.Is(s.pkg, s.sessionSide) {
+			t.Errorf("%s is not shared between session/sandbox and pkg/sandbox", s.name)
 		}
 	}
 

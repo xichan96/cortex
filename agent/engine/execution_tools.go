@@ -50,10 +50,10 @@ func toolObservationError(err error, toolName string, cached bool, maxLen int) s
 // isFatalToolError reports whether err is a fatal tool error (F3): unrecoverable
 // by retrying the same input, so it must surface to the engine and unwind the
 // iteration rather than being fed back to the model as a recoverable {ok:false}
-// result. nonFatalTool (dino/tools/tool_wrappers.go) mirrors this check; the
+// result. nonFatalTool (session/tools/tool_wrappers.go) mirrors this check; the
 // engine uses it to short-circuit the errgroup and to refuse to swallow a fatal
 // error coming from the tool cache. FatalToolErrorKindOf unwraps %w chains, so
-// the veto/loop errors from dino (which implement FatalToolErrorKind) are caught
+// the veto/loop errors from session (which implement FatalToolErrorKind) are caught
 // here too. (P4.2)
 func isFatalToolError(err error) bool {
 	return types.IsFatalToolError(err)

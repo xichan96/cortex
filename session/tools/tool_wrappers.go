@@ -36,7 +36,7 @@ func (e *ApprovalRejectedError) Error() string {
 func (e *ApprovalRejectedError) FatalToolErrorKind() {}
 
 // Generic tool wrappers live in agent/tools (L2). Keep these aliases so
-// existing dino callers and tests continue to compile unchanged.
+// existing session callers and tests continue to compile unchanged.
 
 // WrapNonFatalTool converts recoverable tool errors into {ok:false} results
 // while passing fatal errors through unchanged.

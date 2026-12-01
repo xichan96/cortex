@@ -52,11 +52,11 @@ func waitFor(t *testing.T, d time.Duration, what string, fn func()) {
 // guard: a session whose Close/drain is slow must not hold f.mu while it runs,
 // so unrelated lookups and session creation keep working.
 func TestCloseSessionSlowTeardownDoesNotBlockFactoryLock(t *testing.T) {
-	factory, err := NewDinoFactory(getTestConfig())
+	factory, err := New(getTestConfig())
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	impl := factory.(*dinoFactory)
+	impl := factory.(*sessionFactory)
 	tracer := newBlockingTracer()
 	defer func() {
 		select {
@@ -114,11 +114,11 @@ func TestCloseSessionSlowTeardownDoesNotBlockFactoryLock(t *testing.T) {
 // Shutdown returns because its context expired, the background cleanup may
 // still be running, but it must not keep f.mu held.
 func TestShutdownTimeoutReleasesFactoryLock(t *testing.T) {
-	factory, err := NewDinoFactory(getTestConfig())
+	factory, err := New(getTestConfig())
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	impl := factory.(*dinoFactory)
+	impl := factory.(*sessionFactory)
 	tracer := newBlockingTracer()
 
 	impl.traceMu.Lock()
@@ -145,9 +145,9 @@ func TestShutdownTimeoutReleasesFactoryLock(t *testing.T) {
 
 // startFactoryShell creates a session and starts a long-running background
 // shell on the manager the factory tracks for it.
-func startFactoryShell(t *testing.T, factory DinoFactory, sessionID string) *shellHandle {
+func startFactoryShell(t *testing.T, factory Factory, sessionID string) *shellHandle {
 	t.Helper()
-	impl, ok := factory.(*dinoFactory)
+	impl, ok := factory.(*sessionFactory)
 	if !ok {
 		t.Fatalf("unexpected factory type %T", factory)
 	}
@@ -166,7 +166,7 @@ func startFactoryShell(t *testing.T, factory DinoFactory, sessionID string) *she
 }
 
 type shellHandle struct {
-	factory   *dinoFactory
+	factory   *sessionFactory
 	sessionID string
 	done      *shell.BackgroundShell
 }
@@ -175,9 +175,9 @@ type shellHandle struct {
 // terminates only that session's background jobs and drops the factory's
 // handle.
 func TestFactoryCloseSessionStopsBackgroundShells(t *testing.T) {
-	factory, err := NewDinoFactory(getTestConfig())
+	factory, err := New(getTestConfig())
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -198,9 +198,9 @@ func TestFactoryCloseSessionStopsBackgroundShells(t *testing.T) {
 // TestFactoryShutdownStopsBackgroundShells verifies Shutdown terminates every
 // tracked background shell, whether or not the session was closed first.
 func TestFactoryShutdownStopsBackgroundShells(t *testing.T) {
-	factory, err := NewDinoFactory(getTestConfig())
+	factory, err := New(getTestConfig())
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 
 	h := startFactoryShell(t, factory, "bg-shutdown-session")

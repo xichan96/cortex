@@ -304,19 +304,19 @@ func writeLazySkill(t *testing.T, root, dir, name, description, extra, body stri
 	return path
 }
 
-func newSkillsFactory(t *testing.T, roots ...string) DinoFactory {
+func newSkillsFactory(t *testing.T, roots ...string) Factory {
 	t.Helper()
 	cfg := getTestConfig()
 	cfg.Skills = SkillsConfig{Paths: roots, AutoLoad: true}
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	t.Cleanup(func() { _ = factory.Shutdown(context.Background()) })
 	return factory
 }
 
-func findSkillTool(t *testing.T, factory DinoFactory, name string) types.Tool {
+func findSkillTool(t *testing.T, factory Factory, name string) types.Tool {
 	t.Helper()
 	for _, tool := range factory.GetTools() {
 		if tool.Name() == name {
@@ -375,7 +375,7 @@ func TestSkillsLazy_StartupIndexesMetadataOnly(t *testing.T) {
 		t.Errorf("entry.BaseDir = %q, want it to end with alpha", entry.BaseDir)
 	}
 
-	prompt := factory.(*dinoFactory).skillIndexPrompt()
+	prompt := factory.(*sessionFactory).skillIndexPrompt()
 	if !strings.Contains(prompt, "<available_skills>") || !strings.Contains(prompt, "<name>alpha</name>") {
 		t.Fatalf("system prompt index missing skill:\n%s", prompt)
 	}
@@ -560,7 +560,7 @@ func TestSkillsLazy_ConstraintsVisible(t *testing.T) {
 		t.Errorf("entry.Paths() = %v", got)
 	}
 
-	prompt := factory.(*dinoFactory).skillIndexPrompt()
+	prompt := factory.(*sessionFactory).skillIndexPrompt()
 	for _, want := range []string{
 		"<allowed_tools>read, write</allowed_tools>",
 		"<paths>**/*.pdf</paths>",
@@ -587,10 +587,10 @@ func TestSkillsLazy_ConstraintsVisible(t *testing.T) {
 	if len(hostSkill.AllowedTools) != 2 || len(hostSkill.Paths) != 1 {
 		t.Errorf("GetSkills constraints = %+v", hostSkill)
 	}
-	if tools, ok := factory.(*dinoFactory).SkillAllowedTools("pdf"); !ok || len(tools) != 2 {
+	if tools, ok := factory.(*sessionFactory).SkillAllowedTools("pdf"); !ok || len(tools) != 2 {
 		t.Errorf("SkillAllowedTools(pdf) = %v, %v", tools, ok)
 	}
-	if _, ok := factory.(*dinoFactory).SkillAllowedTools("private"); ok {
+	if _, ok := factory.(*sessionFactory).SkillAllowedTools("private"); ok {
 		t.Error("private declares no allowed-tools, expected ok=false")
 	}
 
@@ -635,11 +635,11 @@ func TestRestrictToolNames(t *testing.T) {
 	}
 }
 
-func newSkillsFactoryWithConfig(t *testing.T, cfg *Config) DinoFactory {
+func newSkillsFactoryWithConfig(t *testing.T, cfg *Config) Factory {
 	t.Helper()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	t.Cleanup(func() { _ = factory.Shutdown(context.Background()) })
 	return factory
@@ -661,7 +661,7 @@ func TestSkillsCatalogBudget(t *testing.T) {
 		MaxBodyBytes:    64,
 	}
 	factory := newSkillsFactoryWithConfig(t, cfg)
-	prompt := factory.(*dinoFactory).skillIndexPrompt()
+	prompt := factory.(*sessionFactory).skillIndexPrompt()
 	if len(prompt) > 2048 {
 		t.Fatalf("catalog = %d bytes, want <= 2048", len(prompt))
 	}
@@ -713,7 +713,7 @@ func TestSkillsCatalogZeroUsesDefaultBudget(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Skills = SkillsConfig{Paths: []string{root}, AutoLoad: true}
 	factory := newSkillsFactoryWithConfig(t, cfg)
-	prompt := factory.(*dinoFactory).skillIndexPrompt()
+	prompt := factory.(*sessionFactory).skillIndexPrompt()
 	if len(prompt) > agentskills.DefaultCatalogMaxBytes {
 		t.Fatalf("catalog = %d bytes, want <= default %d", len(prompt), agentskills.DefaultCatalogMaxBytes)
 	}
@@ -761,10 +761,10 @@ func TestSkillsPreApproveAllowedTools(t *testing.T) {
 	if _, err := findSkillTool(t, factory, "skill").Execute(ctx, map[string]interface{}{"skill_name": "alpha"}); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
-	if !factory.(*dinoFactory).skillGrants.Allowed("s1", "Bash") {
+	if !factory.(*sessionFactory).skillGrants.Allowed("s1", "Bash") {
 		t.Fatal("allowed-tools were not granted to the session")
 	}
-	if factory.(*dinoFactory).skillGrants.Allowed("s2", "Bash") {
+	if factory.(*sessionFactory).skillGrants.Allowed("s2", "Bash") {
 		t.Fatal("grant leaked to another session")
 	}
 
@@ -772,7 +772,7 @@ func TestSkillsPreApproveAllowedTools(t *testing.T) {
 	if !factory.GrantSkillAllowedTools("s3", "ALPHA") {
 		t.Fatal("explicit grant for a known skill failed")
 	}
-	if !factory.(*dinoFactory).skillGrants.Allowed("s3", "Bash") {
+	if !factory.(*sessionFactory).skillGrants.Allowed("s3", "Bash") {
 		t.Fatal("explicit grant was not recorded")
 	}
 	if factory.GrantSkillAllowedTools("s4", "missing") {
@@ -786,11 +786,11 @@ func TestWithSkillObserver(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Skills = SkillsConfig{Paths: []string{root}, AutoLoad: true}
 	var got []sessionTools.SkillInvocation
-	factory, err := NewDinoFactory(cfg, WithSkillObserver(func(inv sessionTools.SkillInvocation) {
+	factory, err := New(cfg, WithSkillObserver(func(inv sessionTools.SkillInvocation) {
 		got = append(got, inv)
 	}))
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	t.Cleanup(func() { _ = factory.Shutdown(context.Background()) })
 	if _, err := executeSkillTool(t, findSkillTool(t, factory, "skill"), map[string]interface{}{"skill_name": "alpha"}); err != nil {
@@ -857,9 +857,9 @@ func TestSkillsPathsPriority(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Skills = SkillsConfig{Paths: []string{rootA, rootB}, AutoLoad: true}
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -893,9 +893,9 @@ func TestSkillsDeprecatedPathAppended(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Skills = SkillsConfig{Paths: []string{rootA}, Path: rootB, AutoLoad: true}
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -916,9 +916,9 @@ func TestSkillsLegacyPathOnly(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Skills = SkillsConfig{Path: root, AutoLoad: true}
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 

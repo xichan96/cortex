@@ -1,4 +1,4 @@
-// Package homecfg resolves the agent-home layout used by dino's session
+// Package homecfg resolves the agent-home layout used by session's session
 // factory: ~/.cortex plus <cwd>/.cortex trust decision, system prompts, context
 // files, skill roots, resource discovery, and the opt-in settings/MCP overlay.
 //
@@ -121,7 +121,7 @@ func Load(cfg config.HomeConfig) (*Env, error) {
 		return nil, fmt.Errorf("load agent settings: %w", err)
 	}
 	for _, d := range resolved.Diagnostics {
-		logger.Warn("[DinoFactory] agent home setting", slog.String("diagnostic", d.Error()))
+		logger.Warn("[session] agent home setting", slog.String("diagnostic", d.Error()))
 	}
 
 	contextFiles, diags, err := home.LoadContextFiles(context.Background(), paths)
@@ -129,14 +129,14 @@ func Load(cfg config.HomeConfig) (*Env, error) {
 		return nil, fmt.Errorf("load agent context: %w", err)
 	}
 	for _, d := range diags {
-		logger.Warn("[DinoFactory] agent home context", slog.String("diagnostic", d.Error()))
+		logger.Warn("[session] agent home context", slog.String("diagnostic", d.Error()))
 	}
 
 	systemPrompt, appendPrompt := loadHomeSystemPrompts(paths, trusted)
 	resources := loadHomeResources(paths, trusted)
 	for _, d := range resources.Diagnostics {
 		if d.Severity >= home.SeverityWarning {
-			logger.Warn("[DinoFactory] agent home resource", slog.String("diagnostic", d.Error()))
+			logger.Warn("[session] agent home resource", slog.String("diagnostic", d.Error()))
 		}
 	}
 	return &Env{
@@ -294,7 +294,7 @@ func resolveProjectTrust(cfg config.HomeConfig, paths home.Paths) bool {
 		DefaultPolicy: home.ParseTrustPolicy(cfg.ProjectTrust),
 	})
 	if err != nil {
-		logger.Warn("[DinoFactory] project trust resolution failed; loading user resources only",
+		logger.Warn("[session] project trust resolution failed; loading user resources only",
 			slog.String("cwd", paths.CWD), slog.String("error", err.Error()))
 		return false
 	}
@@ -304,7 +304,7 @@ func resolveProjectTrust(cfg config.HomeConfig, paths home.Paths) bool {
 	case home.TrustDenied:
 		return false
 	default:
-		logger.Warn("[DinoFactory] project trust unresolved; loading user resources only",
+		logger.Warn("[session] project trust unresolved; loading user resources only",
 			slog.String("cwd", paths.CWD))
 		return false
 	}
@@ -360,7 +360,7 @@ func readOptionalFile(path string) string {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if !os.IsNotExist(err) {
-			logger.Warn("[DinoFactory] read agent home file",
+			logger.Warn("[session] read agent home file",
 				slog.String("path", path), slog.String("error", err.Error()))
 		}
 		return ""
@@ -450,7 +450,7 @@ func discoverMarkdownResources(dir, scope string) ([]Resource, []home.Diagnostic
 // pluginManifestFiles are the accepted manifests, in precedence order.
 var pluginManifestFiles = []string{"cortex-pack.json", "plugin.json", "package.json"}
 
-// pluginManifest is the subset of a plugin manifest dino currently understands.
+// pluginManifest is the subset of a plugin manifest session currently understands.
 type pluginManifest struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
@@ -683,7 +683,7 @@ func isDefaultMemoryPersistDirectory(dir string) bool {
 }
 
 // homeMCPFile is the on-disk mcp.json shape. Unknown per-server fields are
-// ignored; only the fields dino.Config understands are mapped.
+// ignored; only the fields session.Config understands are mapped.
 type homeMCPFile struct {
 	MCPServers map[string]json.RawMessage `json:"mcpServers"`
 }
@@ -815,7 +815,7 @@ func decodeHomeMCPServer(raw json.RawMessage) (config.MCPServerConfig, error) {
 }
 
 // normalizeHomeMCPTransport maps the mcp.json "type" spelling onto the
-// transport names dino's MCP client accepts. When type is omitted it is
+// transport names session's MCP client accepts. When type is omitted it is
 // inferred: a URL means streamable HTTP, a bare command means stdio.
 func normalizeHomeMCPTransport(raw, command, url string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {

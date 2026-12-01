@@ -1,4 +1,4 @@
-// Package conversation maps dino protocol messages to the neutral view used by
+// Package conversation maps session protocol messages to the neutral view used by
 // agent/conversation. It is the L3 adapter that keeps L2 free of protocol DTOs:
 // hosts that persist or stream sessionproto.AgentMessage call these helpers
 // before rendering exports or building context snapshots.

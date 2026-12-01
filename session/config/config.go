@@ -60,7 +60,7 @@ type Config struct {
 	// Disabled by default so existing hosts keep their current behavior.
 	Home HomeConfig `yaml:"home"`
 	// ToolPipeline routes model-issued tool calls through agent/pipeline.
-	// Disabled by default; existing dino tool wrappers remain the permission
+	// Disabled by default; existing session tool wrappers remain the permission
 	// gate until the pipeline's authorizer is migrated in a later step.
 	ToolPipeline ToolPipelineConfig `yaml:"tool_pipeline"`
 	// CommandPolicy, when non-nil, classifies Bash commands before they run.
@@ -76,7 +76,7 @@ type Config struct {
 	Transcript TranscriptConfig `yaml:"transcript"`
 }
 
-// TranscriptConfig controls where dino exports JSONL transcripts.
+// TranscriptConfig controls where session exports JSONL transcripts.
 type TranscriptConfig struct {
 	// Enabled reserves the live dual-write switch for a later step; export
 	// and import APIs are explicit calls and work even when false.
@@ -94,7 +94,7 @@ type TranscriptConfig struct {
 }
 
 // ToolPipeline authorizer modes. "allow_all" keeps the pipeline's authorization
-// gate open (the dino wrapper stack remains the gate); "approval" makes the
+// gate open (the session wrapper stack remains the gate); "approval" makes the
 // pipeline's authorize stage evaluate the permission ruleset and route ask
 // decisions to the approval broker.
 const (
@@ -234,7 +234,7 @@ type PromptCachingConfig struct {
 	MinCacheTokens   *int  `yaml:"min_cache_tokens,omitempty"`
 }
 
-// MemLongTermConfig 长期记忆配置段。定义在 dino/mem 包（避免 import cycle），
+// MemLongTermConfig 长期记忆配置段。定义在 session/mem 包（避免 import cycle），
 // 这里按原样引用。
 type MemLongTermConfig = mem.MemLongTermConfig
 
@@ -583,7 +583,7 @@ var builtinProviders = map[string]struct{}{
 	"anthropic": {},
 }
 
-// ValidateConfig 在构造 DinoFactory 前做配置校验，让配置错误尽早、清晰暴露
+// ValidateConfig 在构造 Factory 前做配置校验，让配置错误尽早、清晰暴露
 // （而不是等到 createLLMProvider 时才报笼统的 provider not found）。
 func ValidateConfig(cfg *Config) error {
 	if cfg == nil {
@@ -592,7 +592,7 @@ func ValidateConfig(cfg *Config) error {
 
 	// Provider.Type 必须设置且已注册（列出支持列表帮助排错）。
 	if cfg.Provider.Type == "" {
-		return fmt.Errorf("config validation: llm provider type is empty (set dino.Config.Provider.Type; supported: %s)",
+		return fmt.Errorf("config validation: llm provider type is empty (set session.Config.Provider.Type; supported: %s)",
 			strings.Join(GetRegisteredProviders(), ", "))
 	}
 	registryMu.RLock()
@@ -606,7 +606,7 @@ func ValidateConfig(cfg *Config) error {
 	// 内置 provider 的 client 直接消费 cfg.DefaultModel，空值会静默走 client
 	// 默认模型，容易"以为配了实际走默认"——这里强制显式设置。
 	if _, builtin := builtinProviders[cfg.Provider.Type]; builtin && cfg.DefaultModel == "" {
-		return errors.New("config validation: default model is empty (set dino.Config.DefaultModel)")
+		return errors.New("config validation: default model is empty (set session.Config.DefaultModel)")
 	}
 
 	return nil
@@ -623,7 +623,7 @@ func CreateLLMProvider(cfg *Config) (types.LLMProvider, error) {
 	return factory(cfg)
 }
 
-// PromptCacheOptions maps dino's PromptCachingConfig onto the shared
+// PromptCacheOptions maps session's PromptCachingConfig onto the shared
 // types.PromptCacheOptions, starting from provider defaults so partial YAML
 // overrides don't zero unrelated toggles.
 func (c *Config) PromptCacheOptions() types.PromptCacheOptions {

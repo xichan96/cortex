@@ -8,7 +8,7 @@ import (
 )
 
 // Conversation export rendering. Hosts load their rows and map them to the
-// neutral Message view (see view.go; dino/conversation adapts protocol rows);
+// neutral Message view (see view.go; session/conversation adapts protocol rows);
 // these helpers produce Markdown or JSON without knowing the persistence model.
 const (
 	ExportArgsMaxRunes     = 300

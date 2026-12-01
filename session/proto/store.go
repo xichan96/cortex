@@ -4,7 +4,7 @@
 // on top of this store by any transport.
 //
 // The store owns per-conversation protocol sequence numbers. Context/memory
-// rows are a separate concern (dino chatstore), exactly like Dojo's split
+// rows are a separate concern (session chatstore), exactly like Dojo's split
 // between protocol rows and memory rows.
 package sessionproto
 

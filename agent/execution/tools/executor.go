@@ -47,7 +47,7 @@ const (
 	executionMaxTimeout = 600 * time.Second
 )
 
-// IsCommandToolName 与 cortex dino/command_policy.go 的 IsCommandToolName 保持
+// IsCommandToolName 与 cortex session/command_policy.go 的 IsCommandToolName 保持
 // 一致：这三个名字都承载一条 shell 命令（Bash 是内置工具，另两个是宿主注入
 // 的同语义工具名）。只有它们会被执行面接管。
 func IsCommandToolName(name string) bool {

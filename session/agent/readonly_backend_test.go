@@ -73,9 +73,9 @@ func TestNewReadonlyBackendBuildsSyncTool(t *testing.T) {
 	backend.Close()
 }
 
-func TestManagerResultFromDino(t *testing.T) {
+func TestManagerResultFromSession(t *testing.T) {
 	files := []string{"a.go"}
-	res := managerResultFromDino(&Result{
+	res := managerResultFromSession(&Result{
 		Output:       "child output",
 		Duration:     1500 * time.Millisecond,
 		Iterations:   3,
@@ -83,7 +83,7 @@ func TestManagerResultFromDino(t *testing.T) {
 		Usage:        types.Usage{TotalTokens: 9},
 	})
 	if res == nil {
-		t.Fatal("managerResultFromDino returned nil")
+		t.Fatal("managerResultFromSession returned nil")
 	}
 	if res.Output != "child output" || res.Status != manager.StatusCompleted ||
 		res.DurationMS != 1500 || res.Iterations != 3 || res.Usage.TotalTokens != 9 {
@@ -91,16 +91,16 @@ func TestManagerResultFromDino(t *testing.T) {
 	}
 	files[0] = "mutated.go"
 	if res.FilesChanged[0] != "a.go" {
-		t.Fatalf("FilesChanged aliased dino result: %v", res.FilesChanged)
+		t.Fatalf("FilesChanged aliased session result: %v", res.FilesChanged)
 	}
 
-	errRes := managerResultFromDino(&Result{Error: errors.New("boom")})
+	errRes := managerResultFromSession(&Result{Error: errors.New("boom")})
 	if errRes.Status != manager.StatusError || !strings.Contains(errRes.Error, "boom") {
 		t.Fatalf("error result = %+v", errRes)
 	}
 
-	if managerResultFromDino(nil) != nil {
-		t.Fatal("nil dino result must stay nil")
+	if managerResultFromSession(nil) != nil {
+		t.Fatal("nil session result must stay nil")
 	}
 }
 

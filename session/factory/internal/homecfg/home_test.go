@@ -255,7 +255,7 @@ func TestHomeResources_MemoryAndAuthPaths(t *testing.T) {
 }
 
 // newApplySettingsEnv builds a home env for root/cwd with project trust always
-// granted (or denied), matching what NewDinoFactory would resolve.
+// granted (or denied), matching what New would resolve.
 func newApplySettingsEnv(t *testing.T, root, cwd, trust string) *Env {
 	t.Helper()
 	env, err := Load(config.HomeConfig{Enabled: true, Root: root, CWD: cwd, ProjectTrust: trust})

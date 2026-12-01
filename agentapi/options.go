@@ -35,7 +35,7 @@ type RuntimeFactory interface {
 // WSHost is the generic protocol connection host (implemented by the app).
 // WSUpgrader is optional; hosts with browser-specific origin rules can supply it.
 
-// SessionConfig is passed to RuntimeFactory when a conversation needs its dino
+// SessionConfig is passed to RuntimeFactory when a conversation needs its session
 // session created.
 type SessionConfig struct {
 	Conversation *Conversation
@@ -43,7 +43,7 @@ type SessionConfig struct {
 	SystemPrompt string
 }
 
-// SessionRuntime is one live dino session.
+// SessionRuntime is one live session session.
 type SessionRuntime interface {
 	ID() string
 	Send(ctx context.Context, parts []sessionproto.AgentMessagePart) (clientMsgID string, err error)

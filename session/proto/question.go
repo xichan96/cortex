@@ -20,7 +20,7 @@ const (
 	QuestionDeclinedAnswer = "用户拒绝回答"
 )
 
-// QuestionsFromEvent converts a dino question event into protocol questions.
+// QuestionsFromEvent converts a session question event into protocol questions.
 // Structured questions are preferred; a single text question is synthesized.
 func QuestionsFromEvent(ev *session.Event) []AgentQuestion {
 	if ev == nil {
@@ -170,7 +170,7 @@ func DeclinedQuestionAnswers(questions []AgentQuestion) map[string][]string {
 	return out
 }
 
-// FormatQuestionAnswer renders structured answers as text for dino's
+// FormatQuestionAnswer renders structured answers as text for session's
 // AnswerQuestion, which still accepts a single string.
 func FormatQuestionAnswer(questions []AgentQuestion, answers map[string][]string) string {
 	if len(questions) == 0 {

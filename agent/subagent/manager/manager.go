@@ -7,7 +7,7 @@ import (
 	"github.com/xichan96/cortex/agent/types"
 )
 
-// DefaultMaxHistoryMessages 子代理历史窗口默认值（与 dino 保持一致）。
+// DefaultMaxHistoryMessages 子代理历史窗口默认值（与 session 保持一致）。
 const DefaultMaxHistoryMessages = 48
 
 var (
@@ -19,9 +19,9 @@ var (
 
 // Backend 是 L2 对子代理执行引擎的窄视图。
 //
-// L3（dino/agent）负责用具体的 SubagentManager 实现它并把结果转换成
+// L3（session/agent）负责用具体的 SubagentManager 实现它并把结果转换成
 // 包内 Result；L2 只做只读白名单、同步工具与控制工具的组合，因此不再
-// import dino/agent。测试可以直接替换成内存实现。
+// import session/agent。测试可以直接替换成内存实现。
 type Backend interface {
 	// ExecuteWithSession 执行一次子代理。sessionID 为空表示无会话上下文。
 	ExecuteWithSession(ctx context.Context, sessionID, agentName, input string) (*Result, error)

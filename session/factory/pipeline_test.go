@@ -33,9 +33,9 @@ func TestPipelineTruncationDefaultsToResultLimiter(t *testing.T) {
 		Enabled:    true,
 		Authorizer: ToolPipelineAuthorizerAllowAll,
 	}
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -67,9 +67,9 @@ func TestPipelineTruncationHonorsConfig(t *testing.T) {
 		Authorizer:         ToolPipelineAuthorizerAllowAll,
 		TruncationMaxBytes: 1000,
 	}
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -87,7 +87,7 @@ func TestPipelineTruncationHonorsConfig(t *testing.T) {
 	}
 }
 
-func TestNewDinoFactory_ToolPipelineWiring(t *testing.T) {
+func TestNewFactory_ToolPipelineWiring(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.ToolPipeline = ToolPipelineConfig{
 		Enabled:        true,
@@ -96,9 +96,9 @@ func TestNewDinoFactory_ToolPipelineWiring(t *testing.T) {
 		Retries:        1,
 	}
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -120,10 +120,10 @@ func TestNewDinoFactory_ToolPipelineWiring(t *testing.T) {
 	}
 }
 
-func TestNewDinoFactory_ToolPipelineDisabledByDefault(t *testing.T) {
-	factory, err := NewDinoFactory(getTestConfig())
+func TestNewFactory_ToolPipelineDisabledByDefault(t *testing.T) {
+	factory, err := New(getTestConfig())
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -155,18 +155,18 @@ func (t *largeOutputTool) Execute(context.Context, map[string]interface{}) (inte
 	return t.output, nil
 }
 
-func newToolPipelineHookFactory(t *testing.T, mutate func(*Config)) *dinoFactory {
+func newToolPipelineHookFactory(t *testing.T, mutate func(*Config)) *sessionFactory {
 	t.Helper()
 	cfg := getTestConfig()
 	cfg.ToolPipeline.Enabled = true
 	if mutate != nil {
 		mutate(cfg)
 	}
-	raw, err := NewDinoFactory(cfg)
+	raw, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	df := raw.(*dinoFactory)
+	df := raw.(*sessionFactory)
 	t.Cleanup(func() {
 		df.CloseAll()
 		_ = df.Shutdown(context.Background())

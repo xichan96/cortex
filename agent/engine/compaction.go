@@ -10,10 +10,10 @@ import (
 // CompactionOptions carries the prefix-preserving compaction behavior
 // (P3.1 · prompt caching Step 4). The engine only reads the fields; the
 // summary generator is wired at construction time so agent/engine never
-// imports dino (review BLOCKER B1).
+// imports session (review BLOCKER B1).
 //
 // SummaryGenerator is the P3.4 hook: replace deterministic compaction with an
-// LLM summary. The closure is injected by the constructor (dino/factory
+// LLM summary. The closure is injected by the constructor (session/factory
 // passes chatstore.DeterministicCompact). nil means "drop the middle and keep
 // head+tail" — the budget-safe fallback (B1).
 //
@@ -30,8 +30,8 @@ type CompactionOptions struct {
 	// blank result degrades to SummaryGenerator, so the strict budget and
 	// message-shape contract never depends on the model succeeding.
 	//
-	// It is injected by the host (dino/factory wraps chatstore.LLMSummaryAdapter)
-	// so agent/engine still never imports dino. The engine caches the generated
+	// It is injected by the host (session/factory wraps chatstore.LLMSummaryAdapter)
+	// so agent/engine still never imports session. The engine caches the generated
 	// summary together with the history prefix it covers: repeated
 	// prepareMessages calls reuse it while the uncovered tail still fits, which
 	// keeps the prompt-cache prefix stable and bounds LLM cost to one call per

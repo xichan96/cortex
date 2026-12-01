@@ -2,7 +2,7 @@
 //
 // Two flavours share one implementation:
 //
-//   - GenericEventBus[T] is the type-safe bus (used by dino/client).
+//   - GenericEventBus[T] is the type-safe bus (used by session/client).
 //   - StandardEventBus binds handlers through reflection and accepts
 //     variadic emit arguments.
 //

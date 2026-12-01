@@ -10,7 +10,7 @@ import (
 	"github.com/xichan96/cortex/pkg/errors"
 )
 
-// OpenAIProviderType is the dino provider type that serves the OpenAI chat
+// OpenAIProviderType is the session provider type that serves the OpenAI chat
 // completions protocol through the agent/model layer. Any OpenAI-compatible
 // endpoint (DeepSeek, Volcengine, a local gateway) uses this type together
 // with Provider.BaseURL and DefaultModel.

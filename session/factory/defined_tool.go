@@ -755,8 +755,8 @@ const (
 // {ok:false} result would make the model retry the very tool the user just
 // refused, looping until the doom detector fires. Wrappers (nonFatalTool) must
 // pass it through as a real error so the engine surfaces the veto instead of
-// resuming the loop. Defined in dino/tools so both the approval wrappers here
-// and nonFatalTool (in dino/tools) can share it without an import cycle.
+// resuming the loop. Defined in session/tools so both the approval wrappers here
+// and nonFatalTool (in session/tools) can share it without an import cycle.
 type ApprovalRejectedError = sessionTools.ApprovalRejectedError
 
 // underAnyRoot 路径是否落在任一根之下（含根本身）。

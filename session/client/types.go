@@ -6,8 +6,8 @@ import (
 )
 
 // Session-facing aliases kept in the client package so Client/ClientSession
-// can speak in dino terms. The root dino package re-exports them, so hosts
-// that imported dino.Event (etc.) keep working.
+// can use the core types. They alias the root session package types, so values
+// from the two packages are interchangeable.
 
 // Session aliases.
 type (
@@ -37,7 +37,7 @@ type (
 	QuestionOption = question.Option
 )
 
-// Event type constants, re-exported from dino/session. StreamEvent* names are
+// Event type constants, re-exported from session/session. StreamEvent* names are
 // the legacy spellings of the same values.
 const (
 	EventTypeMessage    = session.EventTypeMessage

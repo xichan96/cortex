@@ -1,4 +1,4 @@
-// Command trace-replay reads dino trace JSONL files and renders them as a
+// Command trace-replay reads session trace JSONL files and renders them as a
 // readable conversation/tool sequence (text) or as structured JSON.
 //
 // It is a diagnostic tool, not a runtime CLI: the library itself remains

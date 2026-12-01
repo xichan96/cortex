@@ -10,7 +10,7 @@ import (
 	"github.com/xichan96/cortex/pkg/errors"
 )
 
-// AnthropicProviderType is the dino provider type that serves the Anthropic
+// AnthropicProviderType is the session provider type that serves the Anthropic
 // Messages protocol through the agent/model layer.
 const AnthropicProviderType = "anthropic"
 

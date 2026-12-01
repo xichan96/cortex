@@ -110,7 +110,7 @@ func (ae *AgentEngine) executeToolCallWithTimeout(ctx context.Context, tool type
 
 // executeViaPipeline adapts a pipeline.Result back to the engine's tool-output
 // contract. Recoverable errors become a non-fatal {ok:false} observation (like
-// dino's nonFatalTool), so the model can recover; only fatal pipeline errors
+// session's nonFatalTool), so the model can recover; only fatal pipeline errors
 // propagate to the caller.
 func (ae *AgentEngine) executeViaPipeline(ctx context.Context, p *pipeline.Pipeline, tool types.Tool, toolCallID string, args map[string]any) (any, error) {
 	if toolCallID == "" {

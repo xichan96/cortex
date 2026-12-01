@@ -26,7 +26,7 @@ type Skill struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	// Prompt is retained for backwards compatibility; it is empty for skills
-	// loaded by DinoFactory (bodies are read on demand).
+	// loaded by Factory (bodies are read on demand).
 	Prompt string `json:"prompt"`
 	// AllowedTools and Paths expose the skill's constraint metadata so hosts
 	// can display (and enforce) it without loading the body.
@@ -34,8 +34,8 @@ type Skill struct {
 	Paths        []string `json:"paths,omitempty"`
 }
 
-// DinoFactory is the host-facing session factory contract.
-type DinoFactory interface {
+// Factory is the host-facing session factory contract.
+type Factory interface {
 	CreateSession(ctx context.Context, sessionID string, opts ...session.Option) (*session.Session, error)
 	GetSession(sessionID string) *session.Session
 	CloseSession(sessionID string)

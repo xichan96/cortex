@@ -40,7 +40,7 @@ func TestComposeSystemPrompt_OrderingAndDedupe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("homecfg.Load: %v", err)
 	}
-	f := &dinoFactory{
+	f := &sessionFactory{
 		config:       &Config{SystemPrompt: "BASE"},
 		home:         env,
 		cortexSkills: []*agentskills.Skill{{Name: "s", Description: "d"}},
@@ -76,7 +76,7 @@ func TestComposeSystemPrompt_OrderingAndDedupe(t *testing.T) {
 	}
 }
 
-func TestNewDinoFactory_HomeSkillsLoaded(t *testing.T) {
+func TestNewFactory_HomeSkillsLoaded(t *testing.T) {
 	root := t.TempDir()
 	cwd := t.TempDir()
 	writeFactoryTestSkill(t, filepath.Join(root, "skills", "global-skill"), "global-skill", "global skill")
@@ -86,9 +86,9 @@ func TestNewDinoFactory_HomeSkillsLoaded(t *testing.T) {
 	cfg.Home = HomeConfig{Enabled: true, Root: root, CWD: cwd, ProjectTrust: "always"}
 	cfg.Skills.AutoLoad = true
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 

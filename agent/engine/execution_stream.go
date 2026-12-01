@@ -184,7 +184,7 @@ func (ae *AgentEngine) consumeStream(ctx context.Context, msgStream <-chan types
 				return ctx.Err()
 			}
 		case "tool_input_delta":
-			// 参数增量：直接转发给消费方（dino session → 协议帧），不参与
+			// 参数增量：直接转发给消费方（session session → 协议帧），不参与
 			// result.ToolCalls 的组装——完整参数仍在 content_block_stop 的
 			// tool_calls 里给出，增量只用于「边收边渲染」。
 			stream.Send(ctx, resultChan, types.StreamResult{
@@ -250,7 +250,7 @@ func (ae *AgentEngine) executeStreamToolCalls(ctx context.Context, result *types
 	// is executed. MaxToolCallsPerRound is a concurrency bound, not a drop
 	// policy — dropping calls makes the model re-request them next round and
 	// breaks tool_call/result pairing. The engine's parallelism limit is
-	// wired from this value in dino/factory.go.
+	// wired from this value in session/factory.go.
 	if limit := ae.maxToolCallsPerRound(); limit > 0 && len(result.ToolCalls) > limit {
 		logger.LogExecution("executeStreamIteration", iteration,
 			"Tool calls exceed concurrency limit; executing all with bounded parallelism",

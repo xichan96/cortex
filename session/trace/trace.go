@@ -4,7 +4,7 @@
 //
 // The package owns the envelope schema, event payload types, and the async
 // Recorder. The Tracer interface that the engine holds lives in agent/hooks
-// (agent/engine never imports dino; see design §3.2④). Recording points in the
+// (agent/engine never imports session; see design §3.2④). Recording points in the
 // engine call Tracer.Record with an Event; the recorder fills the envelope.
 package trace
 
@@ -36,7 +36,7 @@ type TraceEvent struct {
 	PayloadRef     string          `json:"payload_ref,omitempty"`     // externalized payload path (default off, §4.4)
 }
 
-// Event is the minimal event passed by engine/dino to the recorder; the
+// Event is the minimal event passed by engine/session to the recorder; the
 // recorder fills the envelope fields.
 type Event struct {
 	Type          string
@@ -63,7 +63,7 @@ const (
 	EventMemorySave = "memory_save"  // Payload: MemorySavePayload
 	EventError      = "error"        // Payload: ErrorPayload
 
-	// dino orchestration layer (session Observer).
+	// session orchestration layer (session Observer).
 	EventOrchestration = "orchestration" // Payload: *session.Event
 )
 

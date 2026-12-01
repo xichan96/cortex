@@ -29,7 +29,7 @@ func anthropicTextSSE(text string) string {
 }
 
 // TestAnthropicModelProviderChat drives the registered "anthropic" provider
-// through a DinoFactory against a fake Messages API. It verifies the request
+// through a Factory against a fake Messages API. It verifies the request
 // carries the Anthropic auth headers, that prompt caching is applied by
 // default, and that text/usage come back through the types.LLMProvider
 // adapter without touching the real API.
@@ -62,7 +62,7 @@ func TestAnthropicModelProviderChat(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, anthropicTextSSE("Hello from dino"))
+		_, _ = io.WriteString(w, anthropicTextSSE("Hello from session"))
 	}))
 	defer srv.Close()
 
@@ -75,9 +75,9 @@ func TestAnthropicModelProviderChat(t *testing.T) {
 	cfg.MaxTokens = 256
 	cfg.Temperature = 0.3
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -93,8 +93,8 @@ func TestAnthropicModelProviderChat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Chat: %v", err)
 	}
-	if msg.Content != "Hello from dino" {
-		t.Errorf("content = %q, want %q", msg.Content, "Hello from dino")
+	if msg.Content != "Hello from session" {
+		t.Errorf("content = %q, want %q", msg.Content, "Hello from session")
 	}
 	// Input is input_tokens + cache_read + cache_creation; output is the
 	// message_delta output_tokens.
@@ -171,9 +171,9 @@ func TestAnthropicProviderPromptCachingDisabled(t *testing.T) {
 	cfg.DefaultModel = "claude-sonnet-4-5"
 	cfg.PromptCaching.Enabled = false
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -185,7 +185,7 @@ func TestAnthropicProviderPromptCachingDisabled(t *testing.T) {
 	}
 }
 
-// TestAnthropicModelProviderTemperatureUnset verifies that dino's zero-value
+// TestAnthropicModelProviderTemperatureUnset verifies that session's zero-value
 // temperature is omitted rather than sent as an explicit 0.
 func TestAnthropicModelProviderTemperatureUnset(t *testing.T) {
 	RegisterLLMProvider(AnthropicProviderType, NewAnthropicModelProvider)
@@ -208,9 +208,9 @@ func TestAnthropicModelProviderTemperatureUnset(t *testing.T) {
 	cfg.DefaultModel = "claude-sonnet-4-5"
 	cfg.Temperature = 0 // DefaultConfig sets 0.7; test the zero-value contract.
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -282,7 +282,7 @@ func openAITextSSE(text string) string {
 }
 
 // TestOpenAIProviderChat drives the registered "openai" provider through a
-// DinoFactory against a fake chat-completions endpoint. It verifies the
+// Factory against a fake chat-completions endpoint. It verifies the
 // OpenAI-compatible protocol's request shape, auth header, usage mapping and
 // the prefer_max_completion_tokens compatibility switch.
 func TestOpenAIProviderChat(t *testing.T) {
@@ -305,7 +305,7 @@ func TestOpenAIProviderChat(t *testing.T) {
 			t.Errorf("decode body: %v (%s)", err, body)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, openAITextSSE("Hello from dino"))
+		_, _ = io.WriteString(w, openAITextSSE("Hello from session"))
 	}))
 	defer srv.Close()
 
@@ -317,9 +317,9 @@ func TestOpenAIProviderChat(t *testing.T) {
 	cfg.DefaultModel = "gpt-4o-mini"
 	cfg.MaxTokens = 256
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -332,8 +332,8 @@ func TestOpenAIProviderChat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Chat: %v", err)
 	}
-	if msg.Content != "Hello from dino" {
-		t.Errorf("content = %q, want %q", msg.Content, "Hello from dino")
+	if msg.Content != "Hello from session" {
+		t.Errorf("content = %q, want %q", msg.Content, "Hello from session")
 	}
 	if msg.Usage.PromptTokens != 12 || msg.Usage.CompletionTokens != 7 || msg.Usage.TotalTokens != 19 {
 		t.Errorf("usage = %+v, want prompt=12 completion=7 total=19", msg.Usage)

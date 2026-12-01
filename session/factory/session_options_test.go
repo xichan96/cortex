@@ -83,7 +83,7 @@ func (p *policyToolCallLLM) GetModelMetadata() types.ModelMetadata {
 
 // newSessionPolicyFactory builds a factory whose LLM performs a single
 // policy_probe tool call, so tests can observe whether the tool was exposed.
-func newSessionPolicyFactory(t *testing.T, mutate func(*Config), opts ...FactoryOption) *dinoFactory {
+func newSessionPolicyFactory(t *testing.T, mutate func(*Config), opts ...FactoryOption) *sessionFactory {
 	t.Helper()
 	registerSessionPolicyLLM()
 	cfg := getTestConfig()
@@ -92,11 +92,11 @@ func newSessionPolicyFactory(t *testing.T, mutate func(*Config), opts ...Factory
 	if mutate != nil {
 		mutate(cfg)
 	}
-	raw, err := NewDinoFactory(cfg, opts...)
+	raw, err := New(cfg, opts...)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	df := raw.(*dinoFactory)
+	df := raw.(*sessionFactory)
 	t.Cleanup(func() {
 		df.CloseAll()
 		_ = df.Shutdown(context.Background())
@@ -172,7 +172,7 @@ func TestSessionToolPolicyTwoSessionsSplitVisibilityAndExecution(t *testing.T) {
 }
 
 func TestSessionToolPolicyProviderRunsOutsideFactoryLock(t *testing.T) {
-	var df *dinoFactory
+	var df *sessionFactory
 	provider := func(string) *SessionToolPolicy {
 		if df == nil {
 			t.Fatal("factory not assigned before provider call")
@@ -419,13 +419,13 @@ func TestSessionToolPolicyForgetSessionCache(t *testing.T) {
 
 // newSessionFeatureFactory builds a factory for the B2a options and tears it
 // down together with any sessions it created.
-func newSessionFeatureFactory(t *testing.T, cfg *Config, opts ...FactoryOption) *dinoFactory {
+func newSessionFeatureFactory(t *testing.T, cfg *Config, opts ...FactoryOption) *sessionFactory {
 	t.Helper()
-	raw, err := NewDinoFactory(cfg, opts...)
+	raw, err := New(cfg, opts...)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	df := raw.(*dinoFactory)
+	df := raw.(*sessionFactory)
 	t.Cleanup(func() {
 		df.CloseAll()
 		_ = df.Shutdown(context.Background())
@@ -529,7 +529,7 @@ func TestSessionSystemPromptTwoSessions(t *testing.T) {
 // guarantee: the host provider may re-enter the factory, so CreateSession must
 // resolve it before taking f.mu.
 func TestSessionSystemPromptProviderRunsOutsideFactoryLock(t *testing.T) {
-	var df *dinoFactory
+	var df *sessionFactory
 	provider := func(string) (string, bool) {
 		if df == nil {
 			t.Fatal("factory not assigned before provider call")
@@ -559,7 +559,7 @@ func TestComposeSystemPromptWithBaseOverride(t *testing.T) {
 	if err != nil {
 		t.Fatalf("homecfg.Load: %v", err)
 	}
-	f := &dinoFactory{
+	f := &sessionFactory{
 		config: &Config{SystemPrompt: "CONFIG-BASE"},
 		home:   env,
 	}

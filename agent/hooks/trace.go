@@ -3,9 +3,9 @@ package hooks
 // Tracer is the engine-held trace handle. nil = disabled (zero overhead: a
 // pointer compare per recording point, no recorder object, no goroutine).
 //
-// The interface lives in agent/hooks (not dino/trace) so agent/engine can hold
-// it without importing dino (design §3.2④, review B1 precedent — agent/engine
-// never imports dino). dino/trace.Recorder implements it; dino/factory injects
+// The interface lives in agent/hooks (not session/trace) so agent/engine can hold
+// it without importing session (design §3.2④, review B1 precedent — agent/engine
+// never imports session). session/trace.Recorder implements it; session/factory injects
 // it via SetTracer.
 type Tracer interface {
 	// Record appends an event. Non-blocking: implementations must never block

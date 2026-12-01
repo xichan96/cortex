@@ -143,9 +143,9 @@ func (t *mockTool) Execute(ctx context.Context, input map[string]interface{}) (i
 	return "mock result", nil
 }
 
-func TestNewDinoFactory(t *testing.T) {
+func TestNewFactory(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -156,19 +156,19 @@ func TestNewDinoFactory(t *testing.T) {
 	}
 }
 
-func TestDinoFactory_LongTermMemEnabled(t *testing.T) {
+func TestFactory_LongTermMemEnabled(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Memory.PersistEnabled = true
 	cfg.Memory.PersistDirectory = t.TempDir() // 避免污染仓库 ./dino_sessions
 	cfg.LongTermMemory.Enabled = true
 	cfg.LongTermMemory.IngestInterval = time.Minute
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	df, ok := factory.(*dinoFactory)
+	df, ok := factory.(*sessionFactory)
 	if !ok {
-		t.Fatal("expected *dinoFactory")
+		t.Fatal("expected *sessionFactory")
 	}
 	if df.longTermMem == nil {
 		t.Fatal("longTermMem should be constructed when LongTermMemory.Enabled")
@@ -184,13 +184,13 @@ func TestDinoFactory_LongTermMemEnabled(t *testing.T) {
 	}
 }
 
-func TestDinoFactory_LongTermMemExposesMemoryTool(t *testing.T) {
+func TestFactory_LongTermMemExposesMemoryTool(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Memory.PersistEnabled = true
 	cfg.Memory.PersistDirectory = t.TempDir()
 	cfg.LongTermMemory.Enabled = true
 	cfg.LongTermMemory.IngestInterval = time.Minute
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -207,25 +207,25 @@ func TestDinoFactory_LongTermMemExposesMemoryTool(t *testing.T) {
 	// 这里验证 LTM 开启时 CreateSession 能正常跑通（L1 prompt 注入 + 工具装配不 panic）。
 }
 
-func TestDinoFactory_LongTermMemDisabledByDefault(t *testing.T) {
+func TestFactory_LongTermMemDisabledByDefault(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
-	df, ok := factory.(*dinoFactory)
+	df, ok := factory.(*sessionFactory)
 	if !ok {
-		t.Fatal("expected *dinoFactory")
+		t.Fatal("expected *sessionFactory")
 	}
 	if df.longTermMem != nil {
 		t.Fatal("longTermMem should be nil when disabled (default off)")
 	}
 }
 
-func TestNewDinoFactoryWithNilConfig(t *testing.T) {
+func TestNewFactoryWithNilConfig(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory with nil config: %v", err)
 	}
@@ -236,9 +236,9 @@ func TestNewDinoFactoryWithNilConfig(t *testing.T) {
 	}
 }
 
-func TestDinoFactory_CreateSession(t *testing.T) {
+func TestFactory_CreateSession(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -269,9 +269,9 @@ func TestDinoFactory_CreateSession(t *testing.T) {
 	session.Close()
 }
 
-func TestDinoFactory_GetSession(t *testing.T) {
+func TestFactory_GetSession(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -295,9 +295,9 @@ func TestDinoFactory_GetSession(t *testing.T) {
 	session.Close()
 }
 
-func TestDinoFactory_CloseSession(t *testing.T) {
+func TestFactory_CloseSession(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -317,9 +317,9 @@ func TestDinoFactory_CloseSession(t *testing.T) {
 	}
 }
 
-func TestDinoFactory_CloseAll(t *testing.T) {
+func TestFactory_CloseAll(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -344,7 +344,7 @@ func TestDinoFactory_CloseAll(t *testing.T) {
 
 func TestSession_IsRunning(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -370,7 +370,7 @@ func TestSession_IsRunning(t *testing.T) {
 
 func TestSession_SubscribeUnsubscribe(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -403,7 +403,7 @@ func TestSession_SubscribeUnsubscribe(t *testing.T) {
 
 func TestSession_EmitAndReceive(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -443,7 +443,7 @@ func TestSession_EmitAndReceive(t *testing.T) {
 
 func TestSession_EmitMultipleEvents(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -497,7 +497,7 @@ func TestSession_EmitMultipleEvents(t *testing.T) {
 
 func TestClient_NewClient(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -513,7 +513,7 @@ func TestClient_NewClient(t *testing.T) {
 
 func TestClient_CreateSession(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -548,7 +548,7 @@ func TestClient_CreateSession(t *testing.T) {
 
 func TestClient_GetSession(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -569,7 +569,7 @@ func TestClient_GetSession(t *testing.T) {
 
 func TestClient_CloseSession(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -589,7 +589,7 @@ func TestClient_CloseSession(t *testing.T) {
 
 func TestClient_CloseAll(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -612,7 +612,7 @@ func TestClient_CloseAll(t *testing.T) {
 
 func TestClient_ListSessions(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -634,7 +634,7 @@ func TestClient_ListSessions(t *testing.T) {
 
 func TestClientSession_Send(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -659,7 +659,7 @@ func TestClientSession_Send(t *testing.T) {
 
 func TestClientSession_SendAndWait(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -684,7 +684,7 @@ func TestClientSession_SendAndWait(t *testing.T) {
 
 func TestClientSession_Subscribe(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -714,7 +714,7 @@ func TestClientSession_Subscribe(t *testing.T) {
 
 func TestClientSession_Handler(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -937,7 +937,7 @@ func TestSessionOptions(t *testing.T) {
 
 func TestSession_QueueOperations(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -961,9 +961,9 @@ func TestSession_QueueOperations(t *testing.T) {
 	session.Close()
 }
 
-func TestDinoFactory_GetTools(t *testing.T) {
+func TestFactory_GetTools(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -976,10 +976,10 @@ func TestDinoFactory_GetTools(t *testing.T) {
 	t.Logf("Got %d tools", len(tools))
 }
 
-func TestDinoFactory_GetSkills(t *testing.T) {
+func TestFactory_GetSkills(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Skills.Path = ""
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -989,9 +989,9 @@ func TestDinoFactory_GetSkills(t *testing.T) {
 	t.Logf("Got %d skills", len(skills))
 }
 
-func TestDinoFactory_CreateDuplicateSession(t *testing.T) {
+func TestFactory_CreateDuplicateSession(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -1017,7 +1017,7 @@ func TestDinoFactory_CreateDuplicateSession(t *testing.T) {
 
 func TestClient_CreateDuplicateSession(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -1076,7 +1076,7 @@ func TestRegisterLLMProvider(t *testing.T) {
 		},
 	}
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -1090,7 +1090,7 @@ func TestRegisterLLMProvider(t *testing.T) {
 
 func TestSession_Stop(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -1207,7 +1207,7 @@ func TestMockTool(t *testing.T) {
 
 func TestSession_WithMultipleOptions(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -1234,7 +1234,7 @@ func TestSession_WithMultipleOptions(t *testing.T) {
 
 func TestClient_WithMultipleOptions(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -1450,7 +1450,7 @@ func TestStreamEvent(t *testing.T) {
 	}
 }
 
-// TestPromptCacheOptions_Mapping verifies dino PromptCachingConfig maps onto
+// TestPromptCacheOptions_Mapping verifies session PromptCachingConfig maps onto
 // types.PromptCacheOptions starting from provider defaults (Step 3).
 func TestPromptCacheOptions_Mapping(t *testing.T) {
 	cfg := DefaultConfig()
@@ -1490,7 +1490,7 @@ func TestPromptCacheOptions_Mapping(t *testing.T) {
 }
 
 // TestFactoryConfiguresPromptCacheProvider (Step 3) verifies the factory
-// applies dino prompt-cache config to a provider that implements
+// applies session prompt-cache config to a provider that implements
 // types.PromptCacheConfigurer.
 func TestFactoryConfiguresPromptCacheProvider(t *testing.T) {
 	cfg := getTestConfig()
@@ -1507,9 +1507,9 @@ func TestFactoryConfiguresPromptCacheProvider(t *testing.T) {
 	})
 	cfg.Provider.Type = "pc-test"
 
-	_, err := NewDinoFactory(cfg)
+	_, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	if !configured.Enabled {
 		t.Error("factory should configure prompt cache enabled by default")
@@ -3323,7 +3323,7 @@ func TestBusConstants(t *testing.T) {
 
 func TestStreamEventSender(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -3669,15 +3669,15 @@ func TestRespond_Timeout(t *testing.T) {
 	}
 }
 
-// TestDinoFactory_CompactionPrefixWiring (P3.1 · B1) verifies the factory maps
+// TestFactory_CompactionPrefixWiring (P3.1 · B1) verifies the factory maps
 // Memory.CompactionPrefix/CacheAnchorTokens into the session agent config and
 // injects the deterministic SummaryGenerator closure (engine never imports
-// dino — the closure carries the chatstore dependency).
-func TestDinoFactory_CompactionPrefixWiring(t *testing.T) {
+// session — the closure carries the chatstore dependency).
+func TestFactory_CompactionPrefixWiring(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Memory.CompactionPrefix = true
 	cfg.Memory.CacheAnchorTokens = 2048
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -3699,7 +3699,7 @@ func TestDinoFactory_CompactionPrefixWiring(t *testing.T) {
 		t.Fatal("CompactionOptions not injected when CompactionPrefix=true")
 	}
 	if opts.SummaryGenerator == nil {
-		t.Fatal("SummaryGenerator must be injected (B1): engine never imports dino")
+		t.Fatal("SummaryGenerator must be injected (B1): engine never imports session")
 	}
 	// EnableLLMCompress defaults to true: the prefix trim gets the LLM-backed
 	// middle summary too (deterministic fallback stays as SummaryGenerator).
@@ -3719,14 +3719,14 @@ func TestDinoFactory_CompactionPrefixWiring(t *testing.T) {
 	}
 }
 
-// TestDinoFactory_CompactionPrefixDeterministicOnly verifies that disabling
+// TestFactory_CompactionPrefixDeterministicOnly verifies that disabling
 // EnableLLMCompress leaves the prefix trim on the deterministic summary (the
 // pre-P3.4 behavior) while keeping CompactionPrefix enabled.
-func TestDinoFactory_CompactionPrefixDeterministicOnly(t *testing.T) {
+func TestFactory_CompactionPrefixDeterministicOnly(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Memory.CompactionPrefix = true
 	cfg.Memory.EnableLLMCompress = false
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
@@ -3754,13 +3754,13 @@ func TestDinoFactory_CompactionPrefixDeterministicOnly(t *testing.T) {
 	}
 }
 
-// TestDinoFactory_CompactionPrefixOff (default) verifies no options are
+// TestFactory_CompactionPrefixOff (default) verifies no options are
 // injected when CompactionPrefix is off (default): existing users see zero
 // behavior change.
-func TestDinoFactory_CompactionPrefixOff(t *testing.T) {
+func TestFactory_CompactionPrefixOff(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Memory.CompactionPrefix = false
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}

@@ -15,7 +15,7 @@ import (
 // Client owns a set of named sessions created from one factory. It is safe
 // for concurrent use.
 type Client struct {
-	factory  DinoFactory
+	factory  Factory
 	cfg      *clientConfig
 	mu       sync.RWMutex
 	sessions map[string]*ClientSession
@@ -50,7 +50,7 @@ func WithSessionQueueEnabled(maxSize, maxPending int) ClientOption {
 }
 
 // NewClient returns a client that creates sessions through factory.
-func NewClient(factory DinoFactory, opts ...ClientOption) *Client {
+func NewClient(factory Factory, opts ...ClientOption) *Client {
 	cfg := &clientConfig{
 		sessionBufferSize: 100,
 		enableQueue:       false,
@@ -477,7 +477,7 @@ func (hb *HandlerBuilder) Build() string {
 			}
 		case EventTypeThinking:
 			if hb.onThinking != nil {
-				// dino's engine path carries reasoning text in Content (see
+				// session's engine path carries reasoning text in Content (see
 				// session.forwardStreamResult); Thinking stays for producers
 				// that set it explicitly.
 				thinking := event.Thinking

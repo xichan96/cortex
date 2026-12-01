@@ -13,7 +13,7 @@ import (
 //
 // database/sql.(*DB).connectionOpener is ignored on purpose:
 // ObserveAssistantFeedback goes through mem.SharedSQLiteManager, a process-wide
-// singleton keyed by database path (dino/mem/shared.go). Its *sql.DB is cached
+// singleton keyed by database path (session/mem/shared.go). Its *sql.DB is cached
 // for the process lifetime and SQLite.Close is a no-op by design (the pool may
 // be shared by unrelated sessions), so the pool's opener goroutine cannot be
 // stopped from a test. Ignoring exactly that top frame keeps every other leak

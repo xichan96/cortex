@@ -506,7 +506,7 @@ func (m *Hybrid) LastCompactUsedLLM() bool {
 
 // CompactSummary 返回当前摘要，供上层手动 /compact 的统计读取。
 //
-// 与 GetSummary 值相同、名字不同：dino 的 memoryAdapter.GetSummary 在 Hybrid
+// 与 GetSummary 值相同、名字不同：session 的 memoryAdapter.GetSummary 在 Hybrid
 // 活跃时故意返回空（评审 B1 单一注入源，禁用 engine 头部注入），统计通道因此
 // 需要一个不会被该策略吞掉的方法。
 func (m *Hybrid) CompactSummary(ctx context.Context) (string, error) {

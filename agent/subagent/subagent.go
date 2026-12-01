@@ -2,7 +2,7 @@
 //
 // 典型用法：
 //
-//	backend, _ := dinoagent.NewReadonlyBackend(hostFactory, []string{"Read", "Grep"}, 0)
+//	backend, _ := sessionagent.NewReadonlyBackend(hostFactory, []string{"Read", "Grep"}, 0)
 //	sa, err := subagent.New(subagent.Config{
 //	    Backend:                    backend,
 //	    ReadonlyTools:              []string{"Read", "Grep"},
@@ -30,7 +30,7 @@ import (
 
 // Config 组装只读子代理所需的宿主能力与策略。
 type Config struct {
-	// Backend 子代理执行后端（必填）。L3 用 dino/agent.NewReadonlyBackend
+	// Backend 子代理执行后端（必填）。L3 用 session/agent.NewReadonlyBackend
 	// 构造；测试可注入内存实现。缺失时 New 返回 manager.ErrNilBackend。
 	Backend manager.Backend
 	// ReadonlyTools 子代理可见的工具白名单；空值使用 manager.DefaultReadonlyTools。

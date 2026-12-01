@@ -104,9 +104,9 @@ func TestExtensionEventsDispatchSessionLifecycle(t *testing.T) {
 
 	cfg := getTestConfig()
 	cfg.Provider.Type = extensionEventsProviderName
-	factory, err := NewDinoFactory(cfg, WithExtensionRegistry(reg))
+	factory, err := New(cfg, WithExtensionRegistry(reg))
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -153,6 +153,12 @@ func TestExtensionEventsDispatchSessionLifecycle(t *testing.T) {
 		if env.SessionID != sessionID {
 			t.Errorf("%s envelope session id = %q, want %q", env.Event, env.SessionID, sessionID)
 		}
+		if env.Source.ID != "session" {
+			t.Errorf("%s envelope source id = %q, want %q", env.Event, env.Source.ID, "session")
+		}
+		if env.Source.ID == LegacyExtensionSourceID {
+			t.Errorf("%s envelope still uses the legacy source id", env.Event)
+		}
 		switch env.Event {
 		case extensions.EventTurnStart, extensions.EventTurnEnd:
 			if env.TurnID == "" {
@@ -197,9 +203,9 @@ func TestExtensionEventsHandlerErrorsAreIsolated(t *testing.T) {
 
 	cfg := getTestConfig()
 	cfg.Provider.Type = extensionEventsProviderName
-	factory, err := NewDinoFactory(cfg, WithExtensionRegistry(reg))
+	factory, err := New(cfg, WithExtensionRegistry(reg))
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -233,9 +239,9 @@ func TestExtensionEventsCloseAllEmitsShutdown(t *testing.T) {
 
 	cfg := getTestConfig()
 	cfg.Provider.Type = extensionEventsProviderName
-	factory, err := NewDinoFactory(cfg, WithExtensionRegistry(reg))
+	factory, err := New(cfg, WithExtensionRegistry(reg))
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -334,7 +340,7 @@ func findTool(tools []types.Tool, name string) types.Tool {
 	return nil
 }
 
-func TestNewDinoFactory_ExtensionToolWiring(t *testing.T) {
+func TestNewFactory_ExtensionToolWiring(t *testing.T) {
 	reg := extensions.NewRegistry()
 	tool := &schemaExtensionTool{}
 	if err := reg.RegisterTool(extensions.Registration{
@@ -345,9 +351,9 @@ func TestNewDinoFactory_ExtensionToolWiring(t *testing.T) {
 		t.Fatalf("RegisterTool: %v", err)
 	}
 
-	factory, err := NewDinoFactory(getTestConfig(), WithExtensionRegistry(reg))
+	factory, err := New(getTestConfig(), WithExtensionRegistry(reg))
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -379,15 +385,15 @@ func TestNewDinoFactory_ExtensionToolWiring(t *testing.T) {
 	}
 }
 
-func TestNewDinoFactory_ExtensionToolSchemaFallback(t *testing.T) {
+func TestNewFactory_ExtensionToolSchemaFallback(t *testing.T) {
 	reg := extensions.NewRegistry()
 	if err := reg.RegisterTool(extensions.Registration{Name: "ext_bare"}, &bareExtensionTool{}); err != nil {
 		t.Fatalf("RegisterTool: %v", err)
 	}
 
-	factory, err := NewDinoFactory(getTestConfig(), WithExtensionRegistry(reg))
+	factory, err := New(getTestConfig(), WithExtensionRegistry(reg))
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 

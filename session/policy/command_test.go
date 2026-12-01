@@ -12,7 +12,7 @@ import (
 )
 
 // fakeTool is a minimal types.Tool that records how often it ran. It keeps the
-// policy tests independent of dino/factory and the real Bash builtin.
+// policy tests independent of session/factory and the real Bash builtin.
 type fakeTool struct {
 	name  string
 	calls atomic.Int32

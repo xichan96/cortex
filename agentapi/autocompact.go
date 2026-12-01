@@ -34,7 +34,7 @@ type AutoCompactConfig struct {
 }
 
 // AutoCompactSession is what AutoCompactor needs from a session. The concrete
-// dino *session.Session implements it.
+// session *session.Session implements it.
 type AutoCompactSession interface {
 	Context() context.Context
 	GetMemory() cortextypes.MemoryProvider

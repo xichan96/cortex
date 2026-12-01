@@ -7,7 +7,7 @@ import (
 
 func CloneConfig(cfg *Config) (*Config, error) {
 	if cfg == nil {
-		return nil, errors.New("nil dino config")
+		return nil, errors.New("nil session config")
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {

@@ -44,7 +44,7 @@ func TestLoadBuiltinToolsRegistersAlignedNames(t *testing.T) {
 }
 
 // memProviderOf 取出 CreateSession 装配的 memoryAdapter 的底层 provider。
-func memProviderOf(t *testing.T, f DinoFactory, sessionID string) chatstore.Provider {
+func memProviderOf(t *testing.T, f Factory, sessionID string) chatstore.Provider {
 	t.Helper()
 	sess := f.GetSession(sessionID)
 	if sess == nil {
@@ -60,9 +60,9 @@ func memProviderOf(t *testing.T, f DinoFactory, sessionID string) chatstore.Prov
 func TestFactory_CreateSession_HybridWrapped(t *testing.T) {
 	cfg := getTestConfig()
 	// getTestConfig 默认 EnableLLMCompress=true（DefaultConfig）。
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -84,9 +84,9 @@ func TestFactory_CreateSession_HybridWrapped(t *testing.T) {
 func TestFactory_CreateSession_NoHybridWhenDisabled(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Memory.EnableLLMCompress = false
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -105,9 +105,9 @@ func TestFactory_CreateSession_NoHybridWhenDisabled(t *testing.T) {
 // 摘要只由 Hybrid.GetMessages 尾部注入。
 func TestFactory_GetSummary_SingleInjectionSource(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -159,13 +159,13 @@ func (t *deferredMockTool) Metadata() types.ToolMetadata {
 	return types.ToolMetadata{SourceNodeName: t.name, ToolType: "mock", Exposure: types.ExposureDeferred}
 }
 
-// newDiscoverFactory builds a dinoFactory with the deferred caches and config
+// newDiscoverFactory builds a sessionFactory with the deferred caches and config
 // needed by discoverTool, and pre-loads the given deferred tools (wrapped as-is).
-func newDiscoverFactory(maxDiscovered int, deferredNames ...string) *dinoFactory {
+func newDiscoverFactory(maxDiscovered int, deferredNames ...string) *sessionFactory {
 	cfg := DefaultConfig()
 	cfg.Tools.MaxDiscoveredTools = maxDiscovered
 
-	f := &dinoFactory{
+	f := &sessionFactory{
 		config:                 cfg,
 		sessionDeferredTools:   make(map[string]map[string]types.Tool),
 		sessionDiscoveredTools: make(map[string][]string),
@@ -459,7 +459,7 @@ func (m *capturingLLMProvider) toolsOnTurn(turn int) []string {
 
 // registerCaptureProvider registers the given provider under a unique name and
 // returns a factory built with it.
-func newCaptureFactory(provider *capturingLLMProvider, extraAllowed ...string) (DinoFactory, error) {
+func newCaptureFactory(provider *capturingLLMProvider, extraAllowed ...string) (Factory, error) {
 	name := fmt.Sprintf("e2-capture-%d", time.Now().UnixNano())
 	RegisterLLMProvider(name, func(cfg *Config) (types.LLMProvider, error) {
 		return provider, nil
@@ -470,7 +470,7 @@ func newCaptureFactory(provider *capturingLLMProvider, extraAllowed ...string) (
 	cfg.LongTermMemory.Enabled = false
 	// Deferred tools must be allowed or they are dropped at pre-wrap time.
 	cfg.Tools.Allowed = append(cfg.Tools.Allowed, extraAllowed...)
-	return NewDinoFactory(cfg)
+	return New(cfg)
 }
 
 // TestE2_ToolSearch_EndToEnd wires a Deferred tool into the factory registry,
@@ -484,7 +484,7 @@ func TestE2_ToolSearch_EndToEnd(t *testing.T) {
 	}
 	defer factory.Shutdown(context.Background())
 
-	df := factory.(*dinoFactory)
+	df := factory.(*sessionFactory)
 	if err := df.tools.Register(&deferredMockTool{name: "deferred_alpha"}); err != nil {
 		t.Fatalf("register deferred tool: %v", err)
 	}
@@ -557,7 +557,7 @@ func TestE2_ToolSearch_Disabled(t *testing.T) {
 	cfg.Provider.Type = name
 	cfg.LongTermMemory.Enabled = false
 	cfg.Tools.ToolSearchEnabled = false
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
 		t.Fatalf("factory: %v", err)
 	}
@@ -596,15 +596,15 @@ func TestE2_ToolSearch_Disabled(t *testing.T) {
 }
 
 // TestWrapSessionTool_Order verifies the wrapper stack built by
-// wrapSessionTool. The concrete wrapper types are unexported in dino/tools and
-// dino, so we assert on fmt.Sprintf("%T") of the outermost wrapper and on the
+// wrapSessionTool. The concrete wrapper types are unexported in session/tools and
+// session, so we assert on fmt.Sprintf("%T") of the outermost wrapper and on the
 // observable behavior of each layer (limiter bounds results, nonFatal turns
 // errors into {ok:false}, loop detection is the outermost shell).
 func TestWrapSessionTool_Order(t *testing.T) {
 	store := NewApprovalStore(0)
 	needApproval := map[string]bool{"Bash": true}
 
-	f := &dinoFactory{
+	f := &sessionFactory{
 		config:        DefaultConfig(),
 		approvalStore: store,
 		loopDetector:  &neverLoopDetector{},
@@ -904,9 +904,9 @@ func TestWithMemoryProvider(t *testing.T) {
 	cfg.Memory.PersistDirectory = t.TempDir()
 
 	fake := &fakeMemoryProvider{}
-	factory, err := NewDinoFactory(cfg, WithMemoryProvider(fake))
+	factory, err := New(cfg, WithMemoryProvider(fake))
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -943,9 +943,9 @@ func TestWithMemoryProvider_NoHybrid(t *testing.T) {
 	cfg.Memory.EnableLLMCompress = false
 
 	fake := &fakeMemoryProvider{}
-	factory, err := NewDinoFactory(cfg, WithMemoryProvider(fake))
+	factory, err := New(cfg, WithMemoryProvider(fake))
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -967,7 +967,7 @@ func TestWithMemoryProvider_NoHybrid(t *testing.T) {
 	}
 }
 
-// traceFilePath mirrors dino/trace's on-disk naming (trace-<safe session id>.jsonl).
+// traceFilePath mirrors session/trace's on-disk naming (trace-<safe session id>.jsonl).
 func traceFilePath(dir, sessionID string) string {
 	return filepath.Join(dir, "trace-"+strings.ReplaceAll(sessionID, "/", "_")+".jsonl")
 }
@@ -975,7 +975,7 @@ func traceFilePath(dir, sessionID string) string {
 // hasTraceRecorder reports whether the factory still holds a trace recorder for
 // the session. traceMu is a leaf lock; the test must not hold it while calling
 // other factory methods.
-func hasTraceRecorder(f *dinoFactory, sessionID string) bool {
+func hasTraceRecorder(f *sessionFactory, sessionID string) bool {
 	f.traceMu.Lock()
 	defer f.traceMu.Unlock()
 	_, ok := f.sessionTracers[sessionID]
@@ -986,7 +986,7 @@ func hasTraceRecorder(f *dinoFactory, sessionID string) bool {
 // it does not return before the deadline. This is the regression guard for the
 // Trace.Enabled=true self-deadlock: the factory used to re-lock f.mu (already
 // held by CreateSession) while wiring the recorder, so the call blocked forever.
-func createSessionWithin(t *testing.T, f DinoFactory, ctx context.Context, sessionID string) (*session.Session, error) {
+func createSessionWithin(t *testing.T, f Factory, ctx context.Context, sessionID string) (*session.Session, error) {
 	t.Helper()
 	type result struct {
 		sess *session.Session
@@ -1047,9 +1047,9 @@ func TestCreateSessionTraceDoesNotDeadlock(t *testing.T) {
 	cfg.Trace.Enabled = true
 	cfg.Trace.Dir = dir
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -1062,7 +1062,7 @@ func TestCreateSessionTraceDoesNotDeadlock(t *testing.T) {
 		t.Fatal("CreateSession returned a nil session")
 	}
 
-	df := factory.(*dinoFactory)
+	df := factory.(*sessionFactory)
 	if !hasTraceRecorder(df, sessionID) {
 		t.Fatal("Trace.Enabled=true but no recorder registered for session")
 	}
@@ -1094,9 +1094,9 @@ func TestShutdownDrainsTraceRecorder(t *testing.T) {
 	cfg.Trace.Enabled = true
 	cfg.Trace.Dir = dir
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 
 	const sessionID = "trace-shutdown"
@@ -1111,7 +1111,7 @@ func TestShutdownDrainsTraceRecorder(t *testing.T) {
 		t.Fatalf("Shutdown: %v", err)
 	}
 
-	df := factory.(*dinoFactory)
+	df := factory.(*sessionFactory)
 	if hasTraceRecorder(df, sessionID) {
 		t.Error("recorder still registered after Shutdown")
 	}
@@ -1128,9 +1128,9 @@ func TestTraceDisabledCreatesNoRecorder(t *testing.T) {
 	cfg.Trace.Enabled = false
 	cfg.Trace.Dir = dir
 
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -1139,7 +1139,7 @@ func TestTraceDisabledCreatesNoRecorder(t *testing.T) {
 		t.Fatalf("CreateSession: %v", err)
 	}
 
-	df := factory.(*dinoFactory)
+	df := factory.(*sessionFactory)
 	if hasTraceRecorder(df, sessionID) {
 		t.Error("Trace.Enabled=false but a recorder was registered")
 	}
@@ -1155,12 +1155,12 @@ func TestTraceDisabledCreatesNoRecorder(t *testing.T) {
 // TestSessionClose_DropsMailbox：session 关闭 → mailbox Drop → 无残留（§10.2 #4）。
 func TestSessionClose_DropsMailbox(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
-	df := factory.(*dinoFactory)
+	df := factory.(*sessionFactory)
 
 	if _, err := factory.CreateSession(context.Background(), "drop-session"); err != nil {
 		t.Fatalf("CreateSession: %v", err)
@@ -1187,12 +1187,12 @@ func TestSessionClose_DropsMailbox(t *testing.T) {
 // TestSessionClose_MailboxDroppedEmpty：CloseSession 后 mailbox 被 Drop（消息清空）。
 func TestSessionClose_MailboxDroppedEmpty(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
-	df := factory.(*dinoFactory)
+	df := factory.(*sessionFactory)
 
 	if _, err := factory.CreateSession(context.Background(), "drop2"); err != nil {
 		t.Fatalf("CreateSession: %v", err)
@@ -1214,9 +1214,9 @@ func TestSessionClose_MailboxDroppedEmpty(t *testing.T) {
 // TestSpawnSessionCancel_NoLeak：session 关闭 → 无 goroutine 泄漏（§10.2 #5 简化版）。
 func TestSpawnSessionCancel_NoLeak(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -1238,9 +1238,9 @@ func TestSpawnSessionCancel_NoLeak(t *testing.T) {
 // （§10.2 #20）。
 func TestWakeAdapter_DrainAllOnce(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
 
@@ -1274,12 +1274,12 @@ func TestWakeAdapter_DrainAllOnce(t *testing.T) {
 // （评审 RECOMMENDED-1 灰度开关）。
 func TestWakeOnCompletion_DisabledByDefault(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
-	df := factory.(*dinoFactory)
+	df := factory.(*sessionFactory)
 
 	if _, err := factory.CreateSession(context.Background(), "no-wake-sess"); err != nil {
 		t.Fatalf("CreateSession: %v", err)
@@ -1295,14 +1295,14 @@ func TestWakeOnCompletion_FullSession(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Subagent.WakeOnCompletion = true
 	cfg.Subagent.CompletionMaxRunes = 2000
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
-	df := factory.(*dinoFactory)
+	df := factory.(*sessionFactory)
 
-	// 用一个能记录输入的 LLM provider。dino 包已有 mockLLMProvider（getTestConfig 用 "mock"）。
+	// 用一个能记录输入的 LLM provider。session 包已有 mockLLMProvider（getTestConfig 用 "mock"）。
 	// 这里直接替换 factory 的 provider 更复杂；改用 CreateSession 默认 provider（mock）+
 	// 直接 Put mailbox 触发唤醒，断言 session 自动跑了新 turn（EventTypeDone 计数）。
 	_ = df
@@ -1358,12 +1358,12 @@ func waitDone(t *testing.T, doneCh <-chan int, want int) {
 // subagent.completed 旁路事件（评审 BLOCKER-1：实例级 Bus）。
 func TestSpawnToolRegistered_AndBusEvent(t *testing.T) {
 	cfg := getTestConfig()
-	factory, err := NewDinoFactory(cfg)
+	factory, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	defer factory.Shutdown(context.Background())
-	df := factory.(*dinoFactory)
+	df := factory.(*sessionFactory)
 
 	if _, err := factory.CreateSession(context.Background(), "bus-session"); err != nil {
 		t.Fatalf("CreateSession: %v", err)

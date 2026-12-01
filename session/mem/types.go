@@ -41,7 +41,7 @@ type IngestLoopOptions struct {
 	Source IngestSource
 }
 
-// MemLongTermConfig 长期记忆配置段（定义在 dino/mem 内以避免 dino↔dino/mem
+// MemLongTermConfig 长期记忆配置段（定义在 session/mem 内以避免 session↔session/mem
 // 的 import cycle）。
 type MemLongTermConfig struct {
 	Enabled             bool          `yaml:"enabled"`                 // 总开关

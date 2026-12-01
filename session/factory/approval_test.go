@@ -186,7 +186,7 @@ func TestBridgeBrokerUnmarshalableArgsFailsClosed(t *testing.T) {
 
 // newBridgePipelineFactory builds an approval-mode factory whose ask rule
 // names ask_tool, mirroring the wiring verified in pipeline_approval_test.go.
-func newBridgePipelineFactory(t *testing.T, opts ...FactoryOption) *dinoFactory {
+func newBridgePipelineFactory(t *testing.T, opts ...FactoryOption) *sessionFactory {
 	t.Helper()
 	cfg := getTestConfig()
 	cfg.Provider.Type = "mock"
@@ -194,11 +194,11 @@ func newBridgePipelineFactory(t *testing.T, opts ...FactoryOption) *dinoFactory 
 	cfg.ToolPipeline.Authorizer = ToolPipelineAuthorizerApproval
 	cfg.Tools.ApprovalRequired = []string{"ask_tool"}
 
-	raw, err := NewDinoFactory(cfg, opts...)
+	raw, err := New(cfg, opts...)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	df := raw.(*dinoFactory)
+	df := raw.(*sessionFactory)
 	t.Cleanup(func() {
 		df.CloseAll()
 		_ = df.Shutdown(context.Background())
@@ -206,7 +206,7 @@ func newBridgePipelineFactory(t *testing.T, opts ...FactoryOption) *dinoFactory 
 	return df
 }
 
-func TestNewDinoFactoryWithUIBridgeRoutesAskDecisions(t *testing.T) {
+func TestNewFactoryWithUIBridgeRoutesAskDecisions(t *testing.T) {
 	tests := []struct {
 		name      string
 		approved  bool
@@ -257,9 +257,9 @@ func TestNewDinoFactoryWithUIBridgeRoutesAskDecisions(t *testing.T) {
 	}
 }
 
-// TestNewDinoFactoryWithUIBridgeErrorFailsClosed pins the fail-closed rule: a
+// TestNewFactoryWithUIBridgeErrorFailsClosed pins the fail-closed rule: a
 // broken bridge must block execution, not fall through to another channel.
-func TestNewDinoFactoryWithUIBridgeErrorFailsClosed(t *testing.T) {
+func TestNewFactoryWithUIBridgeErrorFailsClosed(t *testing.T) {
 	bridge := &fakeApprovalBridge{err: errors.New("ui disconnected")}
 	df := newBridgePipelineFactory(t, WithUIBridge(bridge))
 
@@ -283,9 +283,9 @@ func TestNewDinoFactoryWithUIBridgeErrorFailsClosed(t *testing.T) {
 	}
 }
 
-// TestNewDinoFactoryWithoutUIBridgeKeepsApprovalStore is the compatibility
+// TestNewFactoryWithoutUIBridgeKeepsApprovalStore is the compatibility
 // case: no bridge means the ApprovalStore sender still answers ask decisions.
-func TestNewDinoFactoryWithoutUIBridgeKeepsApprovalStore(t *testing.T) {
+func TestNewFactoryWithoutUIBridgeKeepsApprovalStore(t *testing.T) {
 	df := newBridgePipelineFactory(t)
 	sender := &capturingApprovalSender{store: df.approvalStore, approve: true}
 	df.approvalStore.SetSender(sender)
@@ -320,11 +320,11 @@ func TestWithUIBridgeLeavesNonApprovalPipelinesAlone(t *testing.T) {
 		cfg.Provider.Type = "mock"
 		bridge := &fakeApprovalBridge{approved: true}
 
-		raw, err := NewDinoFactory(cfg, WithUIBridge(bridge))
+		raw, err := New(cfg, WithUIBridge(bridge))
 		if err != nil {
-			t.Fatalf("NewDinoFactory: %v", err)
+			t.Fatalf("New: %v", err)
 		}
-		df := raw.(*dinoFactory)
+		df := raw.(*sessionFactory)
 		t.Cleanup(func() {
 			df.CloseAll()
 			_ = df.Shutdown(context.Background())
@@ -343,11 +343,11 @@ func TestWithUIBridgeLeavesNonApprovalPipelinesAlone(t *testing.T) {
 		cfg.ToolPipeline.Enabled = true
 		bridge := &fakeApprovalBridge{approved: false}
 
-		raw, err := NewDinoFactory(cfg, WithUIBridge(bridge))
+		raw, err := New(cfg, WithUIBridge(bridge))
 		if err != nil {
-			t.Fatalf("NewDinoFactory: %v", err)
+			t.Fatalf("New: %v", err)
 		}
-		df := raw.(*dinoFactory)
+		df := raw.(*sessionFactory)
 		t.Cleanup(func() {
 			df.CloseAll()
 			_ = df.Shutdown(context.Background())
@@ -652,17 +652,17 @@ func (p *fakeCommandPolicy) Checks() []policyCheck {
 	return out
 }
 
-func newCommandPolicyFactory(t *testing.T, mutate func(*Config)) *dinoFactory {
+func newCommandPolicyFactory(t *testing.T, mutate func(*Config)) *sessionFactory {
 	t.Helper()
 	cfg := getTestConfig()
 	if mutate != nil {
 		mutate(cfg)
 	}
-	raw, err := NewDinoFactory(cfg)
+	raw, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	df := raw.(*dinoFactory)
+	df := raw.(*sessionFactory)
 	t.Cleanup(func() {
 		df.CloseAll()
 		_ = df.Shutdown(context.Background())
@@ -1078,11 +1078,11 @@ func TestCommandPolicyFromConfig(t *testing.T) {
 	cfg.ToolPipeline.Enabled = true
 	cfg.ToolPipeline.Authorizer = ToolPipelineAuthorizerApproval
 
-	raw, err := NewDinoFactory(cfg)
+	raw, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	df := raw.(*dinoFactory)
+	df := raw.(*sessionFactory)
 	t.Cleanup(func() {
 		df.CloseAll()
 		_ = df.Shutdown(context.Background())
@@ -1107,11 +1107,11 @@ func TestCommandPolicyFromFactoryOption(t *testing.T) {
 	cfg.ToolPipeline.Enabled = true
 	cfg.ToolPipeline.Authorizer = ToolPipelineAuthorizerApproval
 
-	raw, err := NewDinoFactory(cfg, WithCommandPolicy(fromOption))
+	raw, err := New(cfg, WithCommandPolicy(fromOption))
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	df := raw.(*dinoFactory)
+	df := raw.(*sessionFactory)
 	t.Cleanup(func() {
 		df.CloseAll()
 		_ = df.Shutdown(context.Background())
@@ -1465,11 +1465,11 @@ func TestWrapSessionToolSkipsApprovalToolForPipelineApproval(t *testing.T) {
 func TestWrapSessionToolKeepsApprovalToolWithoutPipeline(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Provider.Type = "mock"
-	raw, err := NewDinoFactory(cfg)
+	raw, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	df := raw.(*dinoFactory)
+	df := raw.(*sessionFactory)
 	t.Cleanup(func() {
 		df.CloseAll()
 		_ = df.Shutdown(context.Background())
@@ -1495,21 +1495,21 @@ func TestWrapSessionToolKeepsApprovalToolWithoutPipeline(t *testing.T) {
 	}
 }
 
-// TestNewDinoFactoryApprovalAuthorizerDeniesTool verifies that NewDinoFactory
+// TestNewFactoryApprovalAuthorizerDeniesTool verifies that New
 // actually installs the permission authorizer when configured, using the same
 // ruleset as the session tool filter.
-func TestNewDinoFactoryApprovalAuthorizerDeniesTool(t *testing.T) {
+func TestNewFactoryApprovalAuthorizerDeniesTool(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Provider.Type = "mock"
 	cfg.Tools.Denied = []string{"blocked_tool"}
 	cfg.ToolPipeline.Enabled = true
 	cfg.ToolPipeline.Authorizer = ToolPipelineAuthorizerApproval
 
-	raw, err := NewDinoFactory(cfg)
+	raw, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	df := raw.(*dinoFactory)
+	df := raw.(*sessionFactory)
 	t.Cleanup(func() {
 		df.CloseAll()
 		_ = df.Shutdown(context.Background())
@@ -1532,18 +1532,18 @@ func TestNewDinoFactoryApprovalAuthorizerDeniesTool(t *testing.T) {
 	}
 }
 
-// TestNewDinoFactoryDefaultAuthorizerAllowsTool pins the backward-compatible
+// TestNewFactoryDefaultAuthorizerAllowsTool pins the backward-compatible
 // default: an enabled pipeline without an authorizer setting stays allow_all.
-func TestNewDinoFactoryDefaultAuthorizerAllowsTool(t *testing.T) {
+func TestNewFactoryDefaultAuthorizerAllowsTool(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Provider.Type = "mock"
 	cfg.ToolPipeline.Enabled = true
 
-	raw, err := NewDinoFactory(cfg)
+	raw, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	df := raw.(*dinoFactory)
+	df := raw.(*sessionFactory)
 	t.Cleanup(func() {
 		df.CloseAll()
 		_ = df.Shutdown(context.Background())
@@ -1578,17 +1578,17 @@ func TestCreateSessionBindsEngineSessionID(t *testing.T) {
 	}
 }
 
-func newPipelineApprovalFactory(t *testing.T, authorizer string) *dinoFactory {
+func newPipelineApprovalFactory(t *testing.T, authorizer string) *sessionFactory {
 	t.Helper()
 	cfg := getTestConfig()
 	cfg.Provider.Type = "mock"
 	cfg.ToolPipeline.Enabled = true
 	cfg.ToolPipeline.Authorizer = authorizer
-	raw, err := NewDinoFactory(cfg)
+	raw, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	df := raw.(*dinoFactory)
+	df := raw.(*sessionFactory)
 	t.Cleanup(func() {
 		df.CloseAll()
 		_ = df.Shutdown(context.Background())
@@ -1780,7 +1780,7 @@ func TestNewApprovalScopeStoreGatesWorkspaceOnTrust(t *testing.T) {
 
 // scopedApprovalFactory builds a factory whose pipeline approval mode uses
 // scope. homeCfg may set up a trusted project layout.
-func scopedApprovalFactory(t *testing.T, scope string, homeCfg HomeConfig) *dinoFactory {
+func scopedApprovalFactory(t *testing.T, scope string, homeCfg HomeConfig) *sessionFactory {
 	t.Helper()
 	cfg := getTestConfig()
 	cfg.Provider.Type = "mock"
@@ -1788,11 +1788,11 @@ func scopedApprovalFactory(t *testing.T, scope string, homeCfg HomeConfig) *dino
 	cfg.ToolPipeline.Authorizer = ToolPipelineAuthorizerApproval
 	cfg.ToolPipeline.ApprovalScope = scope
 	cfg.Home = homeCfg
-	raw, err := NewDinoFactory(cfg)
+	raw, err := New(cfg)
 	if err != nil {
-		t.Fatalf("NewDinoFactory: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	df := raw.(*dinoFactory)
+	df := raw.(*sessionFactory)
 	t.Cleanup(func() {
 		df.CloseAll()
 		_ = df.Shutdown(context.Background())
@@ -1800,7 +1800,7 @@ func scopedApprovalFactory(t *testing.T, scope string, homeCfg HomeConfig) *dino
 	return df
 }
 
-func runBashApproval(t *testing.T, df *dinoFactory, command string) *pipeline.Result {
+func runBashApproval(t *testing.T, df *sessionFactory, command string) *pipeline.Result {
 	t.Helper()
 	tool := &countingPipeTool{name: "Bash"}
 	res, err := df.GetToolPipeline().ExecuteOne(context.Background(), &pipeline.Call{
@@ -1901,9 +1901,9 @@ func TestCloseSessionForgetsSessionApprovals(t *testing.T) {
 	}
 }
 
-// TestNewDinoFactoryApprovalScopeWorkspacePersists drives the whole path:
+// TestNewFactoryApprovalScopeWorkspacePersists drives the whole path:
 // config -> broker response -> workspace permissions.json -> remembered allow.
-func TestNewDinoFactoryApprovalScopeWorkspacePersists(t *testing.T) {
+func TestNewFactoryApprovalScopeWorkspacePersists(t *testing.T) {
 	tmp := t.TempDir()
 	cwd := filepath.Join(tmp, "workspace")
 	userHome := filepath.Join(tmp, "userhome")
@@ -1944,9 +1944,9 @@ func TestNewDinoFactoryApprovalScopeWorkspacePersists(t *testing.T) {
 	}
 }
 
-// TestNewDinoFactoryApprovalScopeAlwaysPersistsToUserHome covers the user-wide
+// TestNewFactoryApprovalScopeAlwaysPersistsToUserHome covers the user-wide
 // store location.
-func TestNewDinoFactoryApprovalScopeAlwaysPersistsToUserHome(t *testing.T) {
+func TestNewFactoryApprovalScopeAlwaysPersistsToUserHome(t *testing.T) {
 	tmp := t.TempDir()
 	userHome := filepath.Join(tmp, "userhome")
 	if err := os.MkdirAll(userHome, 0o755); err != nil {
@@ -1970,10 +1970,10 @@ func TestNewDinoFactoryApprovalScopeAlwaysPersistsToUserHome(t *testing.T) {
 	}
 }
 
-// TestNewDinoFactoryApprovalScopeUntrustedWorkspaceIsNotPersisted proves the
+// TestNewFactoryApprovalScopeUntrustedWorkspaceIsNotPersisted proves the
 // trust gate: an untrusted project cannot write permissions.json, while the
 // call itself still runs on an allow.
-func TestNewDinoFactoryApprovalScopeUntrustedWorkspaceIsNotPersisted(t *testing.T) {
+func TestNewFactoryApprovalScopeUntrustedWorkspaceIsNotPersisted(t *testing.T) {
 	tmp := t.TempDir()
 	cwd := filepath.Join(tmp, "workspace")
 	if err := os.MkdirAll(cwd, 0o755); err != nil {
@@ -2009,9 +2009,9 @@ func TestNewDinoFactoryApprovalScopeUntrustedWorkspaceIsNotPersisted(t *testing.
 	}
 }
 
-// TestNewDinoFactoryRememberedDenyBlocksWithoutAsking verifies the deny side of
+// TestNewFactoryRememberedDenyBlocksWithoutAsking verifies the deny side of
 // scope persistence end to end.
-func TestNewDinoFactoryRememberedDenyBlocksWithoutAsking(t *testing.T) {
+func TestNewFactoryRememberedDenyBlocksWithoutAsking(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	df := scopedApprovalFactory(t, "session", HomeConfig{})
 	sender := &capturingApprovalSender{store: df.approvalStore, approve: false}
