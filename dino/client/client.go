@@ -12,6 +12,8 @@ import (
 	"github.com/xichan96/cortex/pkg/logger"
 )
 
+// Client owns a set of named sessions created from one factory. It is safe
+// for concurrent use.
 type Client struct {
 	factory  DinoFactory
 	cfg      *clientConfig
@@ -19,6 +21,7 @@ type Client struct {
 	sessions map[string]*ClientSession
 }
 
+// ClientOption mutates the client configuration during construction.
 type ClientOption func(*clientConfig)
 
 type clientConfig struct {
@@ -28,12 +31,16 @@ type clientConfig struct {
 	queueMaxPending   int
 }
 
+// WithSessionBufferSize sets the event buffer size for sessions created by
+// the client.
 func WithSessionBufferSize(size int) ClientOption {
 	return func(c *clientConfig) {
 		c.sessionBufferSize = size
 	}
 }
 
+// WithSessionQueueEnabled turns on the turn queue for sessions created by the
+// client.
 func WithSessionQueueEnabled(maxSize, maxPending int) ClientOption {
 	return func(c *clientConfig) {
 		c.enableQueue = true
@@ -42,6 +49,7 @@ func WithSessionQueueEnabled(maxSize, maxPending int) ClientOption {
 	}
 }
 
+// NewClient returns a client that creates sessions through factory.
 func NewClient(factory DinoFactory, opts ...ClientOption) *Client {
 	cfg := &clientConfig{
 		sessionBufferSize: 100,
@@ -129,6 +137,7 @@ func (c *Client) getConfig() *clientConfig {
 	return c.cfg
 }
 
+// SessionLister reports the session IDs held by a host.
 type SessionLister interface {
 	ListSessions() []string
 }
@@ -144,10 +153,13 @@ func (c *Client) ListSessions() []string {
 	return sessions
 }
 
+// NewAgentInput wraps plain user text as an agent input.
 func NewAgentInput(text string) types.AgentInput {
 	return types.NewAgentInput(text)
 }
 
+// ClientSession is a Session owned by a Client, with buffered input/output
+// channels and event fan-out. Close it through the owning Client.
 type ClientSession struct {
 	*Session
 
@@ -370,8 +382,11 @@ func (cs *ClientSession) forwardOutput() {
 	}
 }
 
+// EventHandler consumes one session event.
 type EventHandler func(event *Event)
 
+// HandlerBuilder collects per-event-type callbacks and subscribes them to a
+// session as a single handler.
 type HandlerBuilder struct {
 	session           *ClientSession
 	onMessage         func(content string)

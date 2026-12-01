@@ -65,12 +65,16 @@ func parseShellCommand(cmd string) []string {
 	return args
 }
 
-type Budget = agentutils.Budget
-type Cost = agentutils.Cost
-type BudgetRequest = agentutils.BudgetRequest
-type BudgetResult = agentutils.BudgetResult
-type BudgetState = agentutils.BudgetState
+// Budget accounting aliases re-exported from agent/utils.
+type (
+	Budget        = agentutils.Budget
+	Cost          = agentutils.Cost
+	BudgetRequest = agentutils.BudgetRequest
+	BudgetResult  = agentutils.BudgetResult
+	BudgetState   = agentutils.BudgetState
+)
 
+// NewBudget builds a budget from cfg. A nil cfg yields a disabled budget.
 func NewBudget(cfg *BudgetConfig) Budget {
 	if cfg == nil {
 		return agentutils.NewBudget(nil)
@@ -448,14 +452,18 @@ func (f *dinoFactory) Detect(ctx context.Context, sessionID string, action agent
 	return f.loopDetector.Detect(ctx, sessionID, action)
 }
 
+// FactoryOption mutates the factory during NewDinoFactory construction.
 type FactoryOption func(*dinoFactory)
 
+// WithStreamEventSender installs the host sender used for streaming events.
 func WithStreamEventSender(sender StreamEventSender) FactoryOption {
 	return func(f *dinoFactory) {
 		f.streamSender = sender
 	}
 }
 
+// WithApprovalSender installs the sender used to deliver tool approval
+// requests and responses. A nil sender leaves the store unchanged.
 func WithApprovalSender(sender ApprovalSender) FactoryOption {
 	return func(f *dinoFactory) {
 		if sender != nil && f.approvalStore != nil {
@@ -484,6 +492,8 @@ func WithUIBridge(b approval.Bridge) FactoryOption {
 	}
 }
 
+// WithSessionTools installs a provider that returns host-defined tools for a
+// newly created session.
 func WithSessionTools(fn func(sessionID string) []types.Tool) FactoryOption {
 	return func(f *dinoFactory) {
 		f.sessionToolsProvider = fn
@@ -545,6 +555,8 @@ func WithMemoryProvider(p chatstore.Provider) FactoryOption {
 	}
 }
 
+// NewDinoFactory validates cfg, resolves providers and skills, and returns a
+// ready-to-use factory. A nil cfg falls back to DefaultConfig.
 func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 	if cfg == nil {
 		cfg = DefaultConfig()

@@ -34,6 +34,7 @@ type FileAttachment struct {
 	Content []byte
 }
 
+// ToolDefinition is the serializable description of a defined tool.
 type ToolDefinition struct {
 	ID          string
 	Name        string
@@ -42,6 +43,7 @@ type ToolDefinition struct {
 	Metadata    ToolMetadataExt
 }
 
+// ToolMetadataExt is host-facing metadata produced by a tool call.
 type ToolMetadataExt struct {
 	Title       string                 `json:"title,omitempty"`
 	Snapshot    string                 `json:"snapshot,omitempty"`
@@ -51,6 +53,7 @@ type ToolMetadataExt struct {
 	Extra       map[string]interface{} `json:"extra,omitempty"`
 }
 
+// ToolContext is the execution context handed to a ToolExecutor.
 type ToolContext struct {
 	SessionID string
 	MessageID string
@@ -63,12 +66,14 @@ type ToolContext struct {
 	Ask       func(request PermissionRequest) error
 }
 
+// MessageInfo is a flattened view of one conversation message.
 type MessageInfo struct {
 	Role    string
 	Content string
 	Parts   []PartInfo
 }
 
+// PartInfo is a flattened view of one message part.
 type PartInfo struct {
 	Type   string
 	Text   string
@@ -80,6 +85,7 @@ type PartInfo struct {
 	Error  string
 }
 
+// ToolState is the persisted state of one tool call.
 type ToolState struct {
 	Status   string                 `json:"status"`
 	Input    map[string]interface{} `json:"input,omitempty"`
@@ -89,11 +95,13 @@ type ToolState struct {
 	Time     *ToolTime              `json:"time,omitempty"`
 }
 
+// ToolTime holds tool start and end timestamps in Unix milliseconds.
 type ToolTime struct {
 	Start int64 `json:"start"`
 	End   int64 `json:"end,omitempty"`
 }
 
+// ToolResult is what a ToolExecutor returns on success.
 type ToolResult struct {
 	Title       string                 `json:"title"`
 	Metadata    map[string]interface{} `json:"metadata"`
@@ -101,14 +109,17 @@ type ToolResult struct {
 	Attachments []FileAttachment       `json:"attachments,omitempty"`
 }
 
+// ToolExecutor implements a defined tool.
 type ToolExecutor func(args map[string]interface{}, ctx ToolContext) (*ToolResult, error)
 
+// DefinedTool is a host-defined tool: a ToolDefinition plus an executor.
 type DefinedTool struct {
 	definition  *ToolDefinition
 	executor    ToolExecutor
 	paramSchema map[string]interface{}
 }
 
+// NewDefinedTool returns a defined tool with the given identity and executor.
 func NewDefinedTool(id, name, description string, executor ToolExecutor) *DefinedTool {
 	return &DefinedTool{
 		definition: &ToolDefinition{
@@ -199,6 +210,7 @@ func (a *definedToolAdapter) Execute(ctx context.Context, input map[string]inter
 	return a.tool.Execute(ctx, input)
 }
 
+// PermissionRequest asks the host to approve one tool call.
 type PermissionRequest struct {
 	Permission string
 	SessionID  string
@@ -206,6 +218,8 @@ type PermissionRequest struct {
 	Metadata   map[string]interface{}
 }
 
+// DefinedToolFromAgent adapts an agent tool to a DefinedTool. The result has
+// no executor; it describes the tool for serialization only.
 func DefinedToolFromAgent(agentTool types.Tool) *DefinedTool {
 	id := agentTool.Name()
 	if meta := agentTool.Metadata(); meta.SourceNodeName != "" {
@@ -230,6 +244,8 @@ func (t *DefinedTool) ToJSON() (string, error) {
 	return string(data), nil
 }
 
+// DefinedToolFromJSON decodes a tool definition previously emitted by
+// DefinedTool.ToJSON. The result has no executor.
 func DefinedToolFromJSON(jsonStr string) (*DefinedTool, error) {
 	var def ToolDefinition
 	if err := json.Unmarshal([]byte(jsonStr), &def); err != nil {
@@ -264,6 +280,7 @@ type approvalReply struct {
 	reason   string
 }
 
+// ApprovalSender delivers approval requests and decisions to the host.
 type ApprovalSender interface {
 	SendToolApprovalRequest(sessionID, requestID, toolName, arguments string)
 	SendToolApprovalResponse(sessionID, requestID, toolName string, approved bool)
@@ -444,6 +461,7 @@ func (s *ApprovalStore) Clear() {
 	s.pending = make(map[string]chan approvalReply)
 }
 
+// ApprovalTool wraps a tool so dangerous calls require user approval.
 type ApprovalTool struct {
 	inner     types.Tool
 	sessionID string
@@ -451,6 +469,8 @@ type ApprovalTool struct {
 	dangerous map[string]bool
 }
 
+// NewApprovalTool wraps inner; names present in dangerous ask store before
+// running.
 func NewApprovalTool(inner types.Tool, sessionID string, store *ApprovalStore, dangerous map[string]bool) *ApprovalTool {
 	return &ApprovalTool{
 		inner:     inner,
@@ -585,6 +605,8 @@ func collectOutsideAbsPaths(workspace, toolName string, input map[string]interfa
 	return out, nil
 }
 
+// ExternalPathApprovalTool requires approval when a call touches paths
+// outside the workspace and the allowed extra roots.
 type ExternalPathApprovalTool struct {
 	// extraRoots 视同工作区的额外根（如技能目录），只影响「算不算外部」，
 	// 不影响写权限——写仍受各工具自身的路径约束。
@@ -715,12 +737,14 @@ func marshalJSON(v interface{}) (string, error) {
 	return string(data), nil
 }
 
+// ApprovalError is a static approval failure.
 type ApprovalError string
 
 func (e ApprovalError) Error() string {
 	return string(e)
 }
 
+// Approval failure values.
 const (
 	ErrApprovalTimeout      ApprovalError = "approval timeout"
 	ErrApprovalNotAvailable ApprovalError = "approval not available in this context"

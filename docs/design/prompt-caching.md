@@ -429,7 +429,7 @@ if v, ok := choice.GenerationInfo["prompt_tokens_details"]; ok {
 
 以及 `token_usage` map 分支同样处理 `cached_tokens` / `prompt_tokens_details`。OpenAI 侧只做**回填观测**，不注入任何 cache 标记（`cached_tokens` 由 OpenAI 服务端自动判定）。
 
-DeepSeek / Volce 现在统一走 OpenAI-compatible 入口（`agent/llm/langchain`），通过 `BaseURL` + `Model` 选择；它们兼容 OpenAI usage 格式，可复用 `extractUsage` 的 `prompt_tokens_details` 处理。各文件改动点由实现时逐一确认。
+DeepSeek / Volce 现在统一走 OpenAI-compatible 入口（`agent/model/providers/openai`），通过 `BaseURL` + `Model` 选择；它们兼容 OpenAI usage 格式，可复用 `extractUsage` 的 `prompt_tokens_details` 处理。各文件改动点由实现时逐一确认。
 
 ---
 

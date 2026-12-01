@@ -51,6 +51,19 @@ CI additionally runs `govulncheck`.
   compaction, session lifecycle).
 - For parser/protocol code, add a `Fuzz` target when practical.
 
+## Documentation and language
+
+- Public API godoc must be written in English. This includes exported types,
+  functions, constants, and their doc comments in Stable and Beta packages.
+- Implementation comments may mix Chinese and English. Do not mass-translate
+  existing comments: translation churn hides real changes in review.
+- New or edited public API comments must be English even when the surrounding
+  implementation comments are Chinese.
+- After changing `dino/factory`, `dino/client`, or `dino/session`, run
+  `make godoc` (or `go run ./scripts/check-godoc.go -strict`). It lists exported
+  top-level identifiers that lack a doc comment. The target is a local aid, not
+  a CI gate; known intentional gaps belong in the script's exemption list.
+
 ## Layering
 
 `docs/design/package-layout.md` defines L1 `pkg/`, L2 `agent/`, L3 `dino/`, and

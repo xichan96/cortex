@@ -14,26 +14,30 @@ import (
 
 // --- dino/config -----------------------------------------------------------
 
-type Config = config.Config
-type TranscriptConfig = config.TranscriptConfig
-type ToolPipelineConfig = config.ToolPipelineConfig
-type HomeConfig = config.HomeConfig
-type TraceConfig = config.TraceConfig
-type MemoryConfig = config.MemoryConfig
-type PromptCachingConfig = config.PromptCachingConfig
-type MemLongTermConfig = config.MemLongTermConfig
-type PlannerModeConfig = config.PlannerModeConfig
-type ProviderConfig = config.ProviderConfig
-type SkillsConfig = config.SkillsConfig
-type ToolConfig = config.ToolConfig
-type LoopDetectionConfig = config.LoopDetectionConfig
-type MCPConfig = config.MCPConfig
-type MCPServerConfig = config.MCPServerConfig
-type OAuthConfig = config.OAuthConfig
-type BudgetConfig = config.BudgetConfig
-type LLMProviderFactory = config.LLMProviderFactory
-type ProviderError = config.ProviderError
+// Configuration aliases re-exported from dino/config.
+type (
+	Config              = config.Config
+	TranscriptConfig    = config.TranscriptConfig
+	ToolPipelineConfig  = config.ToolPipelineConfig
+	HomeConfig          = config.HomeConfig
+	TraceConfig         = config.TraceConfig
+	MemoryConfig        = config.MemoryConfig
+	PromptCachingConfig = config.PromptCachingConfig
+	MemLongTermConfig   = config.MemLongTermConfig
+	PlannerModeConfig   = config.PlannerModeConfig
+	ProviderConfig      = config.ProviderConfig
+	SkillsConfig        = config.SkillsConfig
+	ToolConfig          = config.ToolConfig
+	LoopDetectionConfig = config.LoopDetectionConfig
+	MCPConfig           = config.MCPConfig
+	MCPServerConfig     = config.MCPServerConfig
+	OAuthConfig         = config.OAuthConfig
+	BudgetConfig        = config.BudgetConfig
+	LLMProviderFactory  = config.LLMProviderFactory
+	ProviderError       = config.ProviderError
+)
 
+// Configuration constant aliases re-exported from dino/config.
 const (
 	AnthropicProviderType = config.AnthropicProviderType
 	OpenAIProviderType    = config.OpenAIProviderType
@@ -44,6 +48,7 @@ const (
 	ErrProviderNotFound = config.ErrProviderNotFound
 )
 
+// Configuration function aliases re-exported from dino/config.
 var (
 	DefaultConfig             = config.DefaultConfig
 	CloneConfig               = config.CloneConfig
@@ -60,9 +65,13 @@ var (
 
 // --- home discovery (internal/homecfg) --------------------------------------
 
-type Resource = homecfg.Resource
-type HomeResources = homecfg.HomeResources
+// Agent-home resource aliases re-exported from internal/homecfg.
+type (
+	Resource      = homecfg.Resource
+	HomeResources = homecfg.HomeResources
+)
 
+// Resource scope constants re-exported from internal/homecfg.
 const (
 	ResourceScopeUser    = homecfg.ResourceScopeUser
 	ResourceScopeProject = homecfg.ResourceScopeProject
@@ -70,9 +79,13 @@ const (
 
 // --- dino/policy -----------------------------------------------------------
 
-type CommandPolicy = policy.CommandPolicy
-type CommandDecision = policy.CommandDecision
+// Command policy aliases re-exported from dino/policy.
+type (
+	CommandPolicy   = policy.CommandPolicy
+	CommandDecision = policy.CommandDecision
+)
 
+// Command decision constants re-exported from dino/policy.
 const (
 	CommandAllow = policy.CommandAllow
 	CommandAsk   = policy.CommandAsk
@@ -88,36 +101,40 @@ var (
 
 // --- dino/client -----------------------------------------------------------
 
-type Session = client.Session
-type SessionOption = client.SessionOption
-type Event = client.Event
-type EventType = client.EventType
-type EventSource = client.EventSource
-type Usage = client.Usage
-type Observer = client.Observer
-type ObserverFunc = client.ObserverFunc
-type OutputObserver = client.OutputObserver
-type ExecuteResponse = client.ExecuteResponse
-type ToolCallInfo = client.ToolCallInfo
-type Plan = client.Plan
-type PlanStep = client.PlanStep
-type StreamEvent = client.StreamEvent
-type Skill = client.Skill
-type StreamEventSender = client.StreamEventSender
-type DinoFactory = client.DinoFactory
-type Client = client.Client
-type ClientOption = client.ClientOption
-type ClientSession = client.ClientSession
-type SessionLister = client.SessionLister
-type EventHandler = client.EventHandler
-type HandlerBuilder = client.HandlerBuilder
-type BusEvent = client.BusEvent
-type Bus = client.Bus
-type TurnObservation = client.TurnObservation
-type TurnCanceledError = client.TurnCanceledError
-type TurnSessionClosedError = client.TurnSessionClosedError
-type SessionRuntime = client.SessionRuntime
+// Client and session type aliases re-exported from dino/client.
+type (
+	Session                = client.Session
+	SessionOption          = client.SessionOption
+	Event                  = client.Event
+	EventType              = client.EventType
+	EventSource            = client.EventSource
+	Usage                  = client.Usage
+	Observer               = client.Observer
+	ObserverFunc           = client.ObserverFunc
+	OutputObserver         = client.OutputObserver
+	ExecuteResponse        = client.ExecuteResponse
+	ToolCallInfo           = client.ToolCallInfo
+	Plan                   = client.Plan
+	PlanStep               = client.PlanStep
+	StreamEvent            = client.StreamEvent
+	Skill                  = client.Skill
+	StreamEventSender      = client.StreamEventSender
+	DinoFactory            = client.DinoFactory
+	Client                 = client.Client
+	ClientOption           = client.ClientOption
+	ClientSession          = client.ClientSession
+	SessionLister          = client.SessionLister
+	EventHandler           = client.EventHandler
+	HandlerBuilder         = client.HandlerBuilder
+	BusEvent               = client.BusEvent
+	Bus                    = client.Bus
+	TurnObservation        = client.TurnObservation
+	TurnCanceledError      = client.TurnCanceledError
+	TurnSessionClosedError = client.TurnSessionClosedError
+	SessionRuntime         = client.SessionRuntime
+)
 
+// Bus event constants re-exported from dino/client.
 const (
 	EventTypeMessage    = client.EventTypeMessage
 	EventTypeThinking   = client.EventTypeThinking
@@ -167,6 +184,7 @@ const (
 	EventPermissionReply = client.EventPermissionReply
 )
 
+// Client constructor and bus function aliases re-exported from dino/client.
 var (
 	WithInputBufferSize     = client.WithInputBufferSize
 	WithOutputBufferSize    = client.WithOutputBufferSize

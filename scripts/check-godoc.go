@@ -1,0 +1,174 @@
+// check-godoc reports exported top-level identifiers that have no godoc
+// comment. It is a lightweight, dependency-free AST scan intended for the
+// Beta public layers (dino/factory, dino/client, dino/session by default).
+//
+// Usage:
+//
+//	go run scripts/check-godoc.go [-strict] [pkg...]
+//
+// Exemptions live below in exemptIdentifiers. The tool is not wired into CI;
+// `make godoc` runs it so documentation drift stays visible.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// defaultPackages are the Beta API layers this check guards.
+var defaultPackages = []string{
+	"dino/factory",
+	"dino/client",
+	"dino/session",
+}
+
+// exemptIdentifiers lists exported identifiers that intentionally carry no
+// godoc. Keys are "<dir>.<name>". Keep this list short and justify each entry.
+var exemptIdentifiers = map[string]string{}
+
+// missingDoc is one undocumented exported identifier.
+type missingDoc struct {
+	Pos  token.Position
+	Name string
+	Kind string
+}
+
+// scanPackage reports exported top-level identifiers in dir that lack a doc
+// comment. It excludes test files and generated files.
+func scanPackage(dir string) ([]missingDoc, error) {
+	fset := token.NewFileSet()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	var missing []missingDoc
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		file, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
+		if err != nil {
+			return nil, fmt.Errorf("parse %s: %w", path, err)
+		}
+		if ast.IsGenerated(file) {
+			continue
+		}
+		for _, ident := range undocumentedTopLevel(file) {
+			kind := "ident"
+			if ident.Obj != nil {
+				kind = ident.Obj.Kind.String()
+			}
+			missing = append(missing, missingDoc{
+				Pos:  fset.Position(ident.Pos()),
+				Name: ident.Name,
+				Kind: kind,
+			})
+		}
+	}
+	return missing, nil
+}
+
+// undocumentedTopLevel returns exported top-level identifiers in file whose
+// declarations have no doc comment. A doc on a var/const/type block counts
+// for every name in the block unless a spec overrides it.
+func undocumentedTopLevel(file *ast.File) []*ast.Ident {
+	var missing []*ast.Ident
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if d.Recv != nil || !d.Name.IsExported() || hasDoc(d.Doc) {
+				continue
+			}
+			missing = append(missing, d.Name)
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				doc := d.Doc
+				var names []*ast.Ident
+				switch s := spec.(type) {
+				case *ast.TypeSpec:
+					names = append(names, s.Name)
+					if s.Doc != nil {
+						doc = s.Doc
+					}
+				case *ast.ValueSpec:
+					names = append(names, s.Names...)
+					if s.Doc != nil {
+						doc = s.Doc
+					}
+				default:
+					continue
+				}
+				if hasDoc(doc) {
+					continue
+				}
+				for _, n := range names {
+					if n.IsExported() {
+						missing = append(missing, n)
+					}
+				}
+			}
+		}
+	}
+	return missing
+}
+
+func hasDoc(doc *ast.CommentGroup) bool {
+	return doc != nil && len(doc.List) > 0 && strings.TrimSpace(doc.Text()) != ""
+}
+
+// filterExempt drops entries listed in exemptIdentifiers for pkg.
+func filterExempt(pkg string, missing []missingDoc) (kept []missingDoc, exempted int) {
+	for _, m := range missing {
+		if _, ok := exemptIdentifiers[pkg+"."+m.Name]; ok {
+			exempted++
+			continue
+		}
+		kept = append(kept, m)
+	}
+	return kept, exempted
+}
+
+func main() {
+	strict := flag.Bool("strict", false, "exit non-zero when undocumented identifiers remain")
+	flag.Parse()
+
+	pkgs := flag.Args()
+	if len(pkgs) == 0 {
+		pkgs = defaultPackages
+	}
+
+	total := 0
+	exempted := 0
+	for _, pkg := range pkgs {
+		missing, err := scanPackage(pkg)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "check-godoc: %v\n", err)
+			os.Exit(2)
+		}
+		reported, skipped := filterExempt(pkg, missing)
+		exempted += skipped
+		sort.Slice(reported, func(i, j int) bool {
+			return reported[i].Pos.String() < reported[j].Pos.String()
+		})
+		for _, m := range reported {
+			fmt.Printf("%s: %s %s: missing doc comment\n", m.Pos, m.Kind, m.Name)
+		}
+		fmt.Printf("%s: %d undocumented (exempt %d)\n", pkg, len(reported), skipped)
+		total += len(reported)
+	}
+
+	fmt.Printf("total undocumented top-level identifiers: %d\n", total)
+	if *strict && total > 0 {
+		os.Exit(1)
+	}
+}

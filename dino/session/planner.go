@@ -11,14 +11,17 @@ import (
 	"github.com/xichan96/cortex/agent/types"
 )
 
+// PlanMode controls whether a plan may run without explicit approval.
 type PlanMode string
 
+// Supported plan modes.
 const (
 	PlanModeAuto  PlanMode = "auto"
 	PlanModeAsk   PlanMode = "ask"
 	PlanModeNever PlanMode = "never"
 )
 
+// PlannerHelper asks the model to produce a tool plan and gates it on approval.
 type PlannerHelper struct {
 	enabled       bool
 	prompt        string
@@ -30,11 +33,14 @@ type PlannerHelper struct {
 	planThreshold int
 }
 
+// PlanApproval is a decision delivered to a waiting planner.
 type PlanApproval struct {
 	Approved bool
 	Plan     *Plan
 }
 
+// NewPlannerHelper returns a helper starting in PlanModeAsk with a 5-minute
+// approval timeout. A nil llmProvider disables planning.
 func NewPlannerHelper(enabled bool, prompt string, autoApprove bool, llmProvider types.LLMProvider, toolSchemas []map[string]interface{}) *PlannerHelper {
 	return &PlannerHelper{
 		enabled:       enabled,

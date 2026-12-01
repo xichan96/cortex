@@ -509,7 +509,7 @@ type CompactionOptions struct {
 
 - `agent/engine/compaction_test.go`：T1（disabled==legacy 回归）、T2（三段式 head/summary/tail）、T3（预算不超，多组合）、T4（摘要超预算降级）、T5（锚点挤压尾部）、B1 降级（nil generator）、T7 扩展（tool 配对缺口，评审 REC-2）、T8（缓存前缀跨调用稳定）、T9/T10（prepareMessages 尾部注入 + 预算）、空 history 摘要保留。
 - `dino/dino_test.go`：`TestDinoFactory_CompactionPrefixWiring`（配置映射 + 闭包注入）、`TestDinoFactory_CompactionPrefixOff`（默认关闭零注入）。
-- 验证：`go build ./...` + `go test ./agent/engine/... ./dino/... ./agent/types/... ./agent/providers/... ./agent/llm/...` 全绿。（`pkg/xcron` 的 `TestScheduler_MaxConcurrent` 是与本任务无关的既有 timing 型 flaky，隔离运行可过。）
+- 验证：`go build ./...` + `go test ./agent/engine/... ./dino/... ./agent/types/... ./agent/providers/... ./agent/model/providers/...` 全绿。（`pkg/xcron` 的 `TestScheduler_MaxConcurrent` 是与本任务无关的既有 timing 型 flaky，隔离运行可过。）
 
 ### 12.4 遗留
 

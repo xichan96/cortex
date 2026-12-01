@@ -5,6 +5,7 @@ import (
 	"time"
 )
 
+// Message is a stored conversation message: a role plus typed parts.
 type Message struct {
 	ID       string           `json:"id"`
 	Role     MessageRole      `json:"role"`
@@ -12,13 +13,17 @@ type Message struct {
 	Metadata *MessageMetadata `json:"metadata,omitempty"`
 }
 
+// MessageRole identifies the author of a Message.
 type MessageRole string
 
+// Message roles.
 const (
 	RoleUser      MessageRole = "user"
 	RoleAssistant MessageRole = "assistant"
 )
 
+// MessageMetadata carries per-message bookkeeping such as timing, usage, and
+// tool state.
 type MessageMetadata struct {
 	Time      MessageTime         `json:"time"`
 	Error     *MessageError       `json:"error,omitempty"`
@@ -28,16 +33,19 @@ type MessageMetadata struct {
 	Snapshot  string              `json:"snapshot,omitempty"`
 }
 
+// MessageTime holds creation and completion timestamps in Unix milliseconds.
 type MessageTime struct {
 	Created   int64 `json:"created"`
 	Completed int64 `json:"completed,omitempty"`
 }
 
+// MessageError records the error that terminated a message.
 type MessageError struct {
 	Name    string `json:"name"`
 	Message string `json:"message"`
 }
 
+// ToolMeta stores display and timing metadata for one tool call.
 type ToolMeta struct {
 	Title    string                 `json:"title"`
 	Snapshot string                 `json:"snapshot,omitempty"`
@@ -45,11 +53,14 @@ type ToolMeta struct {
 	Extra    map[string]interface{} `json:"extra,omitempty"`
 }
 
+// ToolMetaTime holds tool start and end timestamps in Unix milliseconds.
 type ToolMetaTime struct {
 	Start int64 `json:"start"`
 	End   int64 `json:"end,omitempty"`
 }
 
+// AssistantMeta records which model produced an assistant message and what it
+// cost.
 type AssistantMeta struct {
 	System   []string      `json:"system"`
 	ModelID  string        `json:"model_id"`
@@ -60,11 +71,13 @@ type AssistantMeta struct {
 	Tokens   TokenInfo     `json:"tokens"`
 }
 
+// AssistantPath records the workspace paths the assistant ran in.
 type AssistantPath struct {
 	CWD  string `json:"cwd"`
 	Root string `json:"root"`
 }
 
+// TokenInfo is the token usage breakdown for one message.
 type TokenInfo struct {
 	Input     int        `json:"input"`
 	Output    int        `json:"output"`
@@ -72,15 +85,19 @@ type TokenInfo struct {
 	Cache     TokenCache `json:"cache"`
 }
 
+// TokenCache is the prompt-cache read/write token split.
 type TokenCache struct {
 	Read  int `json:"read"`
 	Write int `json:"write"`
 }
 
+// Part is one content block of a Message. The interface is closed: only the
+// part types declared in this package implement it.
 type Part interface {
 	isPart()
 }
 
+// TextPart is a plain text block.
 type TextPart struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
@@ -88,6 +105,7 @@ type TextPart struct {
 
 func (p TextPart) isPart() {}
 
+// ReasoningPart is a model reasoning block.
 type ReasoningPart struct {
 	Type             string                 `json:"type"`
 	Text             string                 `json:"text"`
@@ -96,6 +114,7 @@ type ReasoningPart struct {
 
 func (p ReasoningPart) isPart() {}
 
+// ToolInvocationPart is a tool call block.
 type ToolInvocationPart struct {
 	Type           string         `json:"type"`
 	ToolInvocation ToolInvocation `json:"tool_invocation"`
@@ -103,6 +122,7 @@ type ToolInvocationPart struct {
 
 func (p ToolInvocationPart) isPart() {}
 
+// SourceURLPart is a citation to an external URL.
 type SourceURLPart struct {
 	Type             string                 `json:"type"`
 	SourceID         string                 `json:"source_id"`
@@ -113,6 +133,7 @@ type SourceURLPart struct {
 
 func (p SourceURLPart) isPart() {}
 
+// FilePart is an attached file reference.
 type FilePart struct {
 	Type      string `json:"type"`
 	MediaType string `json:"media_type"`
@@ -122,12 +143,14 @@ type FilePart struct {
 
 func (p FilePart) isPart() {}
 
+// StepStartPart marks the start of one agent step.
 type StepStartPart struct {
 	Type string `json:"type"`
 }
 
 func (p StepStartPart) isPart() {}
 
+// ToolInvocation is the payload of a ToolInvocationPart.
 type ToolInvocation struct {
 	State      ToolInvocationState    `json:"state"`
 	Step       int                    `json:"step,omitempty"`
@@ -137,14 +160,17 @@ type ToolInvocation struct {
 	Result     string                 `json:"result,omitempty"`
 }
 
+// ToolInvocationState is the lifecycle state of a tool invocation.
 type ToolInvocationState string
 
+// Tool invocation states.
 const (
 	ToolStateCall        ToolInvocationState = "call"
 	ToolStatePartialCall ToolInvocationState = "partial-call"
 	ToolStateResult      ToolInvocationState = "result"
 )
 
+// NewMessage returns an empty message with creation time set to now.
 func NewMessage(id string, role MessageRole, sessionID string) *Message {
 	return &Message{
 		ID:    id,

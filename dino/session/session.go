@@ -22,10 +22,13 @@ import (
 	dinoQueue "github.com/xichan96/cortex/dino/queue"
 )
 
+// Budget is the per-session execution budget consulted before each turn.
 type Budget interface {
 	CanExecute(sessionID string) bool
 }
 
+// Config holds per-session buffering, queueing, planning, and question
+// options. Obtain a populated value from DefaultConfig or the factory.
 type Config struct {
 	InputBufferSize    int
 	OutputBufferSize   int
@@ -51,6 +54,7 @@ type Config struct {
 	QuestionTimeout time.Duration
 }
 
+// DefaultConfig returns the default session configuration.
 func DefaultConfig() *Config {
 	return &Config{
 		InputBufferSize:    64,
@@ -64,14 +68,17 @@ func DefaultConfig() *Config {
 	}
 }
 
+// Option mutates a Config during session construction.
 type Option func(*Config)
 
+// WithInputBufferSize sets the capacity of the session input channel.
 func WithInputBufferSize(size int) Option {
 	return func(c *Config) {
 		c.InputBufferSize = size
 	}
 }
 
+// WithOutputBufferSize sets the capacity of the session output channel.
 func WithOutputBufferSize(size int) Option {
 	return func(c *Config) {
 		c.OutputBufferSize = size
@@ -87,6 +94,8 @@ func WithExtraSystemPrompt(prompt string) Option {
 	}
 }
 
+// WithQueueEnabled turns on the turn queue with the given size and pending
+// limit.
 func WithQueueEnabled(maxSize, maxPending int) Option {
 	return func(c *Config) {
 		c.EnableQueue = true
@@ -95,6 +104,8 @@ func WithQueueEnabled(maxSize, maxPending int) Option {
 	}
 }
 
+// WithPlannerEnabled configures the planner prompt and whether plans run
+// without explicit host approval.
 func WithPlannerEnabled(enabled bool, prompt string, autoApprove bool) Option {
 	return func(c *Config) {
 		c.PlannerEnabled = enabled
@@ -121,6 +132,8 @@ func WithQuestionBlocking(enabled bool, timeout time.Duration) Option {
 	}
 }
 
+// SessionFactory is the slice of factory state a session needs for loop and
+// token accounting.
 type SessionFactory interface {
 	RecordLoop(sessionID string, action agentutils.LoopDetectAction)
 	RecordTokens(ctx context.Context, sessionID string, tokens int)
@@ -131,6 +144,8 @@ type budgetChecker interface {
 	CanExecute(sessionID string) bool
 }
 
+// Session wires an agent engine to an input/output event loop. Create one
+// through the factory or NewSession; call Close when finished.
 type Session struct {
 	id      string
 	input   chan interface{}
@@ -177,10 +192,12 @@ const (
 	sessionBackgroundTimeout  = shell.DefaultBackgroundCloseTimeout
 )
 
+// Observer receives session events synchronously from the session loop.
 type Observer interface {
 	OnEvent(event *Event)
 }
 
+// ObserverFunc adapts a function to the Observer interface.
 type ObserverFunc func(event *Event)
 
 func (f ObserverFunc) OnEvent(event *Event) {
@@ -192,6 +209,8 @@ func (f ObserverFunc) OnEvent(event *Event) {
 // ranging Session.Output() so slow consumers do not block emit.
 type OutputObserver = Observer
 
+// NewSession builds a session around agent. A nil cfg falls back to
+// DefaultConfig, and a nil wake source disables wake injection.
 func NewSession(id string, agent *engine.AgentEngine, factory SessionFactory, ctx context.Context, cfg *Config, planner *PlannerHelper, budget interface{ CanExecute(sessionID string) bool }, wake WakeSource) *Session {
 	// Every session owns its background-shell manager. The factory may inject
 	// one through ctx (so it can also clean up on Shutdown); otherwise create a
@@ -1109,6 +1128,7 @@ func (s *Session) ApprovePlan(approved bool) {
 	}
 }
 
+// ExecuteResponse is the aggregated result of a one-shot Execute call.
 type ExecuteResponse struct {
 	SessionID string
 	Content   string
@@ -1117,6 +1137,7 @@ type ExecuteResponse struct {
 	Error     error
 }
 
+// ToolCallInfo describes one tool invocation inside ExecuteResponse.
 type ToolCallInfo struct {
 	ID    string
 	Name  string
