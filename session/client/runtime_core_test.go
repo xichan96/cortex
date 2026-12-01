@@ -10,9 +10,9 @@ import (
 
 	"github.com/xichan96/cortex/agent/engine"
 	agentproviders "github.com/xichan96/cortex/agent/memory/providers"
-	agentruntime "github.com/xichan96/cortex/agent/runtime"
 	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/session"
+	"github.com/xichan96/cortex/session/runtime"
 )
 
 // newInertSession builds a real session session with no agent and no started run
@@ -41,19 +41,19 @@ func newDetachedClientSession(t *testing.T, id string, buf int) *ClientSession {
 
 type runtimeRecorder struct {
 	mu     sync.Mutex
-	events []agentruntime.Event
+	events []sessionruntime.Event
 }
 
-func (r *runtimeRecorder) record(ev agentruntime.Event) {
+func (r *runtimeRecorder) record(ev sessionruntime.Event) {
 	r.mu.Lock()
 	r.events = append(r.events, ev)
 	r.mu.Unlock()
 }
 
-func (r *runtimeRecorder) snapshot() []agentruntime.Event {
+func (r *runtimeRecorder) snapshot() []sessionruntime.Event {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]agentruntime.Event(nil), r.events...)
+	return append([]sessionruntime.Event(nil), r.events...)
 }
 
 func waitCond(t *testing.T, cond func() bool) {
@@ -86,15 +86,15 @@ func TestSessionRuntimePromptLifecycle(t *testing.T) {
 	unsub := rt.Subscribe(rec.record)
 	defer unsub()
 
-	disposition, err := rt.Prompt(context.Background(), agentruntime.PromptInput{
+	disposition, err := rt.Prompt(context.Background(), sessionruntime.PromptInput{
 		Text: "hi",
-		Images: []agentruntime.Image{
+		Images: []sessionruntime.Image{
 			{Data: []byte("png"), MIMEType: "image/png"},
 			{URL: "https://example.com/x.png", Detail: "auto"},
 			{},
 		},
 	})
-	if err != nil || disposition != agentruntime.DispositionStarted {
+	if err != nil || disposition != sessionruntime.DispositionStarted {
 		t.Fatalf("Prompt = (%q, %v)", disposition, err)
 	}
 	var input types.AgentInput
@@ -129,20 +129,20 @@ func TestSessionRuntimePromptLifecycle(t *testing.T) {
 
 	var starts, messageStarts, updates, toolStarts, toolEnds int
 	var finalText string
-	var endPayload agentruntime.AgentEndPayload
+	var endPayload sessionruntime.AgentEndPayload
 	for _, ev := range rec.snapshot() {
 		switch ev.Type {
-		case agentruntime.EventAgentStart:
+		case sessionruntime.EventAgentStart:
 			starts++
-		case agentruntime.EventMessageStart:
+		case sessionruntime.EventMessageStart:
 			messageStarts++
-		case agentruntime.EventMessageUpdate:
+		case sessionruntime.EventMessageUpdate:
 			updates++
-		case agentruntime.EventToolExecutionStart:
+		case sessionruntime.EventToolExecutionStart:
 			toolStarts++
-		case agentruntime.EventToolExecutionEnd:
+		case sessionruntime.EventToolExecutionEnd:
 			toolEnds++
-		case agentruntime.EventAgentEnd:
+		case sessionruntime.EventAgentEnd:
 			if err := json.Unmarshal(ev.Payload, &endPayload); err != nil {
 				t.Fatalf("unmarshal agent end: %v", err)
 			}
@@ -162,7 +162,7 @@ func TestSessionRuntimePromptLifecycle(t *testing.T) {
 	}
 
 	// A session without an agent has no memory provider: Entries is empty.
-	res, err := rt.Entries(context.Background(), agentruntime.EntryQuery{})
+	res, err := rt.Entries(context.Background(), sessionruntime.EntryQuery{})
 	if err != nil || len(res.Entries) != 0 {
 		t.Fatalf("Entries = (%+v, %v)", res, err)
 	}
@@ -174,16 +174,16 @@ func TestSessionRuntimeBusySteerFollowUp(t *testing.T) {
 	t.Cleanup(func() { _ = rt.Close(context.Background()) })
 	ctx := context.Background()
 
-	if _, err := rt.Prompt(ctx, agentruntime.PromptInput{Text: "first"}); err != nil {
+	if _, err := rt.Prompt(ctx, sessionruntime.PromptInput{Text: "first"}); err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}
-	if _, err := rt.Prompt(ctx, agentruntime.PromptInput{Text: "again"}); !errors.Is(err, agentruntime.ErrBusy) {
+	if _, err := rt.Prompt(ctx, sessionruntime.PromptInput{Text: "again"}); !errors.Is(err, sessionruntime.ErrBusy) {
 		t.Fatalf("busy prompt err = %v", err)
 	}
-	if d, err := rt.Prompt(ctx, agentruntime.PromptInput{Text: "steer", StreamingBehavior: agentruntime.BehaviorSteer}); err != nil || d != agentruntime.DispositionQueued {
+	if d, err := rt.Prompt(ctx, sessionruntime.PromptInput{Text: "steer", StreamingBehavior: sessionruntime.BehaviorSteer}); err != nil || d != sessionruntime.DispositionQueued {
 		t.Fatalf("steer = (%q, %v)", d, err)
 	}
-	if d, err := rt.Prompt(ctx, agentruntime.PromptInput{Text: "follow", StreamingBehavior: agentruntime.BehaviorFollowUp}); err != nil || d != agentruntime.DispositionQueued {
+	if d, err := rt.Prompt(ctx, sessionruntime.PromptInput{Text: "follow", StreamingBehavior: sessionruntime.BehaviorFollowUp}); err != nil || d != sessionruntime.DispositionQueued {
 		t.Fatalf("follow-up = (%q, %v)", d, err)
 	}
 	if rt.State().IsStreaming != true {
@@ -214,7 +214,7 @@ func TestSessionRuntimeAbortContext(t *testing.T) {
 	rt := NewSessionRuntime(cs)
 	t.Cleanup(func() { _ = rt.Close(context.Background()) })
 
-	if _, err := rt.Prompt(context.Background(), agentruntime.PromptInput{Text: "go"}); err != nil {
+	if _, err := rt.Prompt(context.Background(), sessionruntime.PromptInput{Text: "go"}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -235,7 +235,7 @@ func TestSessionRuntimeErrorAndEmptyEvents(t *testing.T) {
 	unsub := rt.Subscribe(rec.record)
 	defer unsub()
 
-	if _, err := rt.Prompt(context.Background(), agentruntime.PromptInput{Text: "go"}); err != nil {
+	if _, err := rt.Prompt(context.Background(), sessionruntime.PromptInput{Text: "go"}); err != nil {
 		t.Fatal(err)
 	}
 	cs.outputChan <- nil
@@ -248,12 +248,12 @@ func TestSessionRuntimeErrorAndEmptyEvents(t *testing.T) {
 		t.Fatalf("state error = %q", got)
 	}
 	var sawUpdate bool
-	var endPayload agentruntime.AgentEndPayload
+	var endPayload sessionruntime.AgentEndPayload
 	for _, ev := range rec.snapshot() {
-		if ev.Type == agentruntime.EventMessageUpdate {
+		if ev.Type == sessionruntime.EventMessageUpdate {
 			sawUpdate = true
 		}
-		if ev.Type == agentruntime.EventAgentEnd {
+		if ev.Type == sessionruntime.EventAgentEnd {
 			if err := json.Unmarshal(ev.Payload, &endPayload); err != nil {
 				t.Fatal(err)
 			}
@@ -267,7 +267,7 @@ func TestSessionRuntimeErrorAndEmptyEvents(t *testing.T) {
 	}
 
 	// A new prompt after settling starts a fresh round.
-	if d, err := rt.Prompt(context.Background(), agentruntime.PromptInput{Text: "again"}); err != nil || d != agentruntime.DispositionStarted {
+	if d, err := rt.Prompt(context.Background(), sessionruntime.PromptInput{Text: "again"}); err != nil || d != sessionruntime.DispositionStarted {
 		t.Fatalf("second prompt = (%q, %v)", d, err)
 	}
 	cs.outputChan <- &Event{Type: EventTypeDone}
@@ -304,7 +304,7 @@ func TestSessionRuntimeEntriesFromMemory(t *testing.T) {
 	rt := NewSessionRuntime(cs)
 	t.Cleanup(func() { _ = rt.Close(ctx) })
 
-	res, err := rt.Entries(ctx, agentruntime.EntryQuery{})
+	res, err := rt.Entries(ctx, sessionruntime.EntryQuery{})
 	if err != nil || len(res.Entries) != 2 {
 		t.Fatalf("Entries = (%+v, %v)", res, err)
 	}
@@ -312,15 +312,15 @@ func TestSessionRuntimeEntriesFromMemory(t *testing.T) {
 		t.Fatalf("first entry = %+v", res.Entries[0])
 	}
 
-	since, err := rt.Entries(ctx, agentruntime.EntryQuery{Since: "msg-1"})
+	since, err := rt.Entries(ctx, sessionruntime.EntryQuery{Since: "msg-1"})
 	if err != nil || len(since.Entries) != 1 || since.Entries[0].ID != "msg-2" {
 		t.Fatalf("since = (%+v, %v)", since, err)
 	}
-	limited, err := rt.Entries(ctx, agentruntime.EntryQuery{Limit: 1})
+	limited, err := rt.Entries(ctx, sessionruntime.EntryQuery{Limit: 1})
 	if err != nil || len(limited.Entries) != 1 || limited.Entries[0].Message.Text != "two" {
 		t.Fatalf("limit = (%+v, %v)", limited, err)
 	}
-	unknown, err := rt.Entries(ctx, agentruntime.EntryQuery{Since: "missing"})
+	unknown, err := rt.Entries(ctx, sessionruntime.EntryQuery{Since: "missing"})
 	if err != nil || len(unknown.Entries) != 2 {
 		t.Fatalf("unknown cursor = (%+v, %v)", unknown, err)
 	}
@@ -330,7 +330,7 @@ func TestImagesToParts(t *testing.T) {
 	if got := imagesToParts(nil); got != nil {
 		t.Fatalf("nil images = %+v", got)
 	}
-	parts := imagesToParts([]agentruntime.Image{
+	parts := imagesToParts([]sessionruntime.Image{
 		{Data: []byte("d"), MIMEType: "image/png"},
 		{URL: "https://x", Detail: "high"},
 		{},
@@ -380,7 +380,7 @@ func TestSessionRuntimeCloseAndReopen(t *testing.T) {
 	if err := rt.Close(context.Background()); err != nil {
 		t.Fatalf("second Close: %v", err)
 	}
-	if _, err := rt.Prompt(context.Background(), agentruntime.PromptInput{Text: "late"}); !errors.Is(err, agentruntime.ErrClosed) {
+	if _, err := rt.Prompt(context.Background(), sessionruntime.PromptInput{Text: "late"}); !errors.Is(err, sessionruntime.ErrClosed) {
 		t.Fatalf("prompt after close = %v", err)
 	}
 }

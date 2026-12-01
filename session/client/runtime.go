@@ -7,19 +7,20 @@ import (
 	"sync"
 	"time"
 
-	"github.com/xichan96/cortex/agent/runtime"
 	"github.com/xichan96/cortex/agent/types"
 	sessionQueue "github.com/xichan96/cortex/session/queue"
+	"github.com/xichan96/cortex/session/runtime"
 )
 
 // SessionRuntime adapts a session ClientSession to the transport-neutral
-// agent/runtime.Runtime interface. It owns one session and translates the
+// sessionruntime.Runtime contract. It owns one session and translates the
 // session's event stream into runtime events.
 //
-// This is the bridge used by gateway/CLI transports: the transports speak
-// runtime.Runtime, while existing session sessions keep their current execution
-// path. Queue delivery is best-effort (session's Session.Enqueue), and Entries is
-// backed by the session's MemoryProvider until live transcripts are wired.
+// This is the bridge used by transports: the transports speak
+// sessionruntime.Runtime, while existing session sessions keep their current
+// execution path. Queue delivery is best-effort (session's Session.Enqueue),
+// and Entries is backed by the session's MemoryProvider until live transcripts
+// are wired.
 type SessionRuntime struct {
 	cs *ClientSession
 
@@ -29,7 +30,7 @@ type SessionRuntime struct {
 	settled  chan struct{}
 	settleOK bool
 	seq      int64
-	subs     map[uint64]func(runtime.Event)
+	subs     map[uint64]func(sessionruntime.Event)
 	nextSub  uint64
 
 	messageStarted bool
@@ -42,7 +43,7 @@ type SessionRuntime struct {
 func NewSessionRuntime(cs *ClientSession) *SessionRuntime {
 	a := &SessionRuntime{
 		cs:   cs,
-		subs: make(map[uint64]func(runtime.Event)),
+		subs: make(map[uint64]func(sessionruntime.Event)),
 		seq:  0,
 		settled: func() chan struct{} {
 			ch := make(chan struct{})
@@ -56,7 +57,7 @@ func NewSessionRuntime(cs *ClientSession) *SessionRuntime {
 }
 
 // Compile-time check.
-var _ runtime.Runtime = (*SessionRuntime)(nil)
+var _ sessionruntime.Runtime = (*SessionRuntime)(nil)
 
 func (a *SessionRuntime) loop() {
 	for ev := range a.cs.Output() {
@@ -78,12 +79,12 @@ func (a *SessionRuntime) handle(ev *Event) {
 		text := ev.Content
 		a.mu.Unlock()
 		if !started {
-			a.emit(runtime.EventMessageStart, runtime.MessagePayload{
-				Message: runtime.Message{Role: "assistant"},
+			a.emit(sessionruntime.EventMessageStart, sessionruntime.MessagePayload{
+				Message: sessionruntime.Message{Role: "assistant"},
 			})
 		}
 		if text != "" {
-			a.emit(runtime.EventMessageUpdate, runtime.MessageUpdatePayload{
+			a.emit(sessionruntime.EventMessageUpdate, sessionruntime.MessageUpdatePayload{
 				Role:         "assistant",
 				ContentIndex: 0,
 				Delta:        text,
@@ -93,7 +94,7 @@ func (a *SessionRuntime) handle(ev *Event) {
 		if ev.Thinking == "" {
 			return
 		}
-		a.emit(runtime.EventMessageUpdate, runtime.MessageUpdatePayload{
+		a.emit(sessionruntime.EventMessageUpdate, sessionruntime.MessageUpdatePayload{
 			Role:         "assistant",
 			ContentIndex: 1,
 			Delta:        ev.Thinking,
@@ -103,7 +104,7 @@ func (a *SessionRuntime) handle(ev *Event) {
 		a.pendingTools++
 		a.mu.Unlock()
 		args, _ := json.Marshal(ev.ToolInput)
-		a.emit(runtime.EventToolExecutionStart, runtime.ToolExecutionStartPayload{
+		a.emit(sessionruntime.EventToolExecutionStart, sessionruntime.ToolExecutionStartPayload{
 			ToolCallID: ev.ToolCallID,
 			ToolName:   ev.ToolName,
 			Args:       args,
@@ -115,7 +116,7 @@ func (a *SessionRuntime) handle(ev *Event) {
 		}
 		a.mu.Unlock()
 		result, _ := json.Marshal(ev.ToolOutput)
-		a.emit(runtime.EventToolExecutionEnd, runtime.ToolExecutionEndPayload{
+		a.emit(sessionruntime.EventToolExecutionEnd, sessionruntime.ToolExecutionEndPayload{
 			ToolCallID: ev.ToolCallID,
 			ToolName:   ev.ToolName,
 			Result:     result,
@@ -147,15 +148,15 @@ func (a *SessionRuntime) finish(aborted bool, errMsg string) {
 	lastErr := a.lastErr
 	a.mu.Unlock()
 
-	payload := runtime.AgentEndPayload{Aborted: aborted, Error: errMsg}
+	payload := sessionruntime.AgentEndPayload{Aborted: aborted, Error: errMsg}
 	if text != "" {
-		payload.Messages = []runtime.Message{{Role: "assistant", Text: text}}
+		payload.Messages = []sessionruntime.Message{{Role: "assistant", Text: text}}
 	}
 	if lastErr != "" && payload.Error == "" {
 		payload.Error = lastErr
 	}
-	a.emit(runtime.EventAgentEnd, payload)
-	a.emit(runtime.EventAgentSettled, runtime.AgentSettledPayload{Aborted: aborted})
+	a.emit(sessionruntime.EventAgentEnd, payload)
+	a.emit(sessionruntime.EventAgentSettled, sessionruntime.AgentSettledPayload{Aborted: aborted})
 
 	// Publish settled only after the terminal events were delivered, so a
 	// waiter that wakes on Settled can already observe the full event stream.
@@ -168,7 +169,7 @@ func (a *SessionRuntime) finish(aborted bool, errMsg string) {
 	}
 }
 
-func (a *SessionRuntime) emit(t runtime.EventType, payload any) {
+func (a *SessionRuntime) emit(t sessionruntime.EventType, payload any) {
 	var raw json.RawMessage
 	if payload != nil {
 		if data, err := json.Marshal(payload); err == nil {
@@ -177,14 +178,14 @@ func (a *SessionRuntime) emit(t runtime.EventType, payload any) {
 	}
 	a.mu.Lock()
 	a.seq++
-	ev := runtime.Event{
+	ev := sessionruntime.Event{
 		Type:      t,
 		SessionID: a.cs.ID(),
 		Seq:       a.seq,
 		Timestamp: time.Now().UTC(),
 		Payload:   raw,
 	}
-	subs := make([]func(runtime.Event), 0, len(a.subs))
+	subs := make([]func(sessionruntime.Event), 0, len(a.subs))
 	for _, fn := range a.subs {
 		subs = append(subs, fn)
 	}
@@ -194,30 +195,30 @@ func (a *SessionRuntime) emit(t runtime.EventType, payload any) {
 	}
 }
 
-// Prompt implements runtime.Runtime.
-func (a *SessionRuntime) Prompt(ctx context.Context, in runtime.PromptInput) (runtime.Disposition, error) {
+// Prompt implements sessionruntime.Runtime.
+func (a *SessionRuntime) Prompt(ctx context.Context, in sessionruntime.PromptInput) (sessionruntime.Disposition, error) {
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
-		return "", runtime.ErrClosed
+		return "", sessionruntime.ErrClosed
 	}
 	if a.running {
 		switch in.StreamingBehavior {
-		case runtime.BehaviorSteer:
+		case sessionruntime.BehaviorSteer:
 			a.mu.Unlock()
-			if err := a.Steer(ctx, runtime.Message{Text: in.Text, Images: in.Images}); err != nil {
+			if err := a.Steer(ctx, sessionruntime.Message{Text: in.Text, Images: in.Images}); err != nil {
 				return "", err
 			}
-			return runtime.DispositionQueued, nil
-		case runtime.BehaviorFollowUp:
+			return sessionruntime.DispositionQueued, nil
+		case sessionruntime.BehaviorFollowUp:
 			a.mu.Unlock()
-			if err := a.FollowUp(ctx, runtime.Message{Text: in.Text, Images: in.Images}); err != nil {
+			if err := a.FollowUp(ctx, sessionruntime.Message{Text: in.Text, Images: in.Images}); err != nil {
 				return "", err
 			}
-			return runtime.DispositionQueued, nil
+			return sessionruntime.DispositionQueued, nil
 		default:
 			a.mu.Unlock()
-			return "", runtime.ErrBusy
+			return "", sessionruntime.ErrBusy
 		}
 	}
 	a.running = true
@@ -229,17 +230,17 @@ func (a *SessionRuntime) Prompt(ctx context.Context, in runtime.PromptInput) (ru
 	a.settleOK = false
 	a.mu.Unlock()
 
-	a.emit(runtime.EventAgentStart, nil)
-	a.emit(runtime.EventTurnStart, nil)
+	a.emit(sessionruntime.EventAgentStart, nil)
+	a.emit(sessionruntime.EventTurnStart, nil)
 
 	if err := a.cs.Send(ctx, types.AgentInput{Text: in.Text, Parts: imagesToParts(in.Images)}); err != nil {
 		a.finish(false, err.Error())
 		return "", err
 	}
-	return runtime.DispositionStarted, nil
+	return sessionruntime.DispositionStarted, nil
 }
 
-func imagesToParts(images []runtime.Image) []types.MessagePart {
+func imagesToParts(images []sessionruntime.Image) []types.MessagePart {
 	if len(images) == 0 {
 		return nil
 	}
@@ -256,20 +257,20 @@ func imagesToParts(images []runtime.Image) []types.MessagePart {
 	return parts
 }
 
-// Steer implements runtime.Runtime. session delivers queued messages between
+// Steer implements sessionruntime.Runtime. session delivers queued messages between
 // turns; true mid-turn steering is not exposed by ClientSession.
-func (a *SessionRuntime) Steer(_ context.Context, m runtime.Message) error {
+func (a *SessionRuntime) Steer(_ context.Context, m sessionruntime.Message) error {
 	_, err := a.cs.Enqueue(m.Text, sessionQueue.PriorityHigh)
 	return err
 }
 
-// FollowUp implements runtime.Runtime.
-func (a *SessionRuntime) FollowUp(_ context.Context, m runtime.Message) error {
+// FollowUp implements sessionruntime.Runtime.
+func (a *SessionRuntime) FollowUp(_ context.Context, m sessionruntime.Message) error {
 	_, err := a.cs.Enqueue(m.Text, sessionQueue.PriorityNormal)
 	return err
 }
 
-// Abort implements runtime.Runtime.
+// Abort implements sessionruntime.Runtime.
 func (a *SessionRuntime) Abort(ctx context.Context) error {
 	a.cs.CancelCurrentTurn()
 	a.mu.Lock()
@@ -283,8 +284,8 @@ func (a *SessionRuntime) Abort(ctx context.Context) error {
 	}
 }
 
-// Subscribe implements runtime.Runtime.
-func (a *SessionRuntime) Subscribe(fn func(runtime.Event)) runtime.Unsubscribe {
+// Subscribe implements sessionruntime.Runtime.
+func (a *SessionRuntime) Subscribe(fn func(sessionruntime.Event)) sessionruntime.Unsubscribe {
 	if fn == nil {
 		return func() {}
 	}
@@ -300,11 +301,11 @@ func (a *SessionRuntime) Subscribe(fn func(runtime.Event)) runtime.Unsubscribe {
 	}
 }
 
-// State implements runtime.Runtime.
-func (a *SessionRuntime) State() runtime.State {
+// State implements sessionruntime.Runtime.
+func (a *SessionRuntime) State() sessionruntime.StateSnapshot {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return runtime.State{
+	return sessionruntime.StateSnapshot{
 		SessionID:        a.cs.ID(),
 		IsStreaming:      a.running,
 		PendingToolCalls: a.pendingTools,
@@ -312,25 +313,25 @@ func (a *SessionRuntime) State() runtime.State {
 	}
 }
 
-// Entries implements runtime.Runtime using the session's chat history. Live
+// Entries implements sessionruntime.Runtime using the session's chat history. Live
 // transcript entries are a later integration step.
-func (a *SessionRuntime) Entries(ctx context.Context, q runtime.EntryQuery) (*runtime.EntriesResult, error) {
+func (a *SessionRuntime) Entries(ctx context.Context, q sessionruntime.EntryQuery) (*sessionruntime.EntriesResult, error) {
 	mem := a.cs.GetMemory()
 	if mem == nil {
-		return &runtime.EntriesResult{}, nil
+		return &sessionruntime.EntriesResult{}, nil
 	}
 	msgs, err := mem.GetChatHistory(ctx)
 	if err != nil {
 		return nil, err
 	}
-	entries := make([]runtime.Entry, 0, len(msgs))
+	entries := make([]sessionruntime.Entry, 0, len(msgs))
 	base := time.Now().UTC()
 	for i, msg := range msgs {
-		entries = append(entries, runtime.Entry{
-			Type:      runtime.EntryMessage,
+		entries = append(entries, sessionruntime.Entry{
+			Type:      sessionruntime.EntryMessage,
 			ID:        fmt.Sprintf("msg-%d", i+1),
 			Timestamp: base,
-			Message:   &runtime.Message{Role: msg.Role, Text: msg.Content, Source: "memory"},
+			Message:   &sessionruntime.Message{Role: msg.Role, Text: msg.Content, Source: "memory"},
 		})
 	}
 	switch {
@@ -348,17 +349,17 @@ func (a *SessionRuntime) Entries(ctx context.Context, q runtime.EntryQuery) (*ru
 	case q.Limit > 0 && len(entries) > q.Limit:
 		entries = entries[len(entries)-q.Limit:]
 	}
-	return &runtime.EntriesResult{Entries: entries}, nil
+	return &sessionruntime.EntriesResult{Entries: entries}, nil
 }
 
-// Settled implements runtime.Runtime.
+// Settled implements sessionruntime.Runtime.
 func (a *SessionRuntime) Settled() <-chan struct{} {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.settled
 }
 
-// Close implements runtime.Runtime.
+// Close implements sessionruntime.Runtime.
 func (a *SessionRuntime) Close(ctx context.Context) error {
 	a.mu.Lock()
 	if a.closed {

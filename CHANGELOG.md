@@ -140,6 +140,13 @@ v1.75.0 is **not** source-compatible with v1.74.0. See
   replaced by the backend contract.
 - `session/proto` persistence and WebSocket constructors moved to
   `session/store` and `session/transport`.
+- **Removed `agent/runtime`** (including `MemoryRuntime`, the JSONL RPC server,
+  and `agent/runtime/gateway`). The transport-neutral `Runtime` contract and
+  event model moved to `session/runtime`; `factory.NewSessionRuntime` still
+  returns the `session/client` adapter, now implementing
+  `sessionruntime.Runtime`. `runtime.State` is `sessionruntime.StateSnapshot`.
+  Hosts that exposed HTTP/WS should mount `agentapi`; see
+  `docs/design/runtime-ownership.md`.
 - `session/sandbox` keeps forwarding aliases for the moved sandbox core; new code
   should import `pkg/sandbox`.
 - Builds require **Go 1.26+**.

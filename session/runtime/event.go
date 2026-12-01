@@ -1,4 +1,4 @@
-package runtime
+package sessionruntime
 
 import (
 	"encoding/json"
@@ -67,8 +67,8 @@ func (e Event) DecodePayload(v any) error {
 	return json.Unmarshal(e.Payload, v)
 }
 
-// Payload types used by the core. Drivers may define their own payload shapes
-// for events they own; transports forward them verbatim.
+// Payload types used by the core. Implementations may define their own payload
+// shapes for events they own; transports forward them verbatim.
 
 // SessionStartPayload describes a new session.
 type SessionStartPayload struct {

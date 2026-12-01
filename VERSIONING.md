@@ -64,8 +64,8 @@ changelog migration note.
 No compatibility promise. May change or disappear in any release; pin a commit
 if you depend on it.
 
-`agent/runtime`, `agent/runtime/gateway`, `agent/extensions`,
-`agent/extensions/scheduler`, `agent/subagent`, `session/agent`,
+`agent/extensions`, `agent/extensions/scheduler`, `agent/subagent`,
+`session/agent`, `session/runtime` (runtime contract + round helpers),
 `session/proto`, `session/store`, `session/transport`,
 `session/trace`, `session/mem`, `session/task`, `session/verify`, `session/queue`,
 `pkg/memkit`, `cmd/trace-replay`.

@@ -11,8 +11,8 @@
 > sandbox 核心已下沉到 `pkg/sandbox`；`agent/task`、`agent/conversation`、
 > `agent/subagent` 已通过窄接口/适配器完成依赖倒置；队列优先级、eventbus
 > panic、后台 shell/异步压缩生命周期、errors/token/logger/sql 加固均已完成。
-> 仍未完成：`agent/engine` 等热点拆分、`agent/runtime` 去留；`agent/providers`
-> 已并入 `agent/memory/providers`（一次性 import 替换，旧路径已删除）。
+> 仍未完成：`agent/engine` 等热点拆分；`agent/runtime` 已删除，
+> `agent/providers` 已并入 `agent/memory/providers`。
 >
 > 2026-12-02 P2 完成：`session/proto` 拆出 `session/store` 与
 > `session/transport`（proto 非测试文件 12 → 10）；`agent/engine` 拆出
@@ -20,6 +20,11 @@
 > `internal/homecfg`、`internal/transcript`、`internal/memadapter`（6280 → 4755
 > 行），`CloseSession`/`Shutdown` 改为锁内摘除、锁外 teardown。全量 race 通过，
 > 总覆盖率 66.5%，`govulncheck` 0 可达漏洞；构建工具链提升到 Go 1.26+。
+>
+> 2026-12-02 P8 完成：删除 `agent/runtime`（含 `MemoryRuntime`、JSONL RPC、
+> `gateway`）；传输中性的 `Runtime` 契约与事件/条目模型移入 `session/runtime`，
+> `session/client.SessionRuntime` 适配目标改为 `sessionruntime.Runtime`。
+> 单一 owner 与边界见 `docs/design/runtime-ownership.md`。
 
 ---
 
@@ -49,7 +54,6 @@ cortex 按“离产品多远”分四层：
 cortex/
   agent/                    通用 agent 框架（L2）
     engine/                 agent loop、消息、工具调度、压缩、重试、review
-    runtime/                独立 session runtime + JSONL RPC（实验性）
     model/                  LLM provider/model registry
     memory/                 记忆契约、provider 注册与 store
       providers/            记忆 provider（sqlite/mysql/redis/mongo）
@@ -81,7 +85,7 @@ cortex/
     proto/                  协议 DTO、帧、EventMapper、broker
     store/                  协议消息持久化
     transport/              协议传输（WS）
-    runtime/                轮次状态机、pump、watchdog
+    runtime/                传输中性 Runtime 契约/事件模型 + 轮次状态机/pump/watchdog
     statedir/               磁盘布局与旧版 dino_sessions 迁移
     agent/                  SubagentManager/定义
     tools/                  session 相关工具包装
@@ -152,10 +156,12 @@ agent/
 
 说明：
 
-- `agent/runtime` 不是 L2 必需层。当前是“独立 session runtime + JSONL RPC”的
-  实验实现，与 `session/session`、`agentapi` 职责重叠。目标：
-  - 若仍需 standalone CLI：移到 `examples/` 或 `cmd/` 的外部示例；
-  - 若只是历史代码：删除。
+- `agent/runtime` 已删除（2026-12-02）。它曾经是“独立 session runtime +
+  JSONL RPC”的实验实现，与 `session/session`、`agentapi` 职责重叠。
+  - 传输中性 `Runtime` 契约与事件/条目模型 → `session/runtime`；
+  - `SessionRuntime` 适配器 → `session/client`；
+  - HTTP/WS 传输由 `agentapi` 独占，JSONL RPC 与 `MemoryRuntime` 无人使用，删除；
+  - 详见 `docs/design/runtime-ownership.md`。
 - `agent/providers` 已并入 `agent/memory/providers`（v1.75 一次性 import
   替换），避免和 `agent/model/providers` 混淆（一个是记忆，一个是 LLM）。
 - `agent/extensions/scheduler` 是轻量调度适配，保留在 extensions；不要和
@@ -174,7 +180,7 @@ session/
   proto/                    # 协议 DTO/帧/EventMapper/broker
   store/                    # 协议消息持久化
   transport/                # 协议传输（WS）
-  runtime/                  # 轮次状态机/pump/watchdog
+  runtime/                  # Runtime 契约/事件模型 + 轮次状态机/pump/watchdog
   statedir/                 # .cortex 磁盘布局 + 旧版 dino_sessions 迁移
   agent/                    # 子代理定义/调度
   tools/                    # session 工具包装
@@ -193,7 +199,8 @@ session/
 - `session` 根只放 Session、事件模型及其直接方法；不反向 import host 适配包
   （`client`、`factory`）；
 - `session/proto` 只放协议 DTO/帧/EventMapper/broker/store 抽象；
-- `session/runtime` 只放轮次状态机/pump/watchdog；
+- `session/runtime` 只放传输中性 Runtime 契约/事件模型与轮次状态机/pump/watchdog；
+  `agent/`、`agentapi/` 不得定义第二套 runtime 契约；
 - 业务协议（HTTP/WS 路由、conversation CRUD）不放在 session，放 `agentapi`；
 - 依赖方向是 `factory/client → session 根 → agent/ + pkg/`；子包不得反向被根包 import；
 - v1.75.0 起不保留 dino 兼容 facade：历史调用点必须改用 `session/...` 子包。
@@ -265,7 +272,8 @@ go list -deps ./pkg/...   | grep 'cortex/agent/'      # 必须为空
 
 | 现状 | 问题 | 目标 |
 |---|---|---|
-| `agent/runtime` | 与 `session/session`、`agentapi` 重叠，Dojo 未使用 | 移到 examples 或删除 |
+| `agent/runtime` | 与 `session/session`、`agentapi` 重叠，Dojo 未使用 | ✅ 已删除；契约移入 `session/runtime`，见 `runtime-ownership.md` |
+| `agent/providers` | 名字像 LLM provider，实际是记忆 | ✅ 已并入 `agent/memory/providers` |
 | `agent/tools` vs `session/tools` | 内置工具与会话包装混看 | 文档标注：L2 工具进 agent/tools，session 包装进 session/tools |
 | `agent/extensions/scheduler` | 与 `session/task` 概念接近 | 只保留调度适配，不承载任务执行 |
 | `agent/transcript` | 与 `agent/conversation/export` 有重叠 | transcript 管记录，conversation 管产品导出 |
@@ -318,7 +326,7 @@ go list -deps ./pkg/...   | grep 'cortex/agent/'      # 必须为空
 
 1. ✅ **文档与依赖规则先落地**（本文件）。
 2. ✅ **把 Dojo 仍在用的机制包补齐**：`subagent/`、`task/`、`context/`、`memory/`。
-3. ⏳ **删/移 `agent/runtime`**：确认是否还有 standalone 使用方。
+3. ✅ **删/移 `agent/runtime`**：确认无 standalone 使用方后删除，契约移入 `session/runtime`（见 `runtime-ownership.md`）。
 4. ✅ **重命名 `agent/providers` → `agent/memory/providers`**（一次性 import 替换，旧路径已删除）。
 5. ⏳ **`agent/transcript` 与 `agent/conversation` 划界**：记录 vs 产品导出。
 6. ✅ **加 CI 依赖检查**：禁止 agent → session、agentapi → 产品（已加入 ci.yml）。
