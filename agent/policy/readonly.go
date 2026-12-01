@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/xichan96/cortex/pkg/file"
 )
 
 // Mode is how the standalone server resolves approval requests.
@@ -116,7 +118,21 @@ func DecideWrite(arguments, workspace string) (bool, string) {
 	if err != nil {
 		return false, "无法解析目标路径"
 	}
-	if underRoot(absRoot, absPath) || underRoot("/tmp", absPath) {
+	// Resolve symlinks before comparing: a link inside the workspace that
+	// points outside it must not authorize the write.
+	realRoot, err := file.ResolveExistingPrefix(absRoot)
+	if err != nil {
+		return false, "无法解析工作区路径"
+	}
+	realPath, err := file.ResolveExistingPrefix(absPath)
+	if err != nil {
+		return false, "无法解析目标路径"
+	}
+	underTmp := false
+	if realTmp, err := file.ResolveExistingPrefix("/tmp"); err == nil {
+		underTmp = underRoot(realTmp, realPath)
+	}
+	if underRoot(realRoot, realPath) || underTmp {
 		return true, "写入工作区或 /tmp"
 	}
 	return false, "只能写工作区或 /tmp，收到 " + path

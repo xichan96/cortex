@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -54,6 +55,19 @@ func TestDecideWriteWorkspace(t *testing.T) {
 	}
 	if ok, _ := DecideWrite(`{"file_path":"/etc/passwd"}`, root); ok {
 		t.Fatal("/etc/passwd must be denied")
+	}
+}
+
+func TestDecideWriteRejectsSymlinkEscape(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	args := `{"file_path":"` + filepath.Join(root, "escape", "x.txt") + `"}`
+	if ok, reason := DecideWrite(args, root); ok {
+		t.Fatalf("symlink escape must be denied, allowed: %s", reason)
 	}
 }
 

@@ -524,7 +524,11 @@ func collectOutsideAbsPaths(workspace, toolName string, input map[string]interfa
 		if err != nil {
 			return err
 		}
-		if !agentfs.IsUnderWorkspaceRoot(absW, absR) {
+		inside, err := agentfs.WithinWorkspace(absW, absR)
+		if err != nil {
+			return err
+		}
+		if !inside {
 			raw = append(raw, absR)
 		}
 		return nil
