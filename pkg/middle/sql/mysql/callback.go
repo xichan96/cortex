@@ -50,5 +50,5 @@ func IsNoFoundError(err error) bool {
 }
 
 func OperatorErr(db *gorm.DB) (rows int64, err error) {
-	return db.RowsAffected, WrapErr(err)
+	return db.RowsAffected, WrapErr(db.Error)
 }

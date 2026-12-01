@@ -177,7 +177,7 @@ type HomeConfig struct {
 	TrustOverride home.TrustDecision `yaml:"-"`
 	// TrustHandler is an extension hook evaluated before trust.json. Returning
 	// handled=false defers to the store and ProjectTrust.
-	TrustHandler home.ProjectTrustHandler `yaml:"-"`
+	TrustHandler home.ProjectTrustHandler `yaml:"-" json:"-"`
 }
 
 // TraceConfig controls the context-trace event log (docs/design/context-trace.md).
@@ -292,7 +292,7 @@ type SkillsConfig struct {
 	// Filter excludes entries after parsing. It is host-only (not YAML) and
 	// applies on initial load and every ReloadSkills. A filtered skill is not
 	// advertised and cannot be loaded by name.
-	Filter func(*agentskills.Entry) bool `yaml:"-"`
+	Filter func(*agentskills.Entry) bool `yaml:"-" json:"-"`
 }
 
 // EffectiveCatalogMaxBytes resolves the catalog cap: zero selects the

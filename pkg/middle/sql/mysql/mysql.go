@@ -39,15 +39,38 @@ type Client struct {
 	DB *gorm.DB
 }
 
+// dsn builds the connection string shared by the master and replica pools.
+func dsn(user, password, host string, port int, database string) string {
+	return fmt.Sprintf(mysqlPattern, user, password, host, port, database)
+}
+
+// connectionPool resolves the pool settings, applying package defaults for
+// zero values.
+func connectionPool(cfg *Config) (maxOpen, maxIdle int, maxIdleTime time.Duration) {
+	maxOpen = defaultMaxOpenConn
+	maxIdle = defaultMaxIdleConn
+	maxIdleTime = defaultMaxIdleTime
+	if cfg.MaxOpenConn != 0 {
+		maxOpen = cfg.MaxOpenConn
+	}
+	if cfg.MaxIdleConn != 0 {
+		maxIdle = cfg.MaxIdleConn
+	}
+	if cfg.MaxIdleTimeSec != 0 {
+		maxIdleTime = time.Duration(cfg.MaxIdleTimeSec) * time.Second
+	}
+	return maxOpen, maxIdle, maxIdleTime
+}
+
 func NewClient(cfg *Config) (c *Client, err error) {
-	masterURI := fmt.Sprintf(mysqlPattern, cfg.User, cfg.Password, cfg.Host, cfg.Port, cfg.Database)
+	masterURI := dsn(cfg.User, cfg.Password, cfg.Host, cfg.Port, cfg.Database)
 	db, err := gorm.Open(gmysql.Open(masterURI), &gorm.Config{Logger: sql.NewLogger(cfg.LogConfig)})
 	if err != nil {
 		return nil, err
 	}
 
 	if len(cfg.SlaveHost) > 0 && cfg.SlavePort > 0 && len(cfg.SlaveDatabase) > 0 && len(cfg.SlaveUser) > 0 && len(cfg.SlavePassword) > 0 {
-		slaveURI := fmt.Sprintf(mysqlPattern, cfg.User, cfg.Password, cfg.SlaveHost, cfg.SlavePort, cfg.Database)
+		slaveURI := dsn(cfg.SlaveUser, cfg.SlavePassword, cfg.SlaveHost, cfg.SlavePort, cfg.SlaveDatabase)
 		if err = db.Use(dbresolver.Register(dbresolver.Config{Replicas: []gorm.Dialector{gmysql.Open(slaveURI)}})); err != nil {
 			return nil, err
 		}
@@ -58,18 +81,7 @@ func NewClient(cfg *Config) (c *Client, err error) {
 		return nil, err
 	}
 
-	openConn := defaultMaxOpenConn
-	idleConn := defaultMaxIdleConn
-	idleTime := defaultMaxIdleTime
-	if cfg.MaxOpenConn != 0 {
-		openConn = cfg.MaxOpenConn
-	}
-	if cfg.MaxIdleConn != 0 {
-		idleConn = cfg.MaxIdleConn
-	}
-	if cfg.MaxIdleTimeSec != 0 {
-		idleTime = time.Duration(cfg.MaxIdleTimeSec) * time.Second
-	}
+	openConn, idleConn, idleTime := connectionPool(cfg)
 	sqlDB.SetMaxOpenConns(openConn)
 	sqlDB.SetMaxIdleConns(idleConn)
 	sqlDB.SetConnMaxIdleTime(idleTime)

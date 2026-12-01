@@ -276,11 +276,16 @@ func (s *InMemoryKnowledgeStore) Search(ctx context.Context, userID string, opts
 		items = items[offset:]
 	}
 
+	query := ""
+	if opts != nil {
+		query = opts.Query
+	}
+
 	return &SearchResult{
 		Items:   items,
 		Total:   total,
 		HasMore: hasMore,
-		Query:   opts.Query,
+		Query:   query,
 	}, nil
 }
 
@@ -373,14 +378,18 @@ func (s *InMemoryKnowledgeStore) RecordKnowledgeUse(ctx context.Context, id stri
 		return nil
 	}
 	usage := 0
-	if v, ok := entry.Metadata["usage_count"].(float64); ok {
+	switch v := entry.Metadata["usage_count"].(type) {
+	case float64:
 		usage = int(v)
+	case int:
+		// Values written by earlier in-memory versions are ints.
+		usage = v
 	}
 	usage++
 	if entry.Metadata == nil {
 		entry.Metadata = make(map[string]interface{})
 	}
-	entry.Metadata["usage_count"] = usage
+	entry.Metadata["usage_count"] = float64(usage)
 	return nil
 }
 
