@@ -44,7 +44,7 @@ func TestMailboxUnsubscribeAllAndNilSafety(t *testing.T) {
 	if err := nilMB.Put("t", testResult("completed")); err != nil {
 		t.Errorf("nil Put = %v", err)
 	}
-	nilMB.Put("", testResult("completed")) // no-op even with a body
+	_ = nilMB.Put("", testResult("completed")) // no-op even with a body
 	if got := nilMB.Peek("t"); got != nil {
 		t.Errorf("nil Peek = %v", got)
 	}
@@ -576,7 +576,7 @@ func TestWaitAgentToolEdges(t *testing.T) {
 	sm := &SubagentManager{config: &SubagentConfig{Enabled: true, CompletionMaxRunes: 5}}
 	wait := NewWaitAgentTool(sm, func() *Mailbox { return mb }, time.Second)
 	for _, timeout := range []interface{}{int64(1000), 1000} {
-		mb.Put("t1", &DelegateResult{Agent: "general", Status: DelegateStatusCompleted, Output: "done"})
+		_ = mb.Put("t1", &DelegateResult{Agent: "general", Status: DelegateStatusCompleted, Output: "done"})
 		out, err := wait.Execute(context.Background(), map[string]interface{}{"task_id": "t1", "timeout_ms": timeout})
 		if err != nil {
 			t.Fatalf("timeout %T: %v", timeout, err)
@@ -589,7 +589,7 @@ func TestWaitAgentToolEdges(t *testing.T) {
 
 	// Without a manager the default truncation limit applies.
 	plain := NewWaitAgentTool(nil, func() *Mailbox { return mb }, time.Second)
-	mb.Put("t2", &DelegateResult{Agent: "general", Status: DelegateStatusCompleted, Output: strings.Repeat("z", DefaultDelegateTruncatedRunes+10)})
+	_ = mb.Put("t2", &DelegateResult{Agent: "general", Status: DelegateStatusCompleted, Output: strings.Repeat("z", DefaultDelegateTruncatedRunes+10)})
 	out, err = plain.Execute(context.Background(), map[string]interface{}{"task_id": "t2"})
 	if err != nil {
 		t.Fatalf("plain wait: %v", err)

@@ -29,7 +29,7 @@ func TestLogAccessorsAndReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read-only open: %v", err)
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 	if !reader.ReadOnly() || reader.Path() != path {
 		t.Fatalf("reader Path=%q ReadOnly=%v", reader.Path(), reader.ReadOnly())
 	}

@@ -254,15 +254,15 @@ func TestLegacyMessageColumns(t *testing.T) {
 			}
 			columns, err := legacyMessageColumns(context.Background(), db)
 			if err != nil {
-				db.Close()
+				_ = db.Close()
 				t.Fatalf("legacyMessageColumns: %v", err)
 			}
 			if !columns["role"] || !columns["content"] {
-				db.Close()
+				_ = db.Close()
 				t.Fatalf("columns = %v, want role/content", columns)
 			}
 			if got := columns["tool_calls"]; got != tc.withToolCalls {
-				db.Close()
+				_ = db.Close()
 				t.Fatalf("tool_calls = %v, want %v", got, tc.withToolCalls)
 			}
 			if err := db.Close(); err != nil {

@@ -223,7 +223,7 @@ func readLegacySQLiteChatHistory(ctx context.Context, dbPath string) ([]ChatHist
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []ChatHistoryEntry
 	for rows.Next() {
@@ -256,7 +256,7 @@ func legacyMessageColumns(ctx context.Context, db *sql.DB) (map[string]bool, err
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	columns := make(map[string]bool)
 	for rows.Next() {
 		var (
@@ -296,7 +296,7 @@ ORDER BY agg.mt DESC`)
 	if err != nil {
 		return listLegacySessionFilesOnly(dir, sharedSQLiteFile)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []PersistedSessionInfo
 	for rows.Next() {
 		var sid, ts string

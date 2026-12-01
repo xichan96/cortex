@@ -157,12 +157,12 @@ func readWireMessage(r io.Reader) (reqID int32, opCode wiremessage.OpCode, paylo
 	if _, err = io.ReadFull(r, header[:]); err != nil {
 		return 0, 0, nil, err
 	}
-	length := int(int32(binary.LittleEndian.Uint32(header[0:4])))
+	length := int(int32(binary.LittleEndian.Uint32(header[0:4]))) //nolint:gosec // wire length is a signed int32 by protocol.
 	if length < 16 {
 		return 0, 0, nil, fmt.Errorf("invalid message length %d", length)
 	}
-	reqID = int32(binary.LittleEndian.Uint32(header[4:8]))
-	opCode = wiremessage.OpCode(int32(binary.LittleEndian.Uint32(header[12:16])))
+	reqID = int32(binary.LittleEndian.Uint32(header[4:8]))                        //nolint:gosec // protocol field.
+	opCode = wiremessage.OpCode(int32(binary.LittleEndian.Uint32(header[12:16]))) //nolint:gosec // protocol field.
 	payload = make([]byte, length-16)
 	if _, err = io.ReadFull(r, payload); err != nil {
 		return 0, 0, nil, err
@@ -202,7 +202,7 @@ func opMsgDocument(payload []byte) ([]byte, error) {
 		if len(rest) < 4 {
 			return nil, io.ErrUnexpectedEOF
 		}
-		size := int(int32(binary.LittleEndian.Uint32(rest[0:4])))
+		size := int(int32(binary.LittleEndian.Uint32(rest[0:4]))) //nolint:gosec // protocol field.
 		if size < 5 || size > len(rest) {
 			return nil, fmt.Errorf("invalid section size %d", size)
 		}
@@ -242,10 +242,10 @@ func writeOpMsg(w io.Writer, responseTo int32, doc []byte) error {
 
 func writeMessage(w io.Writer, responseTo int32, opCode int32, payload []byte) error {
 	msg := make([]byte, 16, 16+len(payload))
-	binary.LittleEndian.PutUint32(msg[0:4], uint32(16+len(payload)))
-	binary.LittleEndian.PutUint32(msg[4:8], 1) // requestID
-	binary.LittleEndian.PutUint32(msg[8:12], uint32(responseTo))
-	binary.LittleEndian.PutUint32(msg[12:16], uint32(opCode))
+	binary.LittleEndian.PutUint32(msg[0:4], uint32(16+len(payload))) //nolint:gosec // protocol field.
+	binary.LittleEndian.PutUint32(msg[4:8], 1)                       // requestID
+	binary.LittleEndian.PutUint32(msg[8:12], uint32(responseTo))     //nolint:gosec // protocol field.
+	binary.LittleEndian.PutUint32(msg[12:16], uint32(opCode))        //nolint:gosec // protocol field.
 	msg = append(msg, payload...)
 	_, err := w.Write(msg)
 	return err

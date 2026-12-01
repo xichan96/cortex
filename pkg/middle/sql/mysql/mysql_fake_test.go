@@ -104,7 +104,7 @@ func fakeHandshake() []byte {
 	_ = binary.Write(&b, binary.LittleEndian, uint32(1)) // connection id
 	b.WriteString("abcdefgh")                            // auth-plugin-data part 1
 	b.WriteByte(0)                                       // filler
-	_ = binary.Write(&b, binary.LittleEndian, uint16(capabilities))
+	_ = binary.Write(&b, binary.LittleEndian, uint16(capabilities&0xffff))
 	b.WriteByte(33) // utf8_general_ci
 	_ = binary.Write(&b, binary.LittleEndian, uint16(0x0002))
 	_ = binary.Write(&b, binary.LittleEndian, uint16(capabilities>>16))
@@ -150,7 +150,7 @@ func writeVersionResult(conn net.Conn, seq byte) error {
 func fakeColumnDef(name string) []byte {
 	var b bytes.Buffer
 	for _, s := range []string{"def", "", "", "", name, ""} {
-		b.WriteByte(byte(len(s)))
+		b.WriteByte(byte(len(s) & 0xff))
 		b.WriteString(s)
 	}
 	b.WriteByte(0x0c)
@@ -177,7 +177,7 @@ func readPacket(r io.Reader) ([]byte, byte, error) {
 }
 
 func writePacket(w io.Writer, seq byte, payload []byte) error {
-	header := []byte{byte(len(payload)), byte(len(payload) >> 8), byte(len(payload) >> 16), seq}
+	header := []byte{byte(len(payload) & 0xff), byte((len(payload) >> 8) & 0xff), byte((len(payload) >> 16) & 0xff), seq}
 	if _, err := w.Write(header); err != nil {
 		return err
 	}

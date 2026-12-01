@@ -50,7 +50,7 @@ func TestEnvAccessorsPopulated(t *testing.T) {
 	root, cwd := t.TempDir(), t.TempDir()
 	writeTestFile(t, filepath.Join(root, "SYSTEM.md"), "USER SYSTEM")
 	writeTestFile(t, filepath.Join(root, "APPEND_SYSTEM.md"), "USER APPEND")
-	if err := os.MkdirAll(filepath.Join(root, "skills"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "skills"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	env := newApplySettingsEnv(t, root, cwd, "never")
@@ -187,7 +187,7 @@ func TestDiscoverMarkdownResources(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "UPPER.MD"), "b")
 	writeTestFile(t, filepath.Join(dir, "notes.txt"), "c")
 	writeTestFile(t, filepath.Join(dir, ".hidden.md"), "d")
-	if err := os.MkdirAll(filepath.Join(dir, "sub.md"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "sub.md"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 
@@ -227,16 +227,16 @@ func TestDiscoverPluginsEdges(t *testing.T) {
 
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "plain.txt"), "x")
-	if err := os.MkdirAll(filepath.Join(dir, ".hidden-plugin"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".hidden-plugin"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "bare"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "bare"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	writeTestFile(t, filepath.Join(dir, "broken", "plugin.json"), `{"name":`)
 	writeTestFile(t, filepath.Join(dir, "good", "package.json"), `{"name":"pkg","version":"1.0.0"}`)
 	// A directory named like a manifest is not accepted.
-	if err := os.MkdirAll(filepath.Join(dir, "dir-manifest", "cortex-pack.json"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "dir-manifest", "cortex-pack.json"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 

@@ -14,10 +14,10 @@ import (
 // touching production semantics.
 func chmodDir(t *testing.T, dir string) {
 	t.Helper()
-	if err := os.Chmod(dir, 0o500); err != nil {
+	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // test makes the directory unwritable on purpose.
 		t.Fatalf("chmod %s: %v", dir, err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o750) })
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o750) }) //nolint:gosec // restores test-directory permissions.
 }
 
 func TestMigrateLegacyNoOpInputs(t *testing.T) {

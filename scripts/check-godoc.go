@@ -180,52 +180,66 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	checks := make(map[string]bool)
-	pkgs := fs.Args()
-	if len(pkgs) > 0 {
-		// Explicit arguments check both identifiers and package docs.
-		for _, p := range pkgs {
-			checks[p] = true
-		}
-	} else {
-		for _, p := range defaultPackages {
-			checks[p] = true
-		}
-		for _, p := range packageDocPackages {
-			if _, ok := checks[p]; !ok {
-				checks[p] = false
-			}
-		}
-		pkgs = make([]string, 0, len(checks))
-		for p := range checks {
-			pkgs = append(pkgs, p)
-		}
-		sort.Strings(pkgs)
-	}
+	checks, pkgs := selectPackages(fs.Args())
 
 	total := 0
-	exempted := 0
 	for _, pkg := range pkgs {
-		missing, err := scanPackage(pkg, checks[pkg])
-		if err != nil {
-			fmt.Fprintf(stderr, "check-godoc: %v\n", err)
+		reported, _, ok := reportPackage(pkg, checks[pkg], stdout, stderr)
+		if !ok {
 			return 2
 		}
-		reported, skipped := filterExempt(pkg, missing)
-		exempted += skipped
-		sort.Slice(reported, func(i, j int) bool {
-			return reported[i].Pos.String() < reported[j].Pos.String()
-		})
-		for _, m := range reported {
-			fmt.Fprintf(stdout, "%s: %s %s: missing doc comment\n", m.Pos, m.Kind, m.Name)
-		}
-		fmt.Fprintf(stdout, "%s: %d undocumented (exempt %d)\n", pkg, len(reported), skipped)
-		total += len(reported)
+		total += reported
 	}
 
-	fmt.Fprintf(stdout, "total undocumented top-level identifiers: %d\n", total)
+	_, _ = fmt.Fprintf(stdout, "total undocumented top-level identifiers: %d\n", total)
 	if *strict && total > 0 {
 		return 1
 	}
 	return 0
+}
+
+// selectPackages returns the check flags and ordered package list. Explicit
+// arguments check both identifiers and package docs; the default set checks
+// identifiers for defaultPackages and only package docs for the rest.
+func selectPackages(args []string) (map[string]bool, []string) {
+	checks := make(map[string]bool)
+	if len(args) > 0 {
+		for _, p := range args {
+			checks[p] = true
+		}
+		return checks, args
+	}
+	for _, p := range defaultPackages {
+		checks[p] = true
+	}
+	for _, p := range packageDocPackages {
+		if _, ok := checks[p]; !ok {
+			checks[p] = false
+		}
+	}
+	pkgs := make([]string, 0, len(checks))
+	for p := range checks {
+		pkgs = append(pkgs, p)
+	}
+	sort.Strings(pkgs)
+	return checks, pkgs
+}
+
+// reportPackage scans one package and prints its findings. It returns the
+// reported and exempted counts, and false only on a scan error.
+func reportPackage(pkg string, checkDocs bool, stdout, stderr io.Writer) (int, int, bool) {
+	missing, err := scanPackage(pkg, checkDocs)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "check-godoc: %v\n", err)
+		return 0, 0, false
+	}
+	reported, skipped := filterExempt(pkg, missing)
+	sort.Slice(reported, func(i, j int) bool {
+		return reported[i].Pos.String() < reported[j].Pos.String()
+	})
+	for _, m := range reported {
+		_, _ = fmt.Fprintf(stdout, "%s: %s %s: missing doc comment\n", m.Pos, m.Kind, m.Name)
+	}
+	_, _ = fmt.Fprintf(stdout, "%s: %d undocumented (exempt %d)\n", pkg, len(reported), skipped)
+	return len(reported), skipped, true
 }

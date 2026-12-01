@@ -201,7 +201,7 @@ func TestSandboxToolBashDirEnvAndStdin(t *testing.T) {
 		t.Fatalf("stdout = %q, want env value", got)
 	}
 
-	if err := os.MkdirAll(filepath.Join(root, "work"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "work"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	res, err = tool.Execute(context.Background(), map[string]interface{}{
@@ -224,7 +224,7 @@ func TestSandboxToolBashDirEnvAndStdin(t *testing.T) {
 func TestSandboxToolReadErrorsAndDirectoryListing(t *testing.T) {
 	root := t.TempDir()
 	sb := newSandboxToolHost(t, HostOptions{Root: root})
-	if err := os.MkdirAll(filepath.Join(root, "dir", "sub"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "dir", "sub"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "dir", "a.txt"), []byte("a"), 0o600); err != nil {
@@ -286,7 +286,7 @@ func TestSandboxToolWriteExistingAndInvalid(t *testing.T) {
 	if !strings.Contains(res.(string), "updated successfully") {
 		t.Fatalf("update result = %q", res)
 	}
-	data, err := os.ReadFile(filepath.Join(root, "existing.txt"))
+	data, err := os.ReadFile(filepath.Join(root, "existing.txt")) //nolint:gosec // path is built from t.TempDir.
 	if err != nil || string(data) != "two" {
 		t.Fatalf("file = %q, %v; want two", data, err)
 	}
