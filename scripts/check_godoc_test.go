@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -126,6 +128,166 @@ package p
 	}
 	if got[0].Kind != "func" {
 		t.Fatalf("kind = %q, want func", got[0].Kind)
+	}
+}
+
+func TestUndocumentedTopLevelSpecDocsAndImports(t *testing.T) {
+	src := `package p
+
+import "fmt"
+
+type (
+	// DocumentedType has its own doc.
+	DocumentedType struct{}
+	UndocumentedType struct{}
+)
+
+var (
+	// DocumentedVar has its own doc.
+	DocumentedVar = fmt.Sprint("x")
+	UndocumentedVar int
+)
+
+// DocumentedFunc is documented.
+func DocumentedFunc() {}
+`
+	got := names(undocumentedTopLevel(parseSource(t, src)))
+	want := []string{"UndocumentedType", "UndocumentedVar"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("undocumented = %v, want %v", got, want)
+	}
+}
+
+func TestHasDocRejectsEmptyCommentText(t *testing.T) {
+	empty := &ast.CommentGroup{List: []*ast.Comment{{Text: "//"}}}
+	if hasDoc(empty) {
+		t.Fatal("comment with only a marker should not count as a doc")
+	}
+}
+
+func TestScanPackagePackageDocOnly(t *testing.T) {
+	dir := t.TempDir()
+	body := "package undoc\n\nfunc Hidden() {}\n"
+	if err := os.WriteFile(filepath.Join(dir, "undoc.go"), []byte(body), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	got, err := scanPackage(dir, false)
+	if err != nil {
+		t.Fatalf("scanPackage: %v", err)
+	}
+	if len(got) != 1 || got[0].Kind != "package" || got[0].Name != "undoc" {
+		t.Fatalf("missing = %+v, want only the package doc", got)
+	}
+}
+
+func TestScanPackageReportsParseErrors(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "bad.go"), []byte("this is not go"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	if _, err := scanPackage(dir, true); err == nil {
+		t.Fatal("scanPackage on an unparseable file = nil error")
+	}
+}
+
+func TestScanPackageMissingDir(t *testing.T) {
+	if _, err := scanPackage(filepath.Join(t.TempDir(), "nope"), true); err == nil {
+		t.Fatal("scanPackage on a missing dir = nil error")
+	}
+}
+
+func TestRunReportsUndocumented(t *testing.T) {
+	dir := t.TempDir()
+	body := "package sample\n\nfunc Missing() {}\n"
+	if err := os.WriteFile(filepath.Join(dir, "sample.go"), []byte(body), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{dir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit = %d, want 0; stderr: %s", code, stderr.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{
+		"func Missing: missing doc comment",
+		"package sample: missing doc comment",
+		"2 undocumented (exempt 0)",
+		"total undocumented top-level identifiers: 2",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+
+	stdout.Reset()
+	if code := run([]string{"-strict", dir}, &stdout, &stderr); code != 1 {
+		t.Fatalf("strict exit = %d, want 1; output:\n%s", code, stdout.String())
+	}
+}
+
+func TestRunCleanPackageSucceeds(t *testing.T) {
+	dir := t.TempDir()
+	body := "// Package clean is documented.\npackage clean\n\n// Exported is documented.\nfunc Exported() {}\n"
+	if err := os.WriteFile(filepath.Join(dir, "clean.go"), []byte(body), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-strict", dir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit = %d, want 0; output:\n%s", code, stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "total undocumented top-level identifiers: 0") {
+		t.Fatalf("unexpected output:\n%s", stdout.String())
+	}
+}
+
+func TestRunRejectsBadFlags(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-no-such-flag"}, &stdout, &stderr); code != 2 {
+		t.Fatalf("exit = %d, want 2", code)
+	}
+	if stderr.Len() == 0 {
+		t.Fatal("expected flag error on stderr")
+	}
+}
+
+func TestRunReportsScanError(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	missing := filepath.Join(t.TempDir(), "nope")
+	if code := run([]string{missing}, &stdout, &stderr); code != 2 {
+		t.Fatalf("exit = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "check-godoc:") {
+		t.Fatalf("stderr = %q, want check-godoc error", stderr.String())
+	}
+}
+
+func TestRunDefaultsToRepoPackages(t *testing.T) {
+	// With no arguments run() checks the default package list relative to the
+	// working directory. An empty directory makes every lookup fail, which is
+	// enough to cover the default-package assembly and error exit.
+	dir := t.TempDir()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("Getwd: %v", err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatalf("Chdir: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chdir(wd); err != nil {
+			t.Fatalf("restore Chdir: %v", err)
+		}
+	})
+
+	var stdout, stderr bytes.Buffer
+	if code := run(nil, &stdout, &stderr); code != 2 {
+		t.Fatalf("exit = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "check-godoc:") {
+		t.Fatalf("stderr = %q, want check-godoc error", stderr.String())
 	}
 }
 
