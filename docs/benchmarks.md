@@ -2,8 +2,15 @@
 
 The concurrency-sensitive packages ship Go benchmarks driven by fake,
 network-free providers. They are intended for local comparison before/after a
-change, not as a CI pass/fail gate: wall-clock numbers on shared runners are
+change, not as a pull-request gate: wall-clock numbers on shared runners are
 too noisy for a stable threshold.
+
+A nightly workflow (`.github/workflows/bench.yml`) compares the same benchmarks
+with `bench/testdata/baseline.txt` using `benchstat` and fails only when the
+baseline and the runner have the same environment fingerprint (GOOS, GOARCH,
+Go version, GOMAXPROCS) and a benchmark regresses by more than 5%. It does not
+run on pull requests. See [bench/README.md](../bench/README.md) for the
+baseline's provenance and re-seeding steps.
 
 ## Running
 
