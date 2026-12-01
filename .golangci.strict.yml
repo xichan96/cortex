@@ -1,0 +1,143 @@
+# Strict lint configuration for *new* code only (CI: "Strict lint (new code)").
+#
+# The baseline configuration (.golangci.yml) is deliberately conservative and
+# runs over the whole tree. This configuration adds the higher-noise linters
+# that legacy code would otherwise drown out; CI pairs it with
+# `--new-from-rev=origin/main`, so only lines introduced since main are
+# reported. Do not run it over the whole tree.
+#
+# Every exclusion below is a precise (path, linter, message) tuple for a
+# pre-existing finding in code that this task is not allowed to edit. Remove
+# the rule once the underlying code is cleaned up.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - errcheck
+    - gocritic
+    - gosec
+    - revive
+  settings:
+    revive:
+      # Only the documentation rules. The full revive default set would
+      # duplicate the baseline job and add legacy-style noise.
+      rules:
+        - name: exported
+        - name: package-comments
+  exclusions:
+    paths:
+      - vendor
+    generated: lax
+    rules:
+      # ------------------------------------------------------------------
+      # Known pre-existing findings on code introduced by earlier rounds of
+      # this branch (measured against origin/main). Each rule names the exact
+      # file and message; none of these linters is disabled globally.
+      # ------------------------------------------------------------------
+
+      # websocket.Dial returns an *http.Response only for the handshake; its
+      # body belongs to the upgraded connection and must not be closed.
+      - linters: [bodyclose]
+        path: '^dino/session/transport/ws_test\.go$'
+        text: 'response body must be closed'
+
+      # Hook callbacks are best-effort: an error is logged/handled inside the
+      # hook and cannot abort the turn.
+      - linters: [errcheck]
+        path: '^agent/engine/execution_stream\.go$'
+        text: 'Error return value of .*hookRunner\.(BeforeLLMCall|AfterLLMCall|OnError)'
+      - linters: [errcheck]
+        path: '^agent/engine/execution_tools\.go$'
+        text: 'Error return value of .*job\.hooks\.(BeforeToolCall|AfterToolCall)'
+
+      # Test fixtures close/shut down best-effort.
+      - linters: [errcheck]
+        path: '^dino/chatstore/admin/admin_test\.go$'
+        text: 'Error return value of .*db\.Close'
+      - linters: [errcheck]
+        path: '^dino/chatstore/sqlite_extra_test\.go$'
+        text: 'Error return value of .*(db|brokenDB)\.Close'
+      - linters: [errcheck]
+        path: '^dino/factory/internal/transcript/transcript_test\.go$'
+        text: 'Error return value of .*log\.Close'
+      - linters: [errcheck]
+        path: '^dino/factory/lifecycle_test\.go$'
+        text: 'Error return value of .*factory\.Shutdown'
+      - linters: [errcheck]
+        path: '^dino/session/store/sqlite_test\.go$'
+        text: 'Error return value of .*s2?\.Close'
+      - linters: [errcheck]
+        path: '^dino/session/transport/ws_test\.go$'
+        text: 'Error return value of .*conn\.Close'
+      - linters: [errcheck]
+        path: '^pkg/eventbus/eventbus_safety_test\.go$'
+        text: 'Error return value of .*bus\.(Slot|SlotAsync|SlotOnceAsync)'
+      - linters: [errcheck]
+        path: '^pkg/middle/mongodb/client_test\.go$'
+        text: 'Error return value of .*c\.Close'
+
+      # gosec's G104 duplicates the errcheck findings above.
+      - linters: [gosec]
+        path: '^agent/engine/execution_(stream|tools)\.go$'
+        text: 'G104'
+      - linters: [gosec]
+        path: '^dino/chatstore/sqlite_extra_test\.go$'
+        text: 'G104'
+      - linters: [gosec]
+        path: '^pkg/eventbus/eventbus_safety_test\.go$'
+        text: 'G104'
+      - linters: [gosec]
+        path: '^pkg/middle/mongodb/client_test\.go$'
+        text: 'G104'
+
+      # Tests create permissive temporary fixtures to exercise permission
+      # handling; the mode is the input under test, not a production default.
+      - linters: [gosec]
+        path: '^(agent/tools/builtin/fs/common_test|dino/chatstore/admin/admin_test|dino/chatstore/sqlite_extra_test|dino/factory/internal/homecfg/home_test|pkg/file/path_test|dino/verify/shell_test)\.go$'
+        text: 'G30[16]'
+
+      # Pre-existing 0755 directory mode in the factory home bootstrap.
+      - linters: [gosec]
+        path: '^dino/factory/lifecycle\.go$'
+        text: 'G301'
+
+      # Legacy purity/structure findings in code scheduled for the next
+      # cleanup round.
+      - linters: [gocritic]
+        path: '^dino/factory/session\.go$'
+        text: '(ifElseChain|unlambda)'
+      - linters: [gocritic]
+        path: '^examples/agentapi/main\.go$'
+        text: 'exitAfterDefer'
+
+      # Missing doc comments in pre-existing exported API.
+      - linters: [revive]
+        path: '^agent/conversation/snapshot\.go$'
+        text: 'exported function DecodeToolArgs'
+      - linters: [revive]
+        path: '^agent/engine/internal/stream/callback\.go$'
+        text: 'exported method Callback\.OnTool'
+      - linters: [revive]
+        path: '^dino/factory/aliases\.go$'
+        text: 'exported (type|const) (Resource|HomeResources|ResourceScopeUser)'
+      - linters: [revive]
+        path: '^dino/factory/internal/memadapter/memadapter\.go$'
+        text: 'exported method Adapter\.'
+      - linters: [revive]
+        path: '^dino/session/store/sqlite\.go$'
+        text: 'exported method SQLite\.(Append|GetByID|GetByClientMsgID|Since)'
+      - linters: [revive]
+        path: '^pkg/mcp/mcp\.go$'
+        text: 'stutters'
+      - linters: [revive]
+        path: '^pkg/memkit/sqlite/phase2\.go$'
+        text: 'exported const Phase2LockID'
+      - linters: [revive]
+        path: '^(agent/tools/builtin/web/ssrf|dino/sandbox/forward)\.go$'
+        text: 'package-comments|package comment'

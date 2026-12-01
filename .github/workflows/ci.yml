@@ -93,6 +93,77 @@ jobs:
           # The repository is vendored; no network needed for dependencies.
           args: --timeout=5m
 
+  # Stricter linters (errcheck, bodyclose, gosec, gocritic, revive doc rules)
+  # are only practical on new code: the legacy tree still has known findings.
+  # The base revision must be a real ref, so this job fetches full history.
+  strict-lint:
+    name: Strict lint (new code)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Ensure origin/main is available
+        run: |
+          git rev-parse --verify origin/main >/dev/null 2>&1 ||
+            git fetch --no-tags origin main:refs/remotes/origin/main
+
+      - name: golangci-lint (changed against main only)
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          args: >-
+            --config=.golangci.strict.yml
+            --new-from-rev=origin/main
+            --timeout=5m
+
+  # The race/test job covers Linux only; this matrix proves the package tree
+  # and both build-tag variants (_unix / !unix) compile on all supported
+  # platforms. Tests stay out of the matrix, so Windows needs no test handling.
+  platform-build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build
+        run: go build ./...
+
+      # Compile both build-tag variants from one runner as well, so a
+      # regression in any auth_lock/lock/proc implementation fails fast
+      # instead of waiting for the Windows runner to catch it.
+      - name: Verify unix and non-unix implementations
+        if: runner.os == 'Linux'
+        run: |
+          GOOS=linux GOARCH=amd64 go build ./...
+          GOOS=windows GOARCH=amd64 go build ./...
+
   vuln:
     name: govulncheck
     runs-on: ubuntu-latest
