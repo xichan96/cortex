@@ -2,6 +2,8 @@ package types
 
 import (
 	"encoding/json"
+
+	"github.com/xichan96/cortex/pkg/tokencount"
 )
 
 // ImageEstimateTokens is the fixed token cost attributed to one image part.
@@ -19,17 +21,13 @@ import (
 // the auto-compact budget.
 const ImageEstimateTokens = 1600
 
+// RoughTokenEstimate returns a rough token count estimate for text.
+//
+// It is a thin wrapper around tokencount.Estimate, the single implementation
+// shared by every subsystem. Callers inside agent/types should prefer this
+// name for readability; new cross-package code should use tokencount.Estimate.
 func RoughTokenEstimate(text string) int {
-	asciiCount := 0
-	nonAsciiCount := 0
-	for _, r := range text {
-		if r < 128 {
-			asciiCount++
-		} else {
-			nonAsciiCount++
-		}
-	}
-	return (asciiCount / 4) + (nonAsciiCount * 2)
+	return tokencount.Estimate(text)
 }
 
 func RoughTokensForMessage(m Message) int {

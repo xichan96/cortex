@@ -4,7 +4,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/xichan96/cortex/pkg/tokencount"
 )
 
 // CompactConfig controls the deterministic compaction behavior.
@@ -23,20 +24,12 @@ func DefaultCompactConfig() CompactConfig {
 }
 
 // EstimateTokens provides a rough token count estimate.
-// ASCII ~4 chars per token; non-ASCII ~2 tokens per rune（对齐 agent/types.RoughTokenEstimate，评审 §5.1）。
-// CJK（UTF-8 3 字节/rune）按 rune 计非 ASCII → *2，比字节级保守但单调，够作预算用。
+//
+// It delegates to tokencount.Estimate so chat compaction uses exactly the same
+// semantics as agent/types and pkg/memkit. In particular, empty text costs 0
+// and no per-message +1 is added (the old chatstore-only drift).
 func EstimateTokens(text string) int {
-	if len(text) == 0 {
-		return 0
-	}
-	asciiCount := 0
-	for _, r := range text {
-		if r < 128 {
-			asciiCount++
-		}
-	}
-	nonASCII := utf8.RuneCountInString(text) - asciiCount
-	return asciiCount/4 + nonASCII*2 + 1
+	return tokencount.Estimate(text)
 }
 
 // MaxRecentTailTokens 尾部 user 原文 token 预算（对齐 Codex COMPACT_USER_MESSAGE_MAX_TOKENS = 20_000）。

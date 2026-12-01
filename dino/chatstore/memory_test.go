@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	agenttypes "github.com/xichan96/cortex/agent/types"
+	"github.com/xichan96/cortex/pkg/tokencount"
 )
 
 // ==================== 测试用 mock ====================
@@ -339,7 +340,7 @@ func TestSplitTailUserMessages_MinKeep(t *testing.T) {
 		{Role: "user", Content: "u2"},
 		{Role: "user", Content: "u3"},
 	}
-	// 预算极小（EstimateTokens("u1")=1，budget=1 仍吸收）→ 预算=1 不够，用 0 走
+	// 预算极小（EstimateTokens("u1")=0，budget=1 仍吸收）→ 用 1 验证
 	// keepRecent 下限语义：tail 至少最近 2 条，且向前吸收直到预算耗尽。
 	tail, older := splitTailUserMessages(msgs, 2, 1)
 	if len(tail) < 2 {
@@ -394,14 +395,14 @@ func TestSplitTailUserMessages_CJK(t *testing.T) {
 	for i := 0; i < 40; i++ {
 		msgs = append(msgs, Message{Role: "user", Content: cjk})
 	}
-	// 预算 400 → 每条 CJK 消息 EstimateTokens = 10*2+1 = 21 tokens，
-	// 400/21=19 条被吸收（19*21=399 ≤ 400）。
+	// 预算 400 → 每条 CJK 消息 EstimateTokens = 10*2 = 20 tokens，
+	// 400/20=20 条被吸收（20*20=400 ≤ 400）。
 	tail, older := splitTailUserMessages(msgs, 2, 400)
-	if len(older) != 19 {
-		t.Fatalf("expected older=19 (40-2-19 absorbed), got %d", len(older))
+	if len(older) != 18 {
+		t.Fatalf("expected older=18 (40-2-20 absorbed), got %d", len(older))
 	}
-	if len(tail) != 21 {
-		t.Fatalf("expected tail=21, got %d", len(tail))
+	if len(tail) != 22 {
+		t.Fatalf("expected tail=22, got %d", len(tail))
 	}
 }
 
@@ -429,22 +430,31 @@ func TestSplitTailUserMessages_CompleteMessages(t *testing.T) {
 
 // ==================== EstimateTokens 统一 ====================
 
-func TestEstimateTokens_CJK(t *testing.T) {
+// TestEstimateTokensShared pins that chatstore no longer drifts from the
+// shared estimator: every input, including empty text, must match
+// agent/types and tokencount exactly (the old chatstore implementation added
+// +1 to every non-empty string).
+func TestEstimateTokensShared(t *testing.T) {
 	cases := []string{
 		"",
+		"abc",
 		"hello world",
 		"中文中文",
 		"mixed 中 en 123",
+		"😀😀",
 	}
 	for _, c := range cases {
 		got := EstimateTokens(c)
-		want := agenttypes.RoughTokenEstimate(c) + 1 // chatstore 比 agent/types 多 +1
-		if got != want && c != "" {
-			t.Fatalf("EstimateTokens(%q)=%d, want RoughTokenEstimate+1=%d", c, got, want)
+		want := agenttypes.RoughTokenEstimate(c)
+		if got != want {
+			t.Fatalf("EstimateTokens(%q)=%d, want agent/types %d", c, got, want)
 		}
-		if c == "" && got != 0 {
-			t.Fatalf("EstimateTokens(\"\")=0, got %d", got)
+		if got != tokencount.Estimate(c) {
+			t.Fatalf("EstimateTokens(%q)=%d, want tokencount %d", c, got, tokencount.Estimate(c))
 		}
+	}
+	if got := EstimateTokens(""); got != 0 {
+		t.Fatalf("EstimateTokens(\"\")=%d, want 0", got)
 	}
 }
 
