@@ -67,7 +67,7 @@ func (t *CommandTool) Execute(ctx context.Context, input map[string]interface{})
 
 	wd := fs.EffectiveWorkingDir(t.workspace)
 	if background, _ := input["background"].(bool); background {
-		bs, err := defaultBgManager.Start(ctx, wd, nil, command)
+		bs, err := backgroundManager(ctx).Start(ctx, wd, nil, command)
 		if err != nil {
 			return nil, errors.EC_TOOL_EXECUTION_FAILED.Wrap(err)
 		}

@@ -125,6 +125,10 @@ type AgentEngine struct {
 	// per session. Injected by the host via SetSessionID (may stay empty for
 	// standalone engines/tests).
 	sessionID string
+
+	// async tracks fire-and-forget work (memory compression) that must be
+	// drained before the engine's memory provider is closed. See lifecycle.go.
+	async asyncTracker
 }
 
 // ResultSender is a function type for sending stream results
@@ -155,6 +159,7 @@ func NewAgentEngine(model types.LLMProvider, config *types.AgentConfig) *AgentEn
 		cancel:        cancel,
 		rateLimiter:   utils.NewTokenBucket(10, 10),
 	}
+	ae.async.init()
 
 	// Propagate logger + prompt caching to the provider before the engine is
 	// shared. dino never calls SetConfig, so construction-time propagation is
