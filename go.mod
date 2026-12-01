@@ -7,14 +7,12 @@ toolchain go1.24.10
 require (
 	github.com/PuerkitoBio/goquery v1.11.0
 	github.com/bmatcuk/doublestar/v4 v4.8.1
-	github.com/charmbracelet/x/exp/slice v0.0.0-20260301212224-50d5c240f29a
 	github.com/glebarez/go-sqlite v1.21.2
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-sql-driver/mysql v1.8.1
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.0
 	github.com/mark3labs/mcp-go v0.44.1
-	github.com/mattn/go-sqlite3 v1.14.22
 	github.com/qiniu/qmgo v1.1.10
 	github.com/redis/go-redis/v9 v9.7.0
 	github.com/robfig/cron/v3 v3.0.1
