@@ -140,7 +140,10 @@ agentConfig.ToolCallTimeout = 10 * time.Second
 
 ```go
 // Create agent engine
-agentEngine := engine.NewAgentEngine(llmProvider, agentConfig)
+agentEngine, err := engine.NewAgentEngine(llmProvider, engine.Options{Config: agentConfig})
+if err != nil {
+    log.Fatal(err)
+}
 
 // Add MCP tools
 mcpTools := mcpClient.GetTools()

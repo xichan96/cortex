@@ -13,7 +13,7 @@ import (
 // Ctx/Config/Wake are replaced with safe defaults so a host can build an inert
 // session with just an ID.
 func TestNewSessionDefaults(t *testing.T) {
-	s := NewSession(Options{ID: "defaults"})
+	s := NewSession(SessionOptions{ID: "defaults"})
 	t.Cleanup(s.Close)
 
 	if s.ID() != "defaults" {
@@ -69,7 +69,7 @@ func TestNewSessionHonorsOptions(t *testing.T) {
 	wake := newFakeWakeSource()
 	agent := newTestEngine(t, &streamProvider{})
 
-	s := NewSession(Options{
+	s := NewSession(SessionOptions{
 		ID:      "opts",
 		Agent:   agent,
 		Factory: fakeFactory{},

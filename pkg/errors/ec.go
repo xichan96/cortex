@@ -1,3 +1,4 @@
+// Package errors defines Cortex error codes, wrapping and retry classification.
 package errors
 
 // Error code definitions.

@@ -1,3 +1,5 @@
+// Package client is the host-facing session client: sessions, events, bus and
+// runtime adapters.
 package client
 
 import (

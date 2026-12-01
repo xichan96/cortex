@@ -176,7 +176,7 @@ type Session struct {
 	bgManager *shell.BackgroundShellManager
 }
 
-// Options is the construction input for NewSession. Every field is
+// SessionOptions is the construction input for NewSession. Every field is
 // optional; zero values get a safe default:
 //
 //   - Ctx defaults to context.Background().
@@ -185,7 +185,9 @@ type Session struct {
 //   - Agent/Factory/Planner/Budget default to "absent": the session still runs
 //     its loop and serves questions/queue, but turns report an error until an
 //     agent is supplied by the host.
-type Options struct {
+//
+//nolint:revive // SessionOptions is explicit and avoids ambiguity with engine.Options.
+type SessionOptions struct {
 	ID      string
 	Agent   *engine.AgentEngine
 	Factory Factory
@@ -197,8 +199,8 @@ type Options struct {
 }
 
 // NewSession builds a session from opts, applying safe defaults for nil/zero
-// fields (see Options).
-func NewSession(opts Options) *Session {
+// fields (see SessionOptions).
+func NewSession(opts SessionOptions) *Session {
 	ctx := opts.Ctx
 	if ctx == nil {
 		ctx = context.Background()

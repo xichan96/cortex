@@ -99,6 +99,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/xichan96/cortex/agent/engine"
@@ -108,8 +109,9 @@ import (
 )
 
 func main() {
-	// 1. 初始化 LLM Provider（OpenAI-compatible 协议）
-	provider := openai.New(openai.Config{APIKey: "your-api-key"})
+	// 1. Initialize LLM Provider (OpenAI-compatible protocol)
+	key := os.Getenv("OPENAI_API_KEY")
+	provider := openai.New(openai.Config{APIKey: key})
 	m := model.ModelFor(provider, "gpt-4o-mini", model.APIOpenAICompletions, []model.Modality{
 		model.ModalityText, model.ModalityImage,
 	})
@@ -118,23 +120,28 @@ func main() {
 		panic(err)
 	}
 
-	// 2. 配置 Agent
+	// 2. Configure Agent
 	agentConfig := types.NewAgentConfig()
-	agentConfig.SystemMessage = "你是一个有帮助的 AI 助手。"
+	agentConfig.SystemMessage = "You are a helpful AI assistant."
 	agentConfig.Timeout = 30 * time.Second
 
-	// 3. 创建引擎实例
-	agentEngine := engine.NewAgentEngine(llmProvider, agentConfig)
-
-	// 4. 执行任务
-	result, err := agentEngine.Execute(context.Background(), types.NewAgentInput("今天纽约的天气怎么样？"), nil)
+	// 3. Create Engine
+	agentEngine, err := engine.NewAgentEngine(llmProvider, engine.Options{Config: agentConfig})
 	if err != nil {
-		fmt.Printf("执行失败: %v\n", err)
+		fmt.Printf("Engine creation failed: %v\n", err)
 		return
 	}
 
-	fmt.Printf("回复: %s\n", result.Output)
+	// 4. Execute
+	result, err := agentEngine.Execute(context.Background(), types.NewAgentInput("What is the weather in New York?"), nil)
+	if err != nil {
+		fmt.Printf("Execution failed: %v\n", err)
+		return
+	}
+
+	fmt.Printf("Response: %s\n", result.Output)
 }
+
 ```
 
 单个 `AgentEngine` 同一时刻只执行一个 turn（`Execute`/`ExecuteStream` 使用
@@ -383,7 +390,7 @@ Cortex 引入了先进的**混合记忆架构 (Hybrid Memory Architecture)**，�
 ```go
 // 示例：使用 Redis 作为记忆存储
 redisClient := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
-import redismemory "github.com/xichan96/cortex/agent/providers/redismemory"
+import redismemory "github.com/xichan96/cortex/agent/memory/providers/redismemory"
 
 memory := redismemory.NewRedisMemoryProvider(redisClient, "session-id")
 agentEngine.SetMemory(context.Background(), memory)

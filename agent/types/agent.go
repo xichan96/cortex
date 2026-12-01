@@ -1,3 +1,4 @@
+// Package types defines the core messages, tools, LLM, usage and result types.
 package types
 
 import (

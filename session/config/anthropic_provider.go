@@ -1,3 +1,4 @@
+// Package config defines the session stack configuration and provider registry.
 package config
 
 import (

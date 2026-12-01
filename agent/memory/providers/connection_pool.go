@@ -1,3 +1,4 @@
+// Package providers implements memory providers and shared provider helpers.
 package providers
 
 import (

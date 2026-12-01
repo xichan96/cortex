@@ -99,6 +99,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/xichan96/cortex/agent/engine"
@@ -109,7 +110,8 @@ import (
 
 func main() {
 	// 1. Initialize LLM Provider (OpenAI-compatible protocol)
-	provider := openai.New(openai.Config{APIKey: "your-api-key"})
+	key := os.Getenv("OPENAI_API_KEY")
+	provider := openai.New(openai.Config{APIKey: key})
 	m := model.ModelFor(provider, "gpt-4o-mini", model.APIOpenAICompletions, []model.Modality{
 		model.ModalityText, model.ModalityImage,
 	})
@@ -124,7 +126,11 @@ func main() {
 	agentConfig.Timeout = 30 * time.Second
 
 	// 3. Create Engine
-	agentEngine := engine.NewAgentEngine(llmProvider, agentConfig)
+	agentEngine, err := engine.NewAgentEngine(llmProvider, engine.Options{Config: agentConfig})
+	if err != nil {
+		fmt.Printf("Engine creation failed: %v\n", err)
+		return
+	}
 
 	// 4. Execute
 	result, err := agentEngine.Execute(context.Background(), types.NewAgentInput("What is the weather in New York?"), nil)
@@ -135,6 +141,7 @@ func main() {
 
 	fmt.Printf("Response: %s\n", result.Output)
 }
+
 ```
 
 A single `AgentEngine` runs one turn at a time (`Execute`/`ExecuteStream` use an

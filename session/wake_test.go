@@ -118,7 +118,7 @@ func newTestEngine(tb testing.TB, p *streamProvider) *engine.AgentEngine {
 // 不服务唤醒分支，正常处理用户 turn。
 func TestSession_NoWakeByDefault(t *testing.T) {
 	prov := &streamProvider{}
-	s := NewSession(Options{ID: "no-wake", Agent: newTestEngine(t, prov), Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: NoWakeSource()})
+	s := NewSession(SessionOptions{ID: "no-wake", Agent: newTestEngine(t, prov), Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: NoWakeSource()})
 	s.Start()
 	defer s.Close()
 
@@ -147,7 +147,7 @@ func TestSession_NoWakeByDefault(t *testing.T) {
 func TestSession_WakeFiresTurn(t *testing.T) {
 	prov := &streamProvider{}
 	src := newFakeWakeSource()
-	s := NewSession(Options{ID: "wake", Agent: newTestEngine(t, prov), Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: src})
+	s := NewSession(SessionOptions{ID: "wake", Agent: newTestEngine(t, prov), Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: src})
 	s.Start()
 	defer s.Close()
 
@@ -196,7 +196,7 @@ func TestSession_WakeFiresTurn(t *testing.T) {
 func TestSession_WakeTurn_EventSource(t *testing.T) {
 	prov := &streamProvider{}
 	src := newFakeWakeSource()
-	s := NewSession(Options{ID: "wake-src", Agent: newTestEngine(t, prov), Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: src})
+	s := NewSession(SessionOptions{ID: "wake-src", Agent: newTestEngine(t, prov), Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: src})
 	s.Start()
 	defer s.Close()
 
@@ -237,7 +237,7 @@ func TestSession_WakeTurn_EventSource(t *testing.T) {
 func TestObserveUserTurn_FoldsSubagentSource(t *testing.T) {
 	prov := &streamProvider{}
 	src := newFakeWakeSource()
-	s := NewSession(Options{ID: "obs-fold", Agent: newTestEngine(t, prov), Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: src})
+	s := NewSession(SessionOptions{ID: "obs-fold", Agent: newTestEngine(t, prov), Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: src})
 	s.Start()
 	defer s.Close()
 
@@ -276,7 +276,7 @@ func TestWakeAdapter_CollectDrainsOnce(t *testing.T) {
 func TestSession_UserInputPriority(t *testing.T) {
 	prov := &streamProvider{}
 	src := newFakeWakeSource()
-	s := NewSession(Options{ID: "prio", Agent: newTestEngine(t, prov), Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: src})
+	s := NewSession(SessionOptions{ID: "prio", Agent: newTestEngine(t, prov), Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: src})
 	s.Start()
 	defer s.Close()
 

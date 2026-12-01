@@ -1,3 +1,4 @@
+// Package logger provides a small slog-based logger with a process-wide default.
 package logger
 
 import (
