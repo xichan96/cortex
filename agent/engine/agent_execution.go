@@ -1788,39 +1788,9 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 	// Call OnBeforeLLMCall hook
 	hookRunner.BeforeLLMCall(messages)
 
-	// context-trace: llm_call before the stream call.
-	toolNames := make([]string, 0, len(tools))
-	for _, t := range tools {
-		toolNames = append(toolNames, t.Name())
-	}
-	estIn := 0
-	for _, m := range messages {
-		estIn += types.RoughTokensForMessage(m)
-	}
-	ae.recordTrace(hooks.TraceEvent{
-		Type:      traceLLMCall,
-		Iteration: traceIterationPtr(iteration),
-		Payload: traceLLMCallPayload{
-			Messages:    messages,
-			Tools:       toolNames,
-			EstTokensIn: estIn,
-		},
-	})
-
-	llmStart := time.Now()
-	stream, err := ae.openToolStreamRetry(ctx, messages, tools)
+	stream, llmStart, err := ae.openStreamWithTrace(ctx, messages, tools, iteration, hookRunner)
 	if err != nil {
-		ae.recordTrace(hooks.TraceEvent{
-			Type:      traceLLMCallEnd,
-			Iteration: traceIterationPtr(iteration),
-			Payload: traceLLMCallEndPayload{
-				DurationMS: time.Since(llmStart).Milliseconds(),
-				HasError:   true,
-				Error:      err.Error(),
-			},
-		})
-		hookRunner.OnError(err)
-		return nil, false, errors.NewError(errors.EC_STREAM_CHAT_FAILED.Code, "failed to chat with tools stream").Wrap(err)
+		return nil, false, err
 	}
 
 	var outputBuilder strings.Builder
@@ -1855,32 +1825,101 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 		return merged.Flush()
 	}
 
+	if err := ae.consumeStream(ctx, stream, resultChan, result, merged, &outputBuilder, hookRunner); err != nil {
+		return nil, false, err
+	}
+
+	ae.recordStreamLLMCallEnd(result, outputBuilder.Len(), llmStart, iteration)
+
+	// Call OnAfterLLMCall hook with the response
+	hookRunner.AfterLLMCall(&types.Message{Content: outputBuilder.String()})
+	result.Output = outputBuilder.String()
+
+	if len(result.ToolCalls) > 0 {
+		// Flush buffered text BEFORE tool execution: tool events are emitted by
+		// runToolCallsByLayer and must arrive strictly after the assistant text
+		// that precedes them. Without this, the deferred flush would deliver
+		// text chunks after tool_events, reordering the stream.
+		if !flushText() {
+			return nil, false, ctx.Err()
+		}
+		return result, ae.executeStreamToolCalls(ctx, result, iteration, maxIterations, toolExecutionTimeout), nil
+	}
+
+	logger.LogExecution("executeStreamIteration", iteration, "No tool calls in this iteration")
+	return result, false, nil
+}
+
+// openStreamWithTrace records the llm_call trace and opens the tool stream with
+// retry, returning the stream and its start time.
+func (ae *AgentEngine) openStreamWithTrace(ctx context.Context, messages []types.Message, tools []types.Tool, iteration int, hookRunner *hooks.Runner) (<-chan types.StreamMessage, time.Time, error) {
+	// context-trace: llm_call before the stream call.
+	toolNames := make([]string, 0, len(tools))
+	for _, t := range tools {
+		toolNames = append(toolNames, t.Name())
+	}
+	estIn := 0
+	for _, m := range messages {
+		estIn += types.RoughTokensForMessage(m)
+	}
+	ae.recordTrace(hooks.TraceEvent{
+		Type:      traceLLMCall,
+		Iteration: traceIterationPtr(iteration),
+		Payload: traceLLMCallPayload{
+			Messages:    messages,
+			Tools:       toolNames,
+			EstTokensIn: estIn,
+		},
+	})
+
+	llmStart := time.Now()
+	stream, err := ae.openToolStreamRetry(ctx, messages, tools)
+	if err != nil {
+		ae.recordTrace(hooks.TraceEvent{
+			Type:      traceLLMCallEnd,
+			Iteration: traceIterationPtr(iteration),
+			Payload: traceLLMCallEndPayload{
+				DurationMS: time.Since(llmStart).Milliseconds(),
+				HasError:   true,
+				Error:      err.Error(),
+			},
+		})
+		hookRunner.OnError(err)
+		return nil, llmStart, errors.NewError(errors.EC_STREAM_CHAT_FAILED.Code, "failed to chat with tools stream").Wrap(err)
+	}
+	return stream, llmStart, nil
+}
+
+// consumeStream forwards stream messages to the caller and accumulates the
+// iteration result. A non-nil error means the turn was cancelled or the
+// provider reported a stream error.
+func (ae *AgentEngine) consumeStream(ctx context.Context, stream <-chan types.StreamMessage, resultChan chan<- types.StreamResult, result *types.AgentResult, merged *chunkMerger, output *strings.Builder, hookRunner *hooks.Runner) error {
 	for msg := range stream {
 		if msg.Usage != nil {
 			result.Usage = *msg.Usage
 		}
 		switch msg.Type {
 		case "chunk":
-			outputBuilder.WriteString(msg.Content)
+			output.WriteString(msg.Content)
 			// Buffer the fragment into the merge window instead of sending one
 			// StreamResult per token; the merged chunk preserves order and the
 			// consumer sees far fewer events on high-throughput streams.
 			if merged != nil {
 				if !merged.Add(msg.Content) {
-					return nil, false, ctx.Err()
+					return ctx.Err()
 				}
 			} else if !sendStreamResult(ctx, resultChan, types.StreamResult{
 				Type:    "chunk",
 				Content: msg.Content,
 			}) {
-				return nil, false, ctx.Err()
+				return ctx.Err()
 			}
 		case "reasoning":
 			if !sendStreamResult(ctx, resultChan, types.StreamResult{
 				Type:    "reasoning",
 				Content: msg.Reasoning,
 			}) {
-				return nil, false, ctx.Err()
+				return ctx.Err()
 			}
 		case "tool_input_delta":
 			// 参数增量：直接转发给消费方（dino session → 协议帧），不参与
@@ -1895,7 +1934,6 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 					Input:      map[string]interface{}{"delta": msg.Content},
 				},
 			})
-
 		case "tool_calls":
 			for _, tc := range msg.ToolCalls {
 				result.ToolCalls = append(result.ToolCalls, types.ToolCallRequest{
@@ -1908,10 +1946,14 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 		case "error":
 			err := errors.NewError(errors.EC_STREAM_ERROR.Code, "stream error occurred").Wrap(fmt.Errorf("%s", msg.Error))
 			hookRunner.OnError(err)
-			return nil, false, err
+			return err
 		}
 	}
+	return nil
+}
 
+// recordStreamLLMCallEnd records the llm_call_end trace for a completed stream.
+func (ae *AgentEngine) recordStreamLLMCallEnd(result *types.AgentResult, outputLen int, llmStart time.Time, iteration int) {
 	// context-trace: llm_call_end after the stream. Data source is result.Usage
 	// (the per-round usage accumulated in the loop); output_len is the builder's
 	// length (review R2).
@@ -1930,83 +1972,66 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 		Payload: traceLLMCallEndPayload{
 			Usage:      result.Usage,
 			DurationMS: time.Since(llmStart).Milliseconds(),
-			OutputLen:  outputBuilder.Len(),
+			OutputLen:  outputLen,
 			ToolCalls:  streamToolCalls,
 		},
 	})
+}
 
-	// Call OnAfterLLMCall hook with the response
-	responseMsg := &types.Message{
-		Content: outputBuilder.String(),
-	}
-	hookRunner.AfterLLMCall(responseMsg)
+// executeStreamToolCalls runs the iteration's tool calls and reports whether
+// another iteration is needed.
+func (ae *AgentEngine) executeStreamToolCalls(ctx context.Context, result *types.AgentResult, iteration, maxIterations int, toolExecutionTimeout time.Duration) bool {
+	logger.LogExecution("executeStreamIteration", iteration, "Processing tool calls",
+		slog.Int("tool_count", len(result.ToolCalls)))
 
-	result.Output = outputBuilder.String()
-
-	if len(result.ToolCalls) > 0 {
-		// Flush buffered text BEFORE tool execution: tool events are emitted by
-		// runToolCallsByLayer and must arrive strictly after the assistant text
-		// that precedes them. Without this, the deferred flush would deliver
-		// text chunks after tool_events, reordering the stream.
-		if !flushText() {
-			return nil, false, ctx.Err()
-		}
-		logger.LogExecution("executeStreamIteration", iteration, "Processing tool calls",
-			slog.Int("tool_count", len(result.ToolCalls)))
-
-		// Align with Claude Code: every tool_use block in the assistant message
-		// is executed. MaxToolCallsPerRound is a concurrency bound, not a drop
-		// policy — dropping calls makes the model re-request them next round and
-		// breaks tool_call/result pairing. The engine's parallelism limit is
-		// wired from this value in dino/factory.go.
-		if limit := ae.maxToolCallsPerRound(); limit > 0 && len(result.ToolCalls) > limit {
-			logger.LogExecution("executeStreamIteration", iteration,
-				"Tool calls exceed concurrency limit; executing all with bounded parallelism",
-				slog.Int("tool_count", len(result.ToolCalls)), slog.Int("parallelism", limit))
-		}
-
-		if iteration+1 >= maxIterations {
-			logger.LogExecution("executeStreamIteration", iteration, "Reached maximum iterations, skipping tool execution")
-			return result, false, nil
-		}
-
-		// Convert ToolCallRequest to ToolCall for sorting
-		toolCallsForSorting := make([]types.ToolCall, 0, len(result.ToolCalls))
-		for _, tc := range result.ToolCalls {
-			toolCallsForSorting = append(toolCallsForSorting, types.ToolCall{
-				ID:   tc.ToolCallID,
-				Type: tc.Type,
-				Function: types.ToolFunction{
-					Name:      tc.Tool,
-					Arguments: tc.ToolInput,
-				},
-			})
-		}
-
-		sortedToolCalls, _ := ae.prepareToolCalls(toolCallsForSorting)
-		existsStream, resultsStream := ae.runToolCallsByLayerIter(ctx, sortedToolCalls, toolExecutionTimeout, iteration)
-		cfg := ae.getConfig()
-		writeDir := ""
-		if cfg != nil {
-			writeDir = cfg.ToolResultWriteDir
-		}
-		streamToolCalls, intermediateSteps := ae.buildToolCallResults(sortedToolCalls, existsStream, resultsStream, writeDir, "streaming")
-
-		result.ToolCalls = streamToolCalls
-		result.IntermediateSteps = intermediateSteps
-
-		logger.LogExecution("executeStreamIteration", iteration, "Tool execution completed",
-			slog.Int("executed_tools", len(streamToolCalls)),
-			slog.Int("intermediate_steps", len(intermediateSteps)))
-
-		// question 工具哨兵 → 结束本轮（回答会作为新输入回流，question-reflow §2.1）。
-		if hasQuestionSentinel(ctx, intermediateSteps) {
-			return result, false, nil
-		}
-
-		return result, len(intermediateSteps) > 0, nil
+	// Align with Claude Code: every tool_use block in the assistant message
+	// is executed. MaxToolCallsPerRound is a concurrency bound, not a drop
+	// policy — dropping calls makes the model re-request them next round and
+	// breaks tool_call/result pairing. The engine's parallelism limit is
+	// wired from this value in dino/factory.go.
+	if limit := ae.maxToolCallsPerRound(); limit > 0 && len(result.ToolCalls) > limit {
+		logger.LogExecution("executeStreamIteration", iteration,
+			"Tool calls exceed concurrency limit; executing all with bounded parallelism",
+			slog.Int("tool_count", len(result.ToolCalls)), slog.Int("parallelism", limit))
 	}
 
-	logger.LogExecution("executeStreamIteration", iteration, "No tool calls in this iteration")
-	return result, false, nil
+	if iteration+1 >= maxIterations {
+		logger.LogExecution("executeStreamIteration", iteration, "Reached maximum iterations, skipping tool execution")
+		return false
+	}
+
+	// Convert ToolCallRequest to ToolCall for sorting
+	toolCallsForSorting := make([]types.ToolCall, 0, len(result.ToolCalls))
+	for _, tc := range result.ToolCalls {
+		toolCallsForSorting = append(toolCallsForSorting, types.ToolCall{
+			ID:   tc.ToolCallID,
+			Type: tc.Type,
+			Function: types.ToolFunction{
+				Name:      tc.Tool,
+				Arguments: tc.ToolInput,
+			},
+		})
+	}
+
+	sortedToolCalls, _ := ae.prepareToolCalls(toolCallsForSorting)
+	existsStream, resultsStream := ae.runToolCallsByLayerIter(ctx, sortedToolCalls, toolExecutionTimeout, iteration)
+	cfg := ae.getConfig()
+	writeDir := ""
+	if cfg != nil {
+		writeDir = cfg.ToolResultWriteDir
+	}
+	streamToolCalls, intermediateSteps := ae.buildToolCallResults(sortedToolCalls, existsStream, resultsStream, writeDir, "streaming")
+
+	result.ToolCalls = streamToolCalls
+	result.IntermediateSteps = intermediateSteps
+
+	logger.LogExecution("executeStreamIteration", iteration, "Tool execution completed",
+		slog.Int("executed_tools", len(streamToolCalls)),
+		slog.Int("intermediate_steps", len(intermediateSteps)))
+
+	// question 工具哨兵 → 结束本轮（回答会作为新输入回流，question-reflow §2.1）。
+	if hasQuestionSentinel(ctx, intermediateSteps) {
+		return false
+	}
+	return len(intermediateSteps) > 0
 }
