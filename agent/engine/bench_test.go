@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/xichan96/cortex/agent/types"
+	"github.com/xichan96/cortex/agent/utils"
 	"github.com/xichan96/cortex/pkg/logger"
 )
 
@@ -58,10 +59,13 @@ func BenchmarkExecuteStreamSingleTurn(b *testing.B) {
 	logger.SetGlobalLogger(logger.NewLoggerWithConfig(&logger.LoggerConfig{Silent: true}))
 	b.Cleanup(func() { logger.SetGlobalLogger(oldLogger) })
 
-	eng := NewAgentEngine(&benchStreamProvider{chunks: 16}, cfg)
 	// The engine's default token bucket (10 burst, 10/s) would otherwise add a
-	// ~100ms wait to most iterations and mask the streaming cost.
-	eng.SetRateLimiter(context.Background(), nil)
+	// ~100ms wait to most iterations and mask the streaming cost; construct with
+	// a bucket large enough never to throttle.
+	eng := newTestEngineWith(b, &benchStreamProvider{chunks: 16}, Options{
+		Config:      cfg,
+		RateLimiter: utils.NewTokenBucket(1<<30, 1<<30),
+	})
 	input := types.NewAgentInput("hello")
 	ctx := context.Background()
 
@@ -110,12 +114,12 @@ func BenchmarkToolScheduling(b *testing.B) {
 	const calls = 8
 	run := func(b *testing.B, safe bool) {
 		cfg := types.NewAgentConfig()
-		eng := NewAgentEngine(&benchStreamProvider{}, cfg)
+		eng := newTestEngine(b, &benchStreamProvider{}, cfg)
 		ctx := context.Background()
 		toolCalls := make([]types.ToolCall, calls)
 		for i := 0; i < calls; i++ {
 			name := fmt.Sprintf("tool-%d", i)
-			eng.AddTool(ctx, &benchTool{name: name, safe: safe})
+			addTestTool(eng, &benchTool{name: name, safe: safe})
 			toolCalls[i] = types.ToolCall{
 				ID:       fmt.Sprintf("call-%d", i),
 				Type:     "function",

@@ -6,13 +6,12 @@ import (
 	"time"
 
 	"github.com/xichan96/cortex/agent/pipeline"
-	"github.com/xichan96/cortex/agent/types"
 )
 
 // TestExecuteViaPipelineCarriesSessionID verifies that the engine stamps every
-// pipeline.Call with the id installed by SetSessionID. Approval brokers route
-// per session off this field; an empty value would make a session's approval
-// requests unattributable.
+// pipeline.Call with the id installed through Options.SessionID. Approval
+// brokers route per session off this field; an empty value would make a
+// session's approval requests unattributable.
 func TestExecuteViaPipelineCarriesSessionID(t *testing.T) {
 	tool := &pipelineFakeTool{
 		name: "demo",
@@ -31,9 +30,7 @@ func TestExecuteViaPipelineCarriesSessionID(t *testing.T) {
 		}),
 	})
 
-	ae := NewAgentEngine(nil, types.NewAgentConfig())
-	ae.SetSessionID("session-abc")
-	ae.SetToolPipeline(p)
+	ae := newTestEngineWith(t, nil, Options{SessionID: "session-abc", ToolPipeline: p})
 
 	got, err := ae.executeToolCallWithTimeout(context.Background(), tool, "call-7", map[string]interface{}{}, time.Second)
 	if err != nil {
@@ -53,9 +50,9 @@ func TestExecuteViaPipelineCarriesSessionID(t *testing.T) {
 	}
 }
 
-// TestExecuteViaPipelineSessionIDUpdates verifies the id is read per call, not
-// captured when the pipeline was installed.
-func TestExecuteViaPipelineSessionIDUpdates(t *testing.T) {
+// TestExecuteViaPipelineSessionIDPerEngine verifies the id carried by a call
+// comes from the engine that runs it, not from the (shared) pipeline.
+func TestExecuteViaPipelineSessionIDPerEngine(t *testing.T) {
 	tool := &pipelineFakeTool{
 		name: "demo",
 		exec: func(context.Context, map[string]interface{}) (interface{}, error) {
@@ -70,15 +67,13 @@ func TestExecuteViaPipelineSessionIDUpdates(t *testing.T) {
 			return pipeline.Continue(), nil
 		}),
 	})
-	ae := NewAgentEngine(nil, types.NewAgentConfig())
-	ae.SetToolPipeline(p)
+	first := newTestEngineWith(t, nil, Options{SessionID: "first", ToolPipeline: p})
+	second := newTestEngineWith(t, nil, Options{SessionID: "second", ToolPipeline: p})
 
-	ae.SetSessionID("first")
-	if _, err := ae.executeToolCallWithTimeout(context.Background(), tool, "c1", map[string]interface{}{}, time.Second); err != nil {
+	if _, err := first.executeToolCallWithTimeout(context.Background(), tool, "c1", map[string]interface{}{}, time.Second); err != nil {
 		t.Fatalf("first call: %v", err)
 	}
-	ae.SetSessionID("second")
-	if _, err := ae.executeToolCallWithTimeout(context.Background(), tool, "c2", map[string]interface{}{}, time.Second); err != nil {
+	if _, err := second.executeToolCallWithTimeout(context.Background(), tool, "c2", map[string]interface{}{}, time.Second); err != nil {
 		t.Fatalf("second call: %v", err)
 	}
 

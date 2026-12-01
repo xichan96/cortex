@@ -136,7 +136,7 @@ func TestNewAgentEngine_PropagatesPromptCacheConfig(t *testing.T) {
 
 	config := types.NewAgentConfig()
 	config.PromptCaching = true
-	NewAgentEngine(provider, config)
+	newTestEngine(t, provider, config)
 	if !provider.opts.Enabled {
 		t.Error("expected prompt cache enabled by default construction")
 	}
@@ -144,7 +144,7 @@ func TestNewAgentEngine_PropagatesPromptCacheConfig(t *testing.T) {
 	provider2 := &cacheConfigurableProvider{LLMProvider: inner}
 	cfg2 := types.NewAgentConfig()
 	cfg2.PromptCaching = false
-	NewAgentEngine(provider2, cfg2)
+	newTestEngine(t, provider2, cfg2)
 	if provider2.opts.Enabled {
 		t.Error("expected prompt cache disabled when AgentConfig.PromptCaching=false")
 	}
@@ -166,7 +166,7 @@ func TestNewAgentEngine_PreservesPromptCacheSubfields(t *testing.T) {
 
 	config := types.NewAgentConfig()
 	config.PromptCaching = false
-	NewAgentEngine(provider, config)
+	newTestEngine(t, provider, config)
 
 	if provider.opts.Enabled {
 		t.Error("Enabled should be overridden to false")
@@ -256,7 +256,7 @@ func TestNewAgentEngine(t *testing.T) {
 	config := types.NewAgentConfig()
 	config.MaxIterations = 5
 
-	engine := NewAgentEngine(provider, config)
+	engine := newTestEngine(t, provider, config)
 
 	if engine == nil {
 		t.Fatal("Expected non-nil AgentEngine")
@@ -275,13 +275,14 @@ func TestNewAgentEngine(t *testing.T) {
 	}
 }
 
-func TestAgentEngine_SetToolCallback(t *testing.T) {
+func TestAgentEngine_OptionsToolCallback(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()
-	engine := NewAgentEngine(provider, config)
-
 	callback := NewMockToolCallback()
-	engine.SetToolCallback(context.Background(), callback)
+	engine := newTestEngineWith(t, provider, Options{
+		Config:    config,
+		Callbacks: Callbacks{ToolCallback: callback},
+	})
 
 	engine.mu.RLock()
 	setCallback := engine.toolCallback
@@ -295,10 +296,10 @@ func TestAgentEngine_SetToolCallback(t *testing.T) {
 func TestAgentEngine_AddTool(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()
-	engine := NewAgentEngine(provider, config)
+	engine := newTestEngine(t, provider, config)
 
 	tool := NewMockTool("test_tool")
-	engine.AddTool(context.Background(), tool)
+	addTestTool(engine, tool)
 
 	engine.mu.RLock()
 	tools := engine.tools
@@ -326,7 +327,7 @@ func TestAgentEngine_ExecuteStream_NoTools(t *testing.T) {
 
 	config := types.NewAgentConfig()
 	config.MaxIterations = 1
-	engine := NewAgentEngine(provider, config)
+	engine := newTestEngine(t, provider, config)
 
 	ctx := context.Background()
 	stream, err := engine.ExecuteStream(ctx, types.NewAgentInput("Hi"), nil)
@@ -380,17 +381,17 @@ func TestAgentEngine_ExecuteStream_WithToolCall(t *testing.T) {
 
 	config := types.NewAgentConfig()
 	config.MaxIterations = 2
-	engine := NewAgentEngine(provider, config)
+	callback := NewMockToolCallback()
+	engine := newTestEngineWith(t, provider, Options{
+		Config:    config,
+		Callbacks: Callbacks{ToolCallback: callback},
+	})
 
 	// Add mock tool
 	tool := NewMockTool("test_tool").WithExecuteFunc(func(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 		return "tool executed", nil
 	})
-	engine.AddTool(context.Background(), tool)
-
-	// Add callback
-	callback := NewMockToolCallback()
-	engine.SetToolCallback(context.Background(), callback)
+	addTestTool(engine, tool)
 
 	ctx := context.Background()
 	stream, err := engine.ExecuteStream(ctx, types.NewAgentInput("Use tool"), nil)
@@ -412,13 +413,11 @@ func TestAgentEngine_ExecuteStream_WithToolCall(t *testing.T) {
 	}
 }
 
-func TestAgentEngine_SetMemory(t *testing.T) {
+func TestAgentEngine_OptionsMemory(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()
-	engine := NewAgentEngine(provider, config)
-
 	mem := providers.NewSimpleMemoryProvider()
-	engine.SetMemory(context.Background(), mem)
+	engine := newTestEngineWith(t, provider, Options{Config: config, Memory: mem})
 
 	engine.mu.RLock()
 	memory := engine.memory
@@ -443,10 +442,8 @@ func TestPrepareMessages_SummaryInjection(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()
 	config.SystemMessage = "You are a test assistant."
-	engine := NewAgentEngine(provider, config)
-
 	mem := &summaryMemory{SimpleMemoryProvider: providers.NewSimpleMemoryProvider(), summary: "用户讨论了 Go 与 SQLite 的取舍。"}
-	engine.SetMemory(context.Background(), mem)
+	engine := newTestEngineWith(t, provider, Options{Config: config, Memory: mem})
 
 	msgs, err := engine.prepareMessages(context.Background(), types.NewAgentInput("继续"), nil)
 	if err != nil {
@@ -475,10 +472,8 @@ func TestPrepareMessages_NoSummaryWhenEmpty(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()
 	config.SystemMessage = "You are a test assistant."
-	engine := NewAgentEngine(provider, config)
-
 	mem := &summaryMemory{SimpleMemoryProvider: providers.NewSimpleMemoryProvider(), summary: ""}
-	engine.SetMemory(context.Background(), mem)
+	engine := newTestEngineWith(t, provider, Options{Config: config, Memory: mem})
 
 	msgs, err := engine.prepareMessages(context.Background(), types.NewAgentInput("继续"), nil)
 	if err != nil {
@@ -518,13 +513,12 @@ func TestPrepareMessages_SingleSummaryInjection(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()
 	config.SystemMessage = "You are a test assistant."
-	engine := NewAgentEngine(provider, config)
 
 	base := providers.NewSimpleMemoryProvider()
 	_ = base.AddMessage(context.Background(), types.Message{Role: "user", Content: "旧对话1"})
 	_ = base.AddMessage(context.Background(), types.Message{Role: "assistant", Content: "旧回复1"})
 	mem := &tailSummaryMemory{SimpleMemoryProvider: base}
-	engine.SetMemory(context.Background(), mem)
+	engine := newTestEngineWith(t, provider, Options{Config: config, Memory: mem})
 
 	msgs, err := engine.prepareMessages(context.Background(), types.NewAgentInput("继续"), nil)
 	if err != nil {
@@ -556,7 +550,7 @@ func TestPrepareMessages_SingleSummaryInjection(t *testing.T) {
 func TestAgentEngine_Stop(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()
-	engine := NewAgentEngine(provider, config)
+	engine := newTestEngine(t, provider, config)
 
 	engine.Stop(context.Background())
 
@@ -568,7 +562,7 @@ func TestAgentEngine_Stop(t *testing.T) {
 func TestAgentEngine_GetTotalUsage(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()
-	engine := NewAgentEngine(provider, config)
+	engine := newTestEngine(t, provider, config)
 
 	usage := engine.GetTotalUsage()
 	if usage.PromptTokens != 0 || usage.CompletionTokens != 0 || usage.TotalTokens != 0 {
@@ -600,8 +594,8 @@ func TestAgentEngine_Execute_AccumulatesCacheUsage(t *testing.T) {
 
 	config := types.NewAgentConfig()
 	config.MaxIterations = 3
-	engine := NewAgentEngine(provider, config)
-	engine.AddTool(context.Background(), NewMockTool("test_tool"))
+	engine := newTestEngine(t, provider, config)
+	addTestTool(engine, NewMockTool("test_tool"))
 
 	ctx := context.Background()
 	result, err := engine.Execute(ctx, types.NewAgentInput("hi"), nil)
@@ -632,7 +626,7 @@ func TestAgentEngine_ExecuteStream_ContextCancellation(t *testing.T) {
 
 	config := types.NewAgentConfig()
 	config.Timeout = 10 * time.Second
-	engine := NewAgentEngine(provider, config)
+	engine := newTestEngine(t, provider, config)
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -667,8 +661,10 @@ func TestStreamToolCallback_Integration(t *testing.T) {
 	callback := NewMockToolCallback()
 
 	config := types.NewAgentConfig()
-	engine := NewAgentEngine(provider, config)
-	engine.SetToolCallback(context.Background(), callback)
+	engine := newTestEngineWith(t, provider, Options{
+		Config:    config,
+		Callbacks: Callbacks{ToolCallback: callback},
+	})
 
 	// Verify callback is set
 	engine.mu.RLock()
@@ -780,13 +776,13 @@ func TestParallelismLimit_One(t *testing.T) {
 	config := types.NewAgentConfig()
 	config.ToolParallelismLimit = 1
 	config.EnableToolRetry = false
-	ae := NewAgentEngine(provider, config)
+	ae := newTestEngine(t, provider, config)
 
 	shared := &countingState{}
 	var calls []types.ToolCall
 	for i := 0; i < 4; i++ {
 		name := fmt.Sprintf("count_%d", i)
-		ae.AddTool(context.Background(), newCountingTool(name, shared))
+		addTestTool(ae, newCountingTool(name, shared))
 		calls = append(calls, types.ToolCall{
 			ID:       fmt.Sprintf("call_%d", i),
 			Type:     "function",
@@ -807,13 +803,13 @@ func TestParallelismLimit_Four(t *testing.T) {
 	config := types.NewAgentConfig()
 	config.ToolParallelismLimit = 4
 	config.EnableToolRetry = false
-	ae := NewAgentEngine(provider, config)
+	ae := newTestEngine(t, provider, config)
 
 	shared := &countingState{}
 	var calls []types.ToolCall
 	for i := 0; i < 10; i++ {
 		name := fmt.Sprintf("count_%d", i)
-		ae.AddTool(context.Background(), newCountingTool(name, shared))
+		addTestTool(ae, newCountingTool(name, shared))
 		calls = append(calls, types.ToolCall{
 			ID:       fmt.Sprintf("call_%d", i),
 			Type:     "function",
@@ -832,7 +828,7 @@ func TestParallelismLimit_Four(t *testing.T) {
 func TestParallelismLimit_Default(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()
-	ae := NewAgentEngine(provider, config)
+	ae := newTestEngine(t, provider, config)
 	want := defaultToolParallelismLimit()
 	if got := ae.getToolParallelismLimit(); got != want {
 		t.Errorf("expected default parallelism %d, got %d", want, got)
@@ -844,11 +840,11 @@ func TestParallelismLimit_CancelQueue(t *testing.T) {
 	config := types.NewAgentConfig()
 	config.ToolParallelismLimit = 1
 	config.EnableToolRetry = false
-	ae := NewAgentEngine(provider, config)
+	ae := newTestEngine(t, provider, config)
 
 	shared := &countingState{done: make(chan struct{})}
-	ae.AddTool(context.Background(), newCountingTool("block", shared))
-	ae.AddTool(context.Background(), newCountingTool("fast", shared))
+	addTestTool(ae, newCountingTool("block", shared))
+	addTestTool(ae, newCountingTool("fast", shared))
 
 	// Limit 1, so "block" occupies the only slot and holds it; "fast" queues.
 	calls := []types.ToolCall{
@@ -917,7 +913,7 @@ func TestF3_SchemaFatalShortCircuits(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()
 	config.EnableToolRetry = false
-	ae := NewAgentEngine(provider, config)
+	ae := newTestEngine(t, provider, config)
 
 	// A sibling tool that blocks until ctx is cancelled; it must be released by
 	// the fatal validation error.
@@ -925,8 +921,8 @@ func TestF3_SchemaFatalShortCircuits(t *testing.T) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	})
-	ae.AddTool(context.Background(), &schemaTool{name: "schema_tool"})
-	ae.AddTool(context.Background(), blocked)
+	addTestTool(ae, &schemaTool{name: "schema_tool"})
+	addTestTool(ae, blocked)
 
 	calls := []types.ToolCall{
 		{ID: "call_schema", Type: "function", Function: types.ToolFunction{Name: "schema_tool", Arguments: map[string]interface{}{}}}, // missing required_key
@@ -967,7 +963,7 @@ func TestStreamBufferSize_Config(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()
 	config.StreamBufferSize = 200
-	ae := NewAgentEngine(provider, config)
+	ae := newTestEngine(t, provider, config)
 	if got := ae.getStreamBufferSize(); got != 200 {
 		t.Errorf("expected stream buffer 200, got %d", got)
 	}
@@ -989,7 +985,7 @@ func TestAgentEngine_ExecuteStream_Concurrent(t *testing.T) {
 
 	config := types.NewAgentConfig()
 	config.MaxIterations = 1
-	engine := NewAgentEngine(provider, config)
+	engine := newTestEngine(t, provider, config)
 
 	ctx := context.Background()
 
@@ -1030,7 +1026,7 @@ func TestExecuteStream_DeadlockTurnCtxCancel(t *testing.T) {
 
 	config := types.NewAgentConfig()
 	config.MaxIterations = 1
-	ae := NewAgentEngine(provider, config)
+	ae := newTestEngine(t, provider, config)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stream, err := ae.ExecuteStream(ctx, types.NewAgentInput("go"), nil)
@@ -1078,7 +1074,7 @@ drained:
 // blocked (not dropped) until they can be delivered, preserving order.
 func TestResultSender_NoDrop(t *testing.T) {
 	provider := NewMockLLMProvider()
-	ae := NewAgentEngine(provider, types.NewAgentConfig())
+	ae := newTestEngine(t, provider, types.NewAgentConfig())
 
 	resultChan := make(chan types.StreamResult, 8)
 	ae.mu.Lock()
@@ -1145,7 +1141,7 @@ func TestExecuteStream_ChunkMerging_HighThroughput(t *testing.T) {
 	config := types.NewAgentConfig()
 	config.MaxIterations = 1
 	config.ChunkMergeFlushInterval = time.Millisecond // tight window keeps the test fast
-	engine := NewAgentEngine(provider, config)
+	engine := newTestEngine(t, provider, config)
 
 	ctx := context.Background()
 	stream, err := engine.ExecuteStream(ctx, types.NewAgentInput("go"), nil)
@@ -1194,7 +1190,7 @@ func TestExecuteStream_ChunkMerging_ErrorImmediate(t *testing.T) {
 	config.MaxIterations = 1
 	// Generous window: only a deferred/tool-path flush can deliver "partial".
 	config.ChunkMergeFlushInterval = time.Hour
-	engine := NewAgentEngine(provider, config)
+	engine := newTestEngine(t, provider, config)
 
 	ctx := context.Background()
 	stream, err := engine.ExecuteStream(ctx, types.NewAgentInput("go"), nil)
@@ -1247,12 +1243,12 @@ func TestExecuteStream_ChunkMerging_ToolEventOrder(t *testing.T) {
 	config := types.NewAgentConfig()
 	config.MaxIterations = 2
 	config.ChunkMergeFlushInterval = time.Hour // force buffered text to depend on the pre-tool flush
-	engine := NewAgentEngine(provider, config)
+	engine := newTestEngine(t, provider, config)
 
 	tool := NewMockTool("echo_tool").WithExecuteFunc(func(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 		return "echoed", nil
 	})
-	engine.AddTool(context.Background(), tool)
+	addTestTool(engine, tool)
 
 	ctx := context.Background()
 	stream, err := engine.ExecuteStream(ctx, types.NewAgentInput("go"), nil)
@@ -1302,7 +1298,7 @@ func TestExecuteStream_ChunkMerging_Disabled(t *testing.T) {
 	config := types.NewAgentConfig()
 	config.MaxIterations = 1
 	config.ChunkMergeFlushInterval = -1 // disable merging
-	engine := NewAgentEngine(provider, config)
+	engine := newTestEngine(t, provider, config)
 
 	ctx := context.Background()
 	stream, err := engine.ExecuteStream(ctx, types.NewAgentInput("go"), nil)
@@ -1350,14 +1346,14 @@ func TestFatal_ExecutionErrorShortCircuits(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()
 	config.EnableToolRetry = false
-	ae := NewAgentEngine(provider, config)
+	ae := newTestEngine(t, provider, config)
 
 	blocked := NewMockTool("blocked").WithExecuteFunc(func(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	})
-	ae.AddTool(context.Background(), &fatalReturningTool{MockTool: *NewMockTool("veto_tool"), err: &types.FatalToolError{Reason: "user veto"}})
-	ae.AddTool(context.Background(), blocked)
+	addTestTool(ae, &fatalReturningTool{MockTool: *NewMockTool("veto_tool"), err: &types.FatalToolError{Reason: "user veto"}})
+	addTestTool(ae, blocked)
 
 	calls := []types.ToolCall{
 		{ID: "call_veto", Type: "function", Function: types.ToolFunction{Name: "veto_tool", Arguments: map[string]interface{}{}}},
@@ -1395,15 +1391,15 @@ func TestRecoverable_ErrorDoesNotShortCircuit(t *testing.T) {
 	provider := NewMockLLMProvider()
 	config := types.NewAgentConfig()
 	config.EnableToolRetry = false
-	ae := NewAgentEngine(provider, config)
+	ae := newTestEngine(t, provider, config)
 
 	okTool := NewMockTool("ok_tool").WithExecuteFunc(func(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 		// If the errgroup were cancelled by the sibling error, this would return
 		// ctx.Err(); a normal completion proves no short-circuit.
 		return "ok result", nil
 	})
-	ae.AddTool(context.Background(), &fatalReturningTool{MockTool: *NewMockTool("mcp_tool"), err: fmt.Errorf("MCP call failed: connection refused")})
-	ae.AddTool(context.Background(), okTool)
+	addTestTool(ae, &fatalReturningTool{MockTool: *NewMockTool("mcp_tool"), err: fmt.Errorf("MCP call failed: connection refused")})
+	addTestTool(ae, okTool)
 
 	calls := []types.ToolCall{
 		{ID: "call_mcp", Type: "function", Function: types.ToolFunction{Name: "mcp_tool", Arguments: map[string]interface{}{}}},
@@ -1427,14 +1423,9 @@ func TestRecoverable_ErrorDoesNotShortCircuit(t *testing.T) {
 }
 
 func TestEngineTracerDefaultsNil(t *testing.T) {
-	eng := NewAgentEngine(&MockLLMProvider{}, types.NewAgentConfig())
+	eng := newTestEngine(t, &MockLLMProvider{}, types.NewAgentConfig())
 	if eng.getTracer() != nil {
 		t.Fatal("tracer must default to nil (trace disabled = zero overhead)")
-	}
-	// SetTracer(nil) clears; SetTracer(recorder) sets.
-	eng.SetTracer(nil)
-	if eng.getTracer() != nil {
-		t.Fatal("SetTracer(nil) must leave tracer nil")
 	}
 }
 

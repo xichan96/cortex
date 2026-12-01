@@ -452,11 +452,12 @@ func TestPrepareMessages_CompactionSummaryTailInjection(t *testing.T) {
 	cfg.SystemMessage = "You are a test assistant."
 	cfg.MaxBudgetTokens = 100000
 	cfg.CompactionPrefix = true
-	engine := NewAgentEngine(provider, cfg)
-	engine.SetCompactionOptions(&CompactionOptions{SummaryGenerator: testGen})
-
 	mem := &summaryMemory{SimpleMemoryProvider: providers.NewSimpleMemoryProvider(), summary: "existing summary text"}
-	engine.SetMemory(context.Background(), mem)
+	engine := newTestEngineWith(t, provider, Options{
+		Config:     cfg,
+		Memory:     mem,
+		Compaction: &CompactionOptions{SummaryGenerator: testGen},
+	})
 
 	msgs, err := engine.prepareMessages(context.Background(), types.NewAgentInput("继续"), nil)
 	if err != nil {
@@ -506,8 +507,6 @@ func TestPrepareMessages_CompactionBudgetAndSummary(t *testing.T) {
 	cfg.MaxBudgetTokens = 400
 	cfg.CacheAnchorTokens = 128
 	cfg.CompactionPrefix = true
-	engine := NewAgentEngine(provider, cfg)
-	engine.SetCompactionOptions(&CompactionOptions{SummaryGenerator: testGen})
 
 	// Seed a memory with some history.
 	mem := providers.NewSimpleMemoryProvider()
@@ -518,7 +517,11 @@ func TestPrepareMessages_CompactionBudgetAndSummary(t *testing.T) {
 		})
 	}
 	sm := &summaryMemory{SimpleMemoryProvider: mem, summary: "budget-summary"}
-	engine.SetMemory(context.Background(), sm)
+	engine := newTestEngineWith(t, provider, Options{
+		Config:     cfg,
+		Memory:     sm,
+		Compaction: &CompactionOptions{SummaryGenerator: testGen},
+	})
 
 	msgs, err := engine.prepareMessages(context.Background(), types.NewAgentInput("继续"), nil)
 	if err != nil {
@@ -556,11 +559,12 @@ func TestPrepareMessages_CompactionNoHistoryKeepsSummary(t *testing.T) {
 	cfg := types.NewAgentConfig()
 	cfg.SystemMessage = "system"
 	cfg.CompactionPrefix = true
-	engine := NewAgentEngine(provider, cfg)
-	engine.SetCompactionOptions(&CompactionOptions{SummaryGenerator: testGen})
-
 	mem := &summaryMemory{SimpleMemoryProvider: providers.NewSimpleMemoryProvider(), summary: "solo-summary"}
-	engine.SetMemory(context.Background(), mem)
+	engine := newTestEngineWith(t, provider, Options{
+		Config:     cfg,
+		Memory:     mem,
+		Compaction: &CompactionOptions{SummaryGenerator: testGen},
+	})
 
 	msgs, err := engine.prepareMessages(context.Background(), types.NewAgentInput("hi"), nil)
 	if err != nil {

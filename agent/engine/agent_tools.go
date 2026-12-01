@@ -15,22 +15,22 @@ import (
 
 // ==================== Tool Management Methods ====================
 
-// AddTool adds a tool
-func (ae *AgentEngine) AddTool(ctx context.Context, tool types.Tool) {
-	ae.mu.Lock()
-	defer ae.mu.Unlock()
-
-	toolName := tool.Name()
-	ae.tools = append(ae.tools, tool)
-	ae.toolsMap[toolName] = tool
-}
-
-// AddTools adds multiple tools
-func (ae *AgentEngine) AddTools(ctx context.Context, tools []types.Tool) {
+// AddTools registers additional tools at runtime, after construction.
+//
+// It exists for dynamic discovery (tool_search surfaces a tool that the model
+// then gains access to). Tools known when the engine is built belong in
+// Options.Tools instead. AddTools is a concrete engine method, not part of the
+// Agent interface. Nil entries are ignored; a tool whose name is already
+// registered replaces the previous one in the lookup map (both stay in the
+// advertised list only if the caller registers them twice).
+func (ae *AgentEngine) AddTools(tools []types.Tool) {
 	ae.mu.Lock()
 	defer ae.mu.Unlock()
 
 	for _, tool := range tools {
+		if tool == nil {
+			continue
+		}
 		toolName := tool.Name()
 		ae.tools = append(ae.tools, tool)
 		ae.toolsMap[toolName] = tool

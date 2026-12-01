@@ -5,8 +5,8 @@ package hooks
 //
 // The interface lives in agent/hooks (not session/trace) so agent/engine can hold
 // it without importing session (design §3.2④, review B1 precedent — agent/engine
-// never imports session). session/trace.Recorder implements it; session/factory injects
-// it via SetTracer.
+// never imports session). session/trace.Recorder implements it; session/factory
+// injects it through engine.Options.Callbacks.Tracer at construction.
 type Tracer interface {
 	// Record appends an event. Non-blocking: implementations must never block
 	// the caller (the engine's hot path); dropping is an acceptable degradation.

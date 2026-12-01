@@ -86,9 +86,8 @@ func newMessages(n int) []types.Message {
 }
 
 func TestCompactMemory_Stats(t *testing.T) {
-	ae := NewAgentEngine(nil, types.NewAgentConfig())
 	mem := &fakeCompactMemory{msgs: newMessages(5)}
-	ae.SetMemory(context.Background(), mem)
+	ae := newTestEngineWith(t, nil, Options{Memory: mem})
 
 	res, err := ae.CompactMemory(context.Background())
 	if err != nil {
@@ -116,9 +115,8 @@ func TestCompactMemory_Stats(t *testing.T) {
 }
 
 func TestCompactMemory_NoOpWhenBelowRetention(t *testing.T) {
-	ae := NewAgentEngine(nil, types.NewAgentConfig())
 	mem := &fakeCompactMemory{msgs: newMessages(2)}
-	ae.SetMemory(context.Background(), mem)
+	ae := newTestEngineWith(t, nil, Options{Memory: mem})
 
 	res, err := ae.CompactMemory(context.Background())
 	if err != nil {
@@ -142,7 +140,7 @@ func TestCompactMemory_NoOpWhenBelowRetention(t *testing.T) {
 }
 
 func TestCompactMemory_NoMemory(t *testing.T) {
-	ae := NewAgentEngine(nil, types.NewAgentConfig())
+	ae := newTestEngine(t, nil, types.NewAgentConfig())
 
 	if _, err := ae.CompactMemory(context.Background()); !errors.Is(err, ErrMemoryNotConfigured) {
 		t.Fatalf("err = %v, want ErrMemoryNotConfigured", err)
@@ -152,8 +150,7 @@ func TestCompactMemory_NoMemory(t *testing.T) {
 // TestCompactMemory_SerializesWithAutoCompress holds the shared lock the way an
 // in-flight automatic compression does and verifies CompactMemory waits for it.
 func TestCompactMemory_SerializesWithAutoCompress(t *testing.T) {
-	ae := NewAgentEngine(nil, types.NewAgentConfig())
-	ae.SetMemory(context.Background(), &fakeCompactMemory{msgs: newMessages(5)})
+	ae := newTestEngineWith(t, nil, Options{Memory: &fakeCompactMemory{msgs: newMessages(5)}})
 
 	ae.memoryCompressMu.Lock()
 	done := make(chan error, 1)

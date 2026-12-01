@@ -47,8 +47,7 @@ func TestExecuteToolCallWithTimeout_PipelineSuccess(t *testing.T) {
 		}),
 	})
 
-	ae := NewAgentEngine(nil, types.NewAgentConfig())
-	ae.SetToolPipeline(p)
+	ae := newTestEngineWith(t, nil, Options{ToolPipeline: p})
 
 	got, err := ae.executeToolCallWithTimeout(context.Background(), tool, "call-42", map[string]interface{}{}, time.Second)
 	if err != nil {
@@ -93,8 +92,7 @@ func TestExecuteToolCallWithTimeout_PipelineDeny(t *testing.T) {
 	p := pipeline.New(pipeline.Config{
 		Authorizer: pipeline.DenyAllAuthorizer{Reason: "blocked by test"},
 	})
-	ae := NewAgentEngine(nil, types.NewAgentConfig())
-	ae.SetToolPipeline(p)
+	ae := newTestEngineWith(t, nil, Options{ToolPipeline: p})
 
 	got, err := ae.executeToolCallWithTimeout(context.Background(), tool, "call-deny", map[string]interface{}{}, time.Second)
 	if err != nil {
@@ -123,8 +121,7 @@ func TestExecuteToolCallWithTimeout_PipelineFatalPropagates(t *testing.T) {
 		},
 	}
 	p := pipeline.New(pipeline.Config{Authorizer: pipeline.AllowAllAuthorizer{}})
-	ae := NewAgentEngine(nil, types.NewAgentConfig())
-	ae.SetToolPipeline(p)
+	ae := newTestEngineWith(t, nil, Options{ToolPipeline: p})
 
 	_, err := ae.executeToolCallWithTimeout(context.Background(), tool, "call-fatal", map[string]interface{}{}, time.Second)
 	if err == nil {
@@ -142,7 +139,7 @@ func TestExecuteToolCallWithTimeout_LegacyWithoutPipeline(t *testing.T) {
 			return "legacy-ok", nil
 		},
 	}
-	ae := NewAgentEngine(nil, types.NewAgentConfig())
+	ae := newTestEngine(t, nil, types.NewAgentConfig())
 
 	got, err := ae.executeToolCallWithTimeout(context.Background(), tool, "call-legacy", map[string]interface{}{}, time.Second)
 	if err != nil {

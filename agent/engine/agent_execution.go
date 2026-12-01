@@ -28,6 +28,17 @@ func (ae *AgentEngine) getHooks() hooks.Hooks {
 	return hooks.NoOpHooks{}
 }
 
+// send delivers one stream result to the per-turn channel and, when
+// Options.Callbacks.StreamSender is set, mirrors it to that host sink first.
+// Mirroring before the (possibly blocking) channel send keeps push consumers
+// in the same order as channel consumers even when the latter drain slowly.
+func (ae *AgentEngine) send(ctx context.Context, resultChan chan<- types.StreamResult, result types.StreamResult) bool {
+	if ae.streamSender != nil {
+		ae.streamSender(result)
+	}
+	return stream.Send(ctx, resultChan, result)
+}
+
 // iterationDelay 每轮工具往返之间的等待。0（默认）= 不等待；
 // 负值 = 旧的 100ms 行为（兼容需要节流的调用方，如某些限流场景）。
 // maxToolCallsPerRound 单轮并发工具上限。0 = 不限制。
@@ -427,6 +438,9 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 	turnCtx := ctx
 	ae.mu.Lock()
 	ae.resultSender = func(result types.StreamResult) {
+		if ae.streamSender != nil {
+			ae.streamSender(result)
+		}
 		select {
 		case resultChan <- result:
 		case <-turnCtx.Done():
@@ -490,7 +504,7 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 		// Call OnBeforeStart hook
 		if err := hookRunner.BeforeStart(&input); err != nil {
 			logger.LogError("ExecuteStream", err, slog.String("phase", "on_before_start"))
-			stream.Send(ctx, resultChan, types.StreamResult{
+			ae.send(ctx, resultChan, types.StreamResult{
 				Type:  "error",
 				Error: errors.NewError(errors.EC_HOOK_FAILED.Code, "hook OnBeforeStart failed").Wrap(err),
 			})
@@ -499,7 +513,7 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 
 		if err := ae.waitRateLimit(ctx); err != nil {
 			logger.LogError("ExecuteStream", err, slog.String("phase", "rate_limit"))
-			stream.Send(ctx, resultChan, types.StreamResult{
+			ae.send(ctx, resultChan, types.StreamResult{
 				Type:  "error",
 				Error: errors.NewError(errors.EC_SYSTEM_OVERLOAD.Code, "rate limit exceeded").Wrap(err),
 			})
@@ -510,7 +524,7 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 			if r := recover(); r != nil {
 				logger.LogError("ExecuteStream", fmt.Errorf("panic recovered: %v", r))
 				hookRunner.OnError(fmt.Errorf("panic: %v", r))
-				stream.Send(ctx, resultChan, types.StreamResult{
+				ae.send(ctx, resultChan, types.StreamResult{
 					Type:  "error",
 					Error: errors.NewError(errors.EC_STREAM_PANIC.Code, "panic in stream execution").Wrap(fmt.Errorf("%v", r)),
 				})
@@ -521,7 +535,7 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 		messages, err := ae.prepareMessages(ctx, input, previousRequests)
 		if err != nil {
 			logger.LogError("ExecuteStream", err, slog.String("phase", "prepare_messages"))
-			stream.Send(ctx, resultChan, types.StreamResult{
+			ae.send(ctx, resultChan, types.StreamResult{
 				Type:      "error",
 				Error:     errors.NewError(errors.EC_PREPARE_MESSAGES_FAILED.Code, "failed to prepare messages").Wrap(err),
 				StopCause: types.StopCauseFromChatError(err),
@@ -706,7 +720,7 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 		select {
 		case <-ctx.Done():
 			hookRunner.OnError(ctx.Err())
-			stream.Send(ctx, resultChan, types.StreamResult{
+			ae.send(ctx, resultChan, types.StreamResult{
 				Type:      "error",
 				Error:     ctx.Err(),
 				StopCause: types.StopCauseFromChatError(ctx.Err()),
@@ -736,7 +750,7 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 		if err != nil {
 			logger.LogError("executeStreamWithIterations", err, slog.Int("iteration", iteration+1))
 			hookRunner.OnError(err)
-			stream.Send(ctx, resultChan, types.StreamResult{
+			ae.send(ctx, resultChan, types.StreamResult{
 				Type:      "error",
 				Error:     errors.NewError(errors.EC_STREAM_ITERATION_FAILED.Code, fmt.Sprintf("iteration %d failed", iteration+1)).Wrap(err),
 				StopCause: types.StopCauseFromChatError(err),
@@ -835,7 +849,7 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 		_ = t.Flush() // guarantee the completed turn is readable
 	}
 
-	stream.Send(ctx, resultChan, types.StreamResult{
+	ae.send(ctx, resultChan, types.StreamResult{
 		Type:   "end",
 		Result: finalResult,
 	})
