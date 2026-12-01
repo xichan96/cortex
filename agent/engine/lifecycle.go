@@ -14,14 +14,16 @@ const DefaultCompressionDrainTimeout = 5 * time.Second
 // asyncTracker tracks the engine's fire-and-forget work that must not outlive
 // the engine (currently asynchronous memory compression).
 //
-// It pairs a WaitGroup with a closed gate: launch refuses new work once the
-// tracker is closed, and the gate serializes Add with the closed check. That
-// ordering is what makes Wait safe — every Add happens before Close's Wait
-// starts, so the WaitGroup is never reused after reaching zero.
+// It uses a counter plus an "idle" channel instead of sync.WaitGroup: Wait may
+// legitimately race with launch (both are public lifecycle operations), and a
+// WaitGroup must not receive Add calls once its counter has reached zero while
+// a Wait is returning. The idle channel has no such restriction: it is closed
+// when the count drops to zero and replaced the next time work starts.
 type asyncTracker struct {
 	mu     sync.Mutex
 	closed bool
-	wg     sync.WaitGroup
+	n      int
+	idle   chan struct{} // closed iff n == 0
 
 	// ctx is the parent of every tracked task. Close cancels it so providers
 	// observing their context abort promptly instead of being waited out.
@@ -39,6 +41,10 @@ func (t *asyncTracker) init() {
 	if t.ctx == nil {
 		t.ctx, t.cancel = context.WithCancel(context.Background())
 	}
+	if t.idle == nil {
+		t.idle = make(chan struct{})
+		close(t.idle)
+	}
 }
 
 // launch runs fn on a new goroutine unless the tracker is closed, in which
@@ -50,18 +56,36 @@ func (t *asyncTracker) launch(fn func(context.Context)) bool {
 		t.mu.Unlock()
 		return false
 	}
+	if t.idle == nil {
+		t.idle = make(chan struct{})
+		close(t.idle)
+	}
+	if t.n == 0 {
+		// Transition 0 -> 1: the previous idle channel is closed; publish a
+		// fresh open one before the count becomes positive.
+		t.idle = make(chan struct{})
+	}
+	t.n++
 	parent := t.ctx
 	if parent == nil {
 		parent = context.Background()
 	}
-	t.wg.Add(1)
 	t.mu.Unlock()
 
 	go func() {
-		defer t.wg.Done()
+		defer t.done()
 		fn(parent)
 	}()
 	return true
+}
+
+func (t *asyncTracker) done() {
+	t.mu.Lock()
+	t.n--
+	if t.n == 0 {
+		close(t.idle)
+	}
+	t.mu.Unlock()
 }
 
 // close stops accepting work and cancels in-flight tasks. It does not wait;
@@ -80,18 +104,22 @@ func (t *asyncTracker) close() {
 
 // wait blocks until every task launched so far has finished or ctx is done.
 // It returns ctx.Err() on timeout; the tracked tasks keep running until they
-// observe cancellation on their own.
+// observe cancellation on their own. Work launched after the call may not be
+// awaited; use Close for a strict shutdown barrier.
 func (t *asyncTracker) wait(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	done := make(chan struct{})
-	go func() {
-		t.wg.Wait()
-		close(done)
-	}()
+	t.mu.Lock()
+	idle := t.idle
+	if t.n == 0 || idle == nil {
+		t.mu.Unlock()
+		return nil
+	}
+	t.mu.Unlock()
+
 	select {
-	case <-done:
+	case <-idle:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()

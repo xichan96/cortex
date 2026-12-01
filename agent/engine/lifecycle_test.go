@@ -232,3 +232,42 @@ func TestEngineWaitWithoutWork(t *testing.T) {
 		t.Fatalf("Wait: %v", err)
 	}
 }
+
+// TestAsyncTrackerWaitRacesWithLaunch exercises the public contract that Wait
+// and launch may run concurrently. A sync.WaitGroup-based implementation can
+// hit the "reused before previous Wait has returned" panic here; the idle
+// channel implementation must not.
+func TestAsyncTrackerWaitRacesWithLaunch(t *testing.T) {
+	var tr asyncTracker
+	tr.init()
+	release := make(chan struct{})
+
+	var launchers sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		launchers.Add(1)
+		go func() {
+			defer launchers.Done()
+			tr.launch(func(context.Context) { <-release })
+		}()
+	}
+
+	var waiters sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		waiters.Add(1)
+		go func() {
+			defer waiters.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+			defer cancel()
+			_ = tr.wait(ctx)
+		}()
+	}
+	waiters.Wait()
+	close(release)
+	launchers.Wait()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := tr.wait(ctx); err != nil {
+		t.Fatalf("final wait: %v", err)
+	}
+}
