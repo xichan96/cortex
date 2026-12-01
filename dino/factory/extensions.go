@@ -280,14 +280,21 @@ func (f *dinoFactory) attachExtensionEvents(sess *session.Session, sessionID str
 	sink.emitSessionStart()
 }
 
-// detachExtensionEvents unsubscribes the sink and emits session_shutdown.
-// Called from CloseSession/CloseAll while f.mu is held.
-func (f *dinoFactory) detachExtensionEvents(sessionID string, sess *session.Session) {
-	sink, exists := f.extensionEventSinks[sessionID]
-	if !exists {
+// takeExtensionSink removes and returns the session's event sink.
+//
+// Lock boundary: the caller holds f.mu.
+func (f *dinoFactory) takeExtensionSink(sessionID string) *extensionEventSink {
+	sink := f.extensionEventSinks[sessionID]
+	delete(f.extensionEventSinks, sessionID)
+	return sink
+}
+
+// detachExtensionSink unsubscribes the sink and emits session_shutdown. It
+// invokes extension handlers, so it must run outside f.mu.
+func detachExtensionSink(sink *extensionEventSink, sess *session.Session) {
+	if sink == nil {
 		return
 	}
-	delete(f.extensionEventSinks, sessionID)
 	if sess != nil {
 		sess.Unsubscribe(sink.subscriptionID)
 	}

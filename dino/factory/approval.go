@@ -12,6 +12,7 @@ import (
 
 	"github.com/xichan96/cortex/agent/approval"
 	"github.com/xichan96/cortex/agent/pipeline"
+	"github.com/xichan96/cortex/dino/factory/internal/homecfg"
 	"github.com/xichan96/cortex/dino/permission"
 )
 
@@ -181,22 +182,22 @@ func commandPattern(cmd string) string {
 // is configured, the parent of the home root is used instead. A nil store means
 // that scope cannot be remembered (Remember returns ErrStoreUnavailable, which
 // callers ignore).
-func newApprovalScopeStore(home *homeEnv) *approval.ScopeStore {
+func newApprovalScopeStore(home *homecfg.Env) *approval.ScopeStore {
 	// Session decisions are namespaced by session: one factory serves many
 	// concurrent sessions, so a plain MemoryStore would leak a "session"
 	// approval granted in one session into every other session.
 	session := approval.NewSessionMemoryStore()
 
 	var workspace approval.Store
-	if home != nil && home.trusted && home.paths.CWD != "" {
-		workspace = approval.NewFileStore(approval.WorkspacePermissionsPath(home.paths.CWD))
+	if home.Trusted() && home.CWD() != "" {
+		workspace = approval.NewFileStore(approval.WorkspacePermissionsPath(home.CWD()))
 	}
 
 	var always approval.Store
 	if userHome, err := os.UserHomeDir(); err == nil && userHome != "" {
 		always = approval.NewFileStore(approval.UserPermissionsPath(userHome))
-	} else if home != nil && home.paths.Root != "" {
-		always = approval.NewFileStore(approval.UserPermissionsPath(filepath.Dir(home.paths.Root)))
+	} else if home.Root() != "" {
+		always = approval.NewFileStore(approval.UserPermissionsPath(filepath.Dir(home.Root())))
 	}
 
 	return approval.NewScopeStore(session, workspace, always)

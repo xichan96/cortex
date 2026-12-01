@@ -1,4 +1,11 @@
-package factory
+// Package homecfg resolves the agent-home layout used by dino's session
+// factory: ~/.cortex plus <cwd>/.cortex trust decision, system prompts, context
+// files, skill roots, resource discovery, and the opt-in settings/MCP overlay.
+//
+// The factory keeps an *Env for the lifetime of its sessions. Env is
+// intentionally read-only after construction: sessions share the same context
+// files and skill roots.
+package homecfg
 
 import (
 	"bytes"
@@ -14,14 +21,64 @@ import (
 	"strings"
 
 	"github.com/xichan96/cortex/agent/home"
-	agentskills "github.com/xichan96/cortex/agent/skills"
+	"github.com/xichan96/cortex/dino/config"
 	"github.com/xichan96/cortex/pkg/logger"
 )
 
-// homeEnv is the resolved agent-home state a factory keeps for the lifetime of
-// its sessions. It is intentionally read-only after construction: sessions
-// share the same context files and skill roots.
-type homeEnv struct {
+// Resource scopes mirror home.ContextFile.Scope.
+const (
+	ResourceScopeUser    = "user"
+	ResourceScopeProject = "project"
+)
+
+// Resource is one discovered agent-home resource.
+//
+// Prompts and Agents point at individual *.md files. Plugins point at their
+// installation directory; Version and Manifest are only populated for plugins.
+type Resource struct {
+	Name  string
+	Path  string
+	Scope string
+	// Version comes from the plugin manifest and is empty when absent.
+	Version string
+	// Manifest is the plugin manifest path. It is empty when the plugin
+	// directory has no cortex-pack.json / plugin.json / package.json.
+	Manifest string
+}
+
+// HomeResources is the resource snapshot discovered from the agent home and,
+// when the project is trusted, <cwd>/.cortex.
+//
+// It is additive to Env: nothing consumes it yet, so resource discovery
+// cannot change session behavior. Secrets are never read: AuthPath and
+// MCPAuthPath are recorded as locations only.
+type HomeResources struct {
+	// Prompts and Agents are priority-ordered: project entries come first,
+	// then user entries whose name is not overridden. Duplicate names produce a
+	// warning diagnostic.
+	Prompts []Resource
+	Agents  []Resource
+	// Plugins follows the same priority order. Directories without a manifest
+	// are still recorded (Name falls back to the directory name) with a warning.
+	Plugins []Resource
+
+	MemoryUserDir string
+	// MemoryProjectDir is empty unless the project is trusted.
+	MemoryProjectDir string
+
+	// Models is the parsed ~/.cortex/models.json. A missing file yields nil; a
+	// malformed file yields nil plus a warning diagnostic.
+	Models map[string]any
+
+	AuthPath    string
+	MCPAuthPath string
+
+	Diagnostics []home.Diagnostic
+}
+
+// Env is the resolved agent-home state. Fields are private so callers use the
+// narrow accessors instead of depending on the layout internals.
+type Env struct {
 	paths    home.Paths
 	resolved *home.Resolved
 	context  []home.ContextFile
@@ -30,13 +87,11 @@ type homeEnv struct {
 	appendSystemPrompt string
 	trusted            bool
 
-	// Resources is the discovered prompts/agents/plugins/models/auth/memory
-	// snapshot. Discovery is additive: no session wiring consumes it yet.
-	Resources HomeResources
+	resources HomeResources
 }
 
-// loadHomeEnv resolves the ~/.cortex + <cwd>/.cortex layout and loads the
-// project layers. A nil result means HomeConfig.Enabled is false.
+// Load resolves the ~/.cortex + <cwd>/.cortex layout and loads the project
+// layers. A nil result means cfg.Enabled is false.
 //
 // Project-provided executable resources (settings, skills, SYSTEM.md) are only
 // loaded when the trust decision is TrustAllowed. The decision follows the
@@ -46,7 +101,7 @@ type homeEnv struct {
 // fail-closed: they deny project resources but never fail factory construction.
 // Context files are content, not executable resources, and load regardless of
 // trust (design §2.3).
-func loadHomeEnv(cfg HomeConfig) (*homeEnv, error) {
+func Load(cfg config.HomeConfig) (*Env, error) {
 	if !cfg.Enabled {
 		return nil, nil
 	}
@@ -84,22 +139,151 @@ func loadHomeEnv(cfg HomeConfig) (*homeEnv, error) {
 			logger.Warn("[DinoFactory] agent home resource", slog.String("diagnostic", d.Error()))
 		}
 	}
-	return &homeEnv{
+	return &Env{
 		paths:              paths,
 		resolved:           resolved,
 		context:            contextFiles,
 		systemPrompt:       systemPrompt,
 		appendSystemPrompt: appendPrompt,
 		trusted:            trusted,
-		Resources:          resources,
+		resources:          resources,
 	}, nil
+}
+
+// Trusted reports whether project-provided executable resources were allowed.
+func (e *Env) Trusted() bool {
+	return e != nil && e.trusted
+}
+
+// SystemPrompt is the USER-level SYSTEM.md content overridden by the trusted
+// project file, or "".
+func (e *Env) SystemPrompt() string {
+	if e == nil {
+		return ""
+	}
+	return e.systemPrompt
+}
+
+// AppendSystemPrompt is the USER-level APPEND_SYSTEM.md content overridden by
+// the trusted project file, or "".
+func (e *Env) AppendSystemPrompt() string {
+	if e == nil {
+		return ""
+	}
+	return e.appendSystemPrompt
+}
+
+// ContextFiles returns the loaded AGENTS.md-style context files.
+func (e *Env) ContextFiles() []home.ContextFile {
+	if e == nil {
+		return nil
+	}
+	return e.context
+}
+
+// Resources returns the discovered resource snapshot.
+func (e *Env) Resources() HomeResources {
+	if e == nil {
+		return HomeResources{}
+	}
+	return e.resources
+}
+
+// SessionsDir is the home-provided session directory, or "".
+func (e *Env) SessionsDir() string {
+	if e == nil {
+		return ""
+	}
+	return e.paths.SessionsDir
+}
+
+// CWD is the resolved workspace directory, or "".
+func (e *Env) CWD() string {
+	if e == nil {
+		return ""
+	}
+	return e.paths.CWD
+}
+
+// Root is the resolved agent home root, or "".
+func (e *Env) Root() string {
+	if e == nil {
+		return ""
+	}
+	return e.paths.Root
+}
+
+// SkillRoots returns the home-provided skill roots in priority order. The
+// caller appends them after explicitly configured roots, so config still wins
+// on name collisions (LoadSkillsFromDirs is first-wins).
+func (e *Env) SkillRoots() []string {
+	if e == nil {
+		return nil
+	}
+	roots := []string{
+		e.paths.SkillsDir,
+		filepath.Join(e.paths.CWD, ".agents", "skills"),
+	}
+	if userHome, err := os.UserHomeDir(); err == nil {
+		roots = append(roots, filepath.Join(userHome, ".agents", "skills"))
+	}
+	if e.trusted {
+		roots = append(roots, e.paths.ProjectSkillsDir)
+	}
+
+	// Only existing directories: the skill loader warns for every missing root,
+	// and most users will not have every conventional location populated.
+	existing := make([]string, 0, len(roots))
+	for _, root := range roots {
+		if info, err := os.Stat(root); err == nil && info.IsDir() {
+			existing = append(existing, root)
+		}
+	}
+	return existing
+}
+
+// RenderContext renders context files as <project_instructions> blocks,
+// skipping any content already present verbatim in existing.
+func RenderContext(files []home.ContextFile, existing string) string {
+	var b strings.Builder
+	for _, cf := range files {
+		content := strings.TrimSpace(cf.Content)
+		if content == "" || strings.Contains(existing, content) {
+			continue
+		}
+		b.WriteString("\n\n<project_instructions path=\"")
+		b.WriteString(html.EscapeString(cf.Path))
+		b.WriteString("\">\n")
+		b.WriteString(content)
+		b.WriteString("\n</project_instructions>")
+	}
+	return b.String()
+}
+
+// AppendUniqueStrings appends the non-empty values not already present.
+func AppendUniqueStrings(dst []string, values ...string) []string {
+	seen := make(map[string]struct{}, len(dst)+len(values))
+	for _, v := range dst {
+		seen[v] = struct{}{}
+	}
+	for _, v := range values {
+		if v == "" {
+			continue
+		}
+		if _, ok := seen[v]; ok {
+			continue
+		}
+		seen[v] = struct{}{}
+		dst = append(dst, v)
+	}
+	return dst
 }
 
 // resolveProjectTrust evaluates the trust decision chain for the resolved
 // workspace. Any error or unresolved (TrustUnknown) decision fails closed to
 // untrusted: project resources are skipped and a warning is logged, but the
 // factory is still constructed with user-level resources.
-func resolveProjectTrust(cfg HomeConfig, paths home.Paths) bool {
+func resolveProjectTrust(cfg config.HomeConfig, paths home.Paths) bool {
 	decision, err := home.ResolveTrust(context.Background(), home.TrustRequest{
 		CWD:     paths.CWD,
 		Reasons: projectTrustReasons(paths),
@@ -182,169 +366,6 @@ func readOptionalFile(path string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(data))
-}
-
-// skillRoots returns the home-provided skill roots in priority order. The
-// caller appends them after explicitly configured roots, so config still wins
-// on name collisions (LoadSkillsFromDirs is first-wins).
-func (h *homeEnv) skillRoots() []string {
-	if h == nil {
-		return nil
-	}
-	roots := []string{
-		h.paths.SkillsDir,
-		filepath.Join(h.paths.CWD, ".agents", "skills"),
-	}
-	if userHome, err := os.UserHomeDir(); err == nil {
-		roots = append(roots, filepath.Join(userHome, ".agents", "skills"))
-	}
-	if h.trusted {
-		roots = append(roots, h.paths.ProjectSkillsDir)
-	}
-
-	// Only existing directories: the skill loader warns for every missing root,
-	// and most users will not have every conventional location populated.
-	existing := make([]string, 0, len(roots))
-	for _, root := range roots {
-		if info, err := os.Stat(root); err == nil && info.IsDir() {
-			existing = append(existing, root)
-		}
-	}
-	return existing
-}
-
-// composeSystemPrompt is the single place that assembles the system prompt for
-// a new session. Keeping it separate from CreateSession makes the ordering
-// testable without constructing a full engine.
-//
-// Order: base (or SYSTEM.md) → APPEND_SYSTEM.md → context files → session
-// extra. The skill index is appended later by AgentConfig.SystemPromptProvider
-// on every request, so reloads stay visible to active sessions. Context files
-// already present verbatim in the base are skipped, so a host that also
-// injected AGENTS.md via hostconfig does not get duplicates.
-func (f *dinoFactory) composeSystemPrompt(extra string) string {
-	return f.composeSystemPromptWithBase(extra, "", false)
-}
-
-// composeSystemPromptWithBase is composeSystemPrompt with an optional
-// per-session base override (WithSessionSystemPrompt). When hasBase is true the
-// override replaces the normal base (Config.SystemPrompt or the home SYSTEM.md
-// prompt); APPEND_SYSTEM.md, context files, and extra are still appended.
-func (f *dinoFactory) composeSystemPromptWithBase(extra, baseOverride string, hasBase bool) string {
-	base := f.config.SystemPrompt
-	appendPrompt := ""
-	if f.home != nil {
-		if f.home.systemPrompt != "" {
-			base = f.home.systemPrompt
-		}
-		appendPrompt = f.home.appendSystemPrompt
-	}
-	if hasBase {
-		base = baseOverride
-	}
-
-	var b strings.Builder
-	b.WriteString(base)
-	if appendPrompt != "" {
-		b.WriteString("\n\n")
-		b.WriteString(appendPrompt)
-	}
-	if f.home != nil {
-		b.WriteString(renderHomeContext(f.home.context, b.String()))
-	}
-	if extra = strings.TrimSpace(extra); extra != "" {
-		b.WriteString("\n\n# 本次会话的额外要求\n")
-		b.WriteString(extra)
-	}
-	if len(f.cortexSkills) > 0 {
-		b.WriteString(agentskills.BuildSystemPromptInjectionWithTriggers(f.cortexSkills))
-	}
-	return b.String()
-}
-
-func renderHomeContext(files []home.ContextFile, existing string) string {
-	var b strings.Builder
-	for _, cf := range files {
-		content := strings.TrimSpace(cf.Content)
-		if content == "" || strings.Contains(existing, content) {
-			continue
-		}
-		b.WriteString("\n\n<project_instructions path=\"")
-		b.WriteString(html.EscapeString(cf.Path))
-		b.WriteString("\">\n")
-		b.WriteString(content)
-		b.WriteString("\n</project_instructions>")
-	}
-	return b.String()
-}
-
-func appendUniqueStrings(dst []string, values ...string) []string {
-	seen := make(map[string]struct{}, len(dst)+len(values))
-	for _, v := range dst {
-		seen[v] = struct{}{}
-	}
-	for _, v := range values {
-		if v == "" {
-			continue
-		}
-		if _, ok := seen[v]; ok {
-			continue
-		}
-		seen[v] = struct{}{}
-		dst = append(dst, v)
-	}
-	return dst
-}
-
-// Resource scopes mirror home.ContextFile.Scope.
-const (
-	ResourceScopeUser    = "user"
-	ResourceScopeProject = "project"
-)
-
-// Resource is one discovered agent-home resource.
-//
-// Prompts and Agents point at individual *.md files. Plugins point at their
-// installation directory; Version and Manifest are only populated for plugins.
-type Resource struct {
-	Name  string
-	Path  string
-	Scope string
-	// Version comes from the plugin manifest and is empty when absent.
-	Version string
-	// Manifest is the plugin manifest path. It is empty when the plugin
-	// directory has no cortex-pack.json / plugin.json / package.json.
-	Manifest string
-}
-
-// HomeResources is the resource snapshot discovered from the agent home and,
-// when the project is trusted, <cwd>/.cortex.
-//
-// It is additive to homeEnv: nothing consumes it yet, so resource discovery
-// cannot change session behavior. Secrets are never read: AuthPath and
-// MCPAuthPath are recorded as locations only.
-type HomeResources struct {
-	// Prompts and Agents are priority-ordered: project entries come first,
-	// then user entries whose name is not overridden. Duplicate names produce a
-	// warning diagnostic.
-	Prompts []Resource
-	Agents  []Resource
-	// Plugins follows the same priority order. Directories without a manifest
-	// are still recorded (Name falls back to the directory name) with a warning.
-	Plugins []Resource
-
-	MemoryUserDir string
-	// MemoryProjectDir is empty unless the project is trusted.
-	MemoryProjectDir string
-
-	// Models is the parsed ~/.cortex/models.json. A missing file yields nil; a
-	// malformed file yields nil plus a warning diagnostic.
-	Models map[string]any
-
-	AuthPath    string
-	MCPAuthPath string
-
-	Diagnostics []home.Diagnostic
 }
 
 // loadHomeResources discovers prompts, agents, plugins, models, memory roots,
@@ -610,14 +631,14 @@ func resourceScopeLayer(scope string) home.Layer {
 // apart from "nobody configured one".
 const defaultMemoryPersistDirectory = "./dino_sessions"
 
-// applyHomeSettings folds the merged agent-home settings into cfg. It is the
-// opt-in bridge between loadHomeEnv and the factory's normal resolution:
-// without HomeConfig.ApplySettings the config is left untouched, and every
-// value explicitly set by the host wins over the home layer.
+// ApplySettings folds the merged agent-home settings into cfg. It is the
+// opt-in bridge between Load and the factory's normal resolution: without
+// HomeConfig.ApplySettings the config is left untouched, and every value
+// explicitly set by the host wins over the home layer.
 //
 // Nothing here is fatal. A malformed file or a bad entry becomes a warning
 // diagnostic and construction continues with the remaining values.
-func applyHomeSettings(cfg *Config, env *homeEnv) []home.Diagnostic {
+func ApplySettings(cfg *config.Config, env *Env) []home.Diagnostic {
 	if cfg == nil || env == nil || !cfg.Home.ApplySettings {
 		return nil
 	}
@@ -683,10 +704,10 @@ type homeMCPServerEntry struct {
 // trusted, <cwd>/.cortex/mcp.json into cfg.MCP. Project entries replace user
 // entries of the same name; a server already declared by the host is left
 // untouched (host explicit values win). Any discovered server enables cfg.MCP.
-func applyHomeMCPServers(cfg *Config, env *homeEnv) []home.Diagnostic {
+func applyHomeMCPServers(cfg *config.Config, env *Env) []home.Diagnostic {
 	var diags []home.Diagnostic
 
-	servers := map[string]MCPServerConfig{}
+	servers := map[string]config.MCPServerConfig{}
 	userServers, userDiags := loadHomeMCPFile(env.paths.MCPPath, home.LayerUser)
 	diags = append(diags, userDiags...)
 	for name, server := range userServers {
@@ -704,7 +725,7 @@ func applyHomeMCPServers(cfg *Config, env *homeEnv) []home.Diagnostic {
 	}
 
 	if cfg.MCP.Servers == nil {
-		cfg.MCP.Servers = make(map[string]MCPServerConfig, len(servers))
+		cfg.MCP.Servers = make(map[string]config.MCPServerConfig, len(servers))
 	}
 	for name, server := range servers {
 		if _, exists := cfg.MCP.Servers[name]; exists {
@@ -718,7 +739,7 @@ func applyHomeMCPServers(cfg *Config, env *homeEnv) []home.Diagnostic {
 
 // loadHomeMCPFile reads one mcp.json. A missing or empty file is not an error;
 // malformed JSON or invalid entries yield warning diagnostics.
-func loadHomeMCPFile(path string, layer home.Layer) (map[string]MCPServerConfig, []home.Diagnostic) {
+func loadHomeMCPFile(path string, layer home.Layer) (map[string]config.MCPServerConfig, []home.Diagnostic) {
 	if strings.TrimSpace(path) == "" {
 		return nil, nil
 	}
@@ -751,7 +772,7 @@ func loadHomeMCPFile(path string, layer home.Layer) (map[string]MCPServerConfig,
 	}
 	sort.Strings(names)
 
-	servers := make(map[string]MCPServerConfig, len(file.MCPServers))
+	servers := make(map[string]config.MCPServerConfig, len(file.MCPServers))
 	var diags []home.Diagnostic
 	for _, name := range names {
 		server, err := decodeHomeMCPServer(file.MCPServers[name])
@@ -767,18 +788,18 @@ func loadHomeMCPFile(path string, layer home.Layer) (map[string]MCPServerConfig,
 	return servers, diags
 }
 
-func decodeHomeMCPServer(raw json.RawMessage) (MCPServerConfig, error) {
+func decodeHomeMCPServer(raw json.RawMessage) (config.MCPServerConfig, error) {
 	var entry homeMCPServerEntry
 	if err := json.Unmarshal(raw, &entry); err != nil {
-		return MCPServerConfig{}, fmt.Errorf("expected an object with command/url: %w", err)
+		return config.MCPServerConfig{}, fmt.Errorf("expected an object with command/url: %w", err)
 	}
 	command := strings.TrimSpace(entry.Command)
 	url := strings.TrimSpace(entry.URL)
 	if command == "" && url == "" {
-		return MCPServerConfig{}, errors.New("server has neither command nor url")
+		return config.MCPServerConfig{}, errors.New("server has neither command nor url")
 	}
 
-	server := MCPServerConfig{
+	server := config.MCPServerConfig{
 		Type:    normalizeHomeMCPTransport(entry.Type, command, url),
 		URL:     url,
 		Command: command,

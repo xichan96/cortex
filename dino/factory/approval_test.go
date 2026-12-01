@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/xichan96/cortex/agent/approval"
-	"github.com/xichan96/cortex/agent/home"
 	"github.com/xichan96/cortex/agent/pipeline"
 	agentfs "github.com/xichan96/cortex/agent/tools/builtin/fs"
 	"github.com/xichan96/cortex/agent/types"
+	"github.com/xichan96/cortex/dino/factory/internal/homecfg"
 	"github.com/xichan96/cortex/dino/permission"
 	"github.com/xichan96/cortex/dino/tools"
 )
@@ -1747,7 +1747,11 @@ func TestBrokerAuthorizerHonorsRememberedDecisions(t *testing.T) {
 func TestNewApprovalScopeStoreGatesWorkspaceOnTrust(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
-	untrusted := &homeEnv{paths: home.Paths{CWD: t.TempDir(), Root: t.TempDir()}}
+	root, cwd := t.TempDir(), t.TempDir()
+	untrusted, err := homecfg.Load(HomeConfig{Enabled: true, Root: root, CWD: cwd, ProjectTrust: "never"})
+	if err != nil {
+		t.Fatalf("homecfg.Load: %v", err)
+	}
 	s := newApprovalScopeStore(untrusted)
 	if s.Workspace != nil {
 		t.Fatal("workspace store must be nil for an untrusted project")
@@ -1756,7 +1760,10 @@ func TestNewApprovalScopeStoreGatesWorkspaceOnTrust(t *testing.T) {
 		t.Fatal("always store must be available without project trust")
 	}
 
-	trusted := &homeEnv{paths: home.Paths{CWD: t.TempDir(), Root: t.TempDir()}, trusted: true}
+	trusted, err := homecfg.Load(HomeConfig{Enabled: true, Root: root, CWD: cwd, ProjectTrust: "always"})
+	if err != nil {
+		t.Fatalf("homecfg.Load: %v", err)
+	}
 	s = newApprovalScopeStore(trusted)
 	if s.Workspace == nil {
 		t.Fatal("workspace store must be available for a trusted project")

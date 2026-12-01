@@ -16,6 +16,7 @@ import (
 	agentutils "github.com/xichan96/cortex/agent/utils"
 	dinoAgent "github.com/xichan96/cortex/dino/agent"
 	"github.com/xichan96/cortex/dino/chatstore"
+	"github.com/xichan96/cortex/dino/factory/internal/memadapter"
 	"github.com/xichan96/cortex/dino/session"
 	dinoTools "github.com/xichan96/cortex/dino/tools"
 )
@@ -49,11 +50,11 @@ func memProviderOf(t *testing.T, f DinoFactory, sessionID string) chatstore.Prov
 	if sess == nil {
 		t.Fatalf("session %q not found", sessionID)
 	}
-	adapter, ok := sess.GetAgent().GetMemory().(*memoryAdapter)
+	adapter, ok := sess.GetAgent().GetMemory().(*memadapter.Adapter)
 	if !ok {
-		t.Fatalf("expected *memoryAdapter, got %T", sess.GetAgent().GetMemory())
+		t.Fatalf("expected *memadapter.Adapter, got %T", sess.GetAgent().GetMemory())
 	}
-	return adapter.provider
+	return adapter.Provider()
 }
 
 func TestFactory_CreateSession_HybridWrapped(t *testing.T) {
@@ -121,7 +122,7 @@ func TestFactory_GetSummary_SingleInjectionSource(t *testing.T) {
 	}
 
 	// 直接经 memoryAdapter 验证头部注入被禁用
-	adapter := &memoryAdapter{provider: provider}
+	adapter := memadapter.New(provider)
 	if got, _ := adapter.GetSummary(ctx); got != "" {
 		t.Fatalf("Hybrid 尾部注入活跃时 memoryAdapter.GetSummary 应返回空，got %q", got)
 	}
@@ -921,9 +922,9 @@ func TestWithMemoryProvider(t *testing.T) {
 	}
 
 	// 经 memoryAdapter 写入（Hybrid → fake）。
-	adapter, ok := factory.GetSession("injected-memory").GetAgent().GetMemory().(*memoryAdapter)
+	adapter, ok := factory.GetSession("injected-memory").GetAgent().GetMemory().(*memadapter.Adapter)
 	if !ok {
-		t.Fatalf("expected *memoryAdapter, got %T", factory.GetSession("injected-memory").GetAgent().GetMemory())
+		t.Fatalf("expected *memadapter.Adapter, got %T", factory.GetSession("injected-memory").GetAgent().GetMemory())
 	}
 	if err := adapter.SaveContext(ctx, map[string]interface{}{"input": "hello", "role": "user"}, nil); err != nil {
 		t.Fatalf("SaveContext: %v", err)
@@ -957,7 +958,7 @@ func TestWithMemoryProvider_NoHybrid(t *testing.T) {
 		t.Fatalf("EnableLLMCompress=false 时应直接使用注入 provider，got %T", provider)
 	}
 
-	adapter := &memoryAdapter{provider: provider}
+	adapter := memadapter.New(provider)
 	if err := adapter.SaveContext(context.Background(), map[string]interface{}{"input": "ping"}, nil); err != nil {
 		t.Fatalf("SaveContext: %v", err)
 	}
