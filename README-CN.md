@@ -143,7 +143,8 @@ func main() {
 
 ### 运行示例
 
-Cortex 是库优先项目，不再内置 CLI 或独立 HTTP 服务。示例展示了推荐的嵌入方式：
+Cortex 是库优先项目，不再内置运行时 CLI 或独立 HTTP 服务
+（`cmd/trace-replay` 是排查 trace 的诊断工具，不是产品运行时）。示例展示了推荐的嵌入方式：
 
 ```bash
 go run ./examples/basic     # 最小 agent 循环

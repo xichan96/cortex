@@ -144,8 +144,10 @@ does this per session.
 
 ### Run the examples
 
-Cortex is a library-first project: there is no bundled CLI or standalone HTTP
-server. The examples show the intended embedding style:
+Cortex is a library-first project: there is no bundled runtime CLI or
+standalone HTTP server. (`cmd/trace-replay` is a diagnostic tool for inspecting
+trace files, not a product runtime.) The examples show the intended embedding
+style:
 
 ```bash
 go run ./examples/basic     # minimal agent loop
