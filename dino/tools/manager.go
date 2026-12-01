@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
+	mcpclient "github.com/xichan96/cortex/agent/mcp"
 	"github.com/xichan96/cortex/agent/types"
-	mcpclient "github.com/xichan96/cortex/pkg/mcp"
 )
 
 type ServerConfig struct {

@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xichan96/cortex/agent/mcp"
 	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/pkg/errors"
-	"github.com/xichan96/cortex/pkg/mcp"
 )
 
 type MCPClientTool struct {
