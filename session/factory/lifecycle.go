@@ -17,17 +17,18 @@ import (
 	"github.com/xichan96/cortex/session"
 	sessionAgent "github.com/xichan96/cortex/session/agent"
 	sessionMem "github.com/xichan96/cortex/session/mem"
+	"github.com/xichan96/cortex/session/statedir"
 	sessionTools "github.com/xichan96/cortex/session/tools"
 )
 
-// defaultTraceDir returns the default trace output directory: the chatstore
-// persist root with a "traces" sibling (design §4.1). Falls back to
-// "./dino_sessions/traces" when memory persistence is off.
+// defaultTraceDir returns the default trace output directory. A host that
+// chose a custom memory persistence directory keeps traces under it; the
+// stock layout puts traces in .cortex/traces next to .cortex/sessions.
 func defaultTraceDir(cfg *Config) string {
-	if cfg != nil && cfg.Memory.PersistDirectory != "" {
+	if cfg != nil && cfg.Memory.PersistDirectory != "" && filepath.Clean(cfg.Memory.PersistDirectory) != statedir.SessionsDir {
 		return filepath.Join(cfg.Memory.PersistDirectory, "traces")
 	}
-	return filepath.Join(".", "dino_sessions", "traces")
+	return statedir.TracesDir
 }
 
 func (f *sessionFactory) GetSession(sessionID string) *session.Session {

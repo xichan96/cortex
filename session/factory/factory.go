@@ -24,6 +24,7 @@ import (
 	"github.com/xichan96/cortex/session/factory/internal/transcript"
 	sessionMem "github.com/xichan96/cortex/session/mem"
 	"github.com/xichan96/cortex/session/permission"
+	"github.com/xichan96/cortex/session/statedir"
 	sessionTools "github.com/xichan96/cortex/session/tools"
 )
 
@@ -558,6 +559,13 @@ func WithMemoryProvider(p chatstore.Provider) FactoryOption {
 // New validates cfg, resolves providers and skills, and returns a
 // ready-to-use factory. A nil cfg falls back to DefaultConfig.
 func New(cfg *Config, opts ...FactoryOption) (Factory, error) {
+	// One-time disk migration for hosts upgrading from v1.74: ./dino_sessions
+	// becomes .cortex/sessions. A failure is not fatal — construction continues
+	// and the host keeps using whatever directories exist.
+	if _, err := statedir.MigrateDefault(); err != nil {
+		logger.Warn("[session] legacy session state migration failed", slog.String("error", err.Error()))
+	}
+
 	if cfg == nil {
 		cfg = DefaultConfig()
 	}

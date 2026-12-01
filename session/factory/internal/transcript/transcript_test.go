@@ -10,6 +10,7 @@ import (
 
 	"github.com/xichan96/cortex/agent/transcript"
 	"github.com/xichan96/cortex/agent/types"
+	"github.com/xichan96/cortex/session/statedir"
 )
 
 func readLiveTranscript(t *testing.T, path string) []*transcript.MessageEntry {
@@ -168,9 +169,9 @@ func TestManagerDirResolution(t *testing.T) {
 			want: filepath.Join(base, "persist", "transcripts"),
 		},
 		{
-			name: "legacy default",
+			name: "statedir default",
 			opts: Options{},
-			want: filepath.Join("dino_sessions", "transcripts"),
+			want: statedir.TranscriptsDir,
 		},
 	}
 	for _, tc := range cases {
@@ -181,7 +182,7 @@ func TestManagerDirResolution(t *testing.T) {
 		})
 	}
 	var nilManager *Manager
-	if got := nilManager.Dir(); got != filepath.Join("dino_sessions", "transcripts") {
+	if got := nilManager.Dir(); got != statedir.TranscriptsDir {
 		t.Errorf("nil Manager Dir() = %q", got)
 	}
 }

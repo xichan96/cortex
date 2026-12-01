@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/xichan96/cortex/pkg/memkit"
+	"github.com/xichan96/cortex/session/statedir"
 )
 
 // 引用反馈（评审 B3）：不使用「search_knowledge 返回即计数」——那会把读操作
@@ -112,7 +113,7 @@ func ObserveAssistantFeedback(ctx context.Context, sessionID, assistantText stri
 // 以便 ObserveAssistantFeedback 在无句柄时也能找到进程内单例 Manager。
 var (
 	probePathsMu      sync.RWMutex
-	probePersistDirV  = "./dino_sessions"
+	probePersistDirV  = statedir.SessionsDir
 	probePersistFileV = "shared_chat.db"
 )
 

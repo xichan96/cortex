@@ -23,6 +23,7 @@ import (
 	"github.com/xichan96/cortex/agent/home"
 	"github.com/xichan96/cortex/pkg/logger"
 	"github.com/xichan96/cortex/session/config"
+	"github.com/xichan96/cortex/session/statedir"
 )
 
 // Resource scopes mirror home.ContextFile.Scope.
@@ -629,7 +630,7 @@ func resourceScopeLayer(scope string) home.Layer {
 // defaultMemoryPersistDirectory mirrors the DefaultConfig value. It is spelled
 // out here so the home-settings overlay can tell "host chose this directory"
 // apart from "nobody configured one".
-const defaultMemoryPersistDirectory = "./dino_sessions"
+const defaultMemoryPersistDirectory = statedir.SessionsDir
 
 // ApplySettings folds the merged agent-home settings into cfg. It is the
 // opt-in bridge between Load and the factory's normal resolution: without

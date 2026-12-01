@@ -15,6 +15,7 @@ import (
 	_ "github.com/glebarez/go-sqlite"
 	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/pkg/logger"
+	"github.com/xichan96/cortex/session/statedir"
 )
 
 type SQLite struct {
@@ -52,7 +53,7 @@ func openSharedSQLite(dir, sqliteFile string) (*sql.DB, error) {
 		sqliteFile = DefaultSharedDBFile
 	}
 	if dir == "" {
-		dir = "./cortex_sessions"
+		dir = statedir.SessionsDir
 	}
 	absDir, err := filepath.Abs(dir)
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/xichan96/cortex/agent/hooks"
 	"github.com/xichan96/cortex/pkg/logger"
+	"github.com/xichan96/cortex/session/statedir"
 )
 
 // Config controls the recorder's write behaviour. All fields have safe
@@ -49,7 +50,7 @@ type Config struct {
 // DefaultConfig returns a Config with the design's default values.
 func DefaultConfig() Config {
 	return Config{
-		Dir:                   "./dino_sessions/traces",
+		Dir:                   statedir.TracesDir,
 		QueueSize:             256,
 		FlushInterval:         200 * time.Millisecond,
 		BatchSize:             512,

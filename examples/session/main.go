@@ -16,6 +16,7 @@ import (
 	"github.com/xichan96/cortex/session/client"
 	"github.com/xichan96/cortex/session/config"
 	"github.com/xichan96/cortex/session/factory"
+	"github.com/xichan96/cortex/session/statedir"
 )
 
 // defaultModel is used when OPENAI_MODEL is not set.
@@ -155,7 +156,7 @@ Always provide clear and concise responses.`
 	cfg.Memory.CompactAfterTurns = 5
 	cfg.Memory.MaxBudgetTokens = 32000
 	cfg.Memory.KeepRecentCount = 10
-	cfg.Memory.PersistDirectory = "./dino_sessions"
+	cfg.Memory.PersistDirectory = statedir.SessionsDir
 	cfg.Memory.PersistEnabled = true
 	cfg.Memory.Type = "sqlite"
 

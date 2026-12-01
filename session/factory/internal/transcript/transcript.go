@@ -24,6 +24,7 @@ import (
 	"github.com/xichan96/cortex/pkg/logger"
 	"github.com/xichan96/cortex/session"
 	"github.com/xichan96/cortex/session/factory/internal/memadapter"
+	"github.com/xichan96/cortex/session/statedir"
 )
 
 // Options is the narrow configuration the factory passes to NewManager.
@@ -68,7 +69,7 @@ func NewManager(opts Options) *Manager {
 
 // Dir resolves where exported/live JSONL transcripts live. Explicit config
 // wins; otherwise the agent-home sessions directory, then the memory
-// persistence directory, then the legacy dino_sessions location.
+// persistence directory, then the default .cortex/sessions/transcripts.
 func (m *Manager) Dir() string {
 	if m != nil {
 		if dir := strings.TrimSpace(m.opts.Dir); dir != "" {
@@ -81,7 +82,7 @@ func (m *Manager) Dir() string {
 			return filepath.Join(dir, "transcripts")
 		}
 	}
-	return filepath.Join("dino_sessions", "transcripts")
+	return statedir.TranscriptsDir
 }
 
 // SafeName maps a session id onto a filesystem-safe file base name.

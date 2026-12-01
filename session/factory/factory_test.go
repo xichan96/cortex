@@ -3,6 +3,8 @@ package factory
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -159,7 +161,7 @@ func TestNewFactory(t *testing.T) {
 func TestFactory_LongTermMemEnabled(t *testing.T) {
 	cfg := getTestConfig()
 	cfg.Memory.PersistEnabled = true
-	cfg.Memory.PersistDirectory = t.TempDir() // 避免污染仓库 ./dino_sessions
+	cfg.Memory.PersistDirectory = t.TempDir() // 避免污染仓库 .cortex/sessions
 	cfg.LongTermMemory.Enabled = true
 	cfg.LongTermMemory.IngestInterval = time.Minute
 	factory, err := New(cfg)
@@ -3779,5 +3781,34 @@ func TestFactory_CompactionPrefixOff(t *testing.T) {
 	}
 	if opts := ag.GetCompactionOptions(); opts != nil {
 		t.Fatalf("CompactionOptions should be nil when CompactionPrefix=false, got %+v", opts)
+	}
+}
+
+func TestNewMigratesLegacySessionState(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	legacy := filepath.Join(dir, "dino_sessions")
+	if err := os.MkdirAll(legacy, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(legacy, "shared_chat.db"), []byte("db"), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	factory, err := New(getTestConfig())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer factory.Shutdown(context.Background())
+
+	migrated := filepath.Join(dir, ".cortex", "sessions", "shared_chat.db")
+	if got, err := os.ReadFile(migrated); err != nil {
+		t.Fatalf("migrated state missing: %v", err)
+	} else if string(got) != "db" {
+		t.Fatalf("migrated state = %q, want db", got)
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("legacy directory still exists (err = %v)", err)
 	}
 }

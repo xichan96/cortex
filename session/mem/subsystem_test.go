@@ -32,7 +32,7 @@ func testConfig(dir string) *MemLongTermConfig {
 
 func testPersistDir(t *testing.T) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "dino_sessions")
+	dir := filepath.Join(t.TempDir(), "sessions")
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}

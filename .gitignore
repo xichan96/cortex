@@ -1,6 +1,5 @@
-# dino session SQLite artifacts (test/runtime)
-dino/dino_sessions/
-dino/session/dino_sessions/
+# session SQLite/trace/transcript artifacts (test/runtime)
+.cortex/
 
 # Claude Code local config
 .claude/

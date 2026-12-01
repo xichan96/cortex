@@ -11,6 +11,7 @@ import (
 	agentproviders "github.com/xichan96/cortex/agent/providers"
 	agenttypes "github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/pkg/logger"
+	"github.com/xichan96/cortex/session/statedir"
 )
 
 type Message = agenttypes.Message
@@ -101,7 +102,7 @@ func DefaultConfig() *Config {
 		MemoryCompressThreshold: 50,
 		KeepRecentCount:         10,
 		CompressionRatio:        0.5,
-		PersistDirectory:        "./dino_sessions",
+		PersistDirectory:        statedir.SessionsDir,
 	}
 }
 

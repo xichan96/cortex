@@ -15,6 +15,7 @@ import (
 	"github.com/xichan96/cortex/session/agent"
 	"github.com/xichan96/cortex/session/mem"
 	"github.com/xichan96/cortex/session/policy"
+	"github.com/xichan96/cortex/session/statedir"
 )
 
 type Config struct {
@@ -185,7 +186,7 @@ type HomeConfig struct {
 // tracer stays nil (zero overhead).
 type TraceConfig struct {
 	Enabled               bool   `yaml:"enabled"`
-	Dir                   string `yaml:"dir,omitempty"` // default "./dino_sessions/traces"
+	Dir                   string `yaml:"dir,omitempty"` // default ".cortex/traces"
 	QueueSize             int    `yaml:"queue_size,omitempty"`
 	FlushIntervalMs       int    `yaml:"flush_interval_ms,omitempty"`
 	CaptureFullMessages   bool   `yaml:"capture_full_messages,omitempty"`
@@ -508,7 +509,7 @@ func DefaultConfig() *Config {
 			CompactAfterTurns:  0,
 			CompressThreshold:  50,
 			KeepRecentCount:    10,
-			PersistDirectory:   "./dino_sessions",
+			PersistDirectory:   statedir.SessionsDir,
 			PersistEnabled:     false,
 			Type:               "memory",
 		},
