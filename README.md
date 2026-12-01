@@ -128,7 +128,7 @@ func main() {
 	agentEngine := engine.NewAgentEngine(llmProvider, agentConfig)
 
 	// 4. Execute
-	result, err := agentEngine.Execute(context.Background(), "What is the weather in New York?", nil)
+	result, err := agentEngine.Execute(context.Background(), types.NewAgentInput("What is the weather in New York?"), nil)
 	if err != nil {
 		fmt.Printf("Execution failed: %v\n", err)
 		return
@@ -137,6 +137,10 @@ func main() {
 	fmt.Printf("Response: %s\n", result.Output)
 }
 ```
+
+A single `AgentEngine` runs one turn at a time (`Execute`/`ExecuteStream` use an
+`isRunning` CAS). Create one engine per concurrent conversation; Dino already
+does this per session.
 
 ### Run the examples
 
@@ -151,9 +155,9 @@ go run ./examples/scheduler # scheduled agent tasks
 go run ./examples/agentapi  # HTTP/WS server with in-memory store
 ```
 
-For an HTTP/WS product, import `server/sessionapi` and inject persistence, an
-LLM runtime factory and the host's system prompt. The host owns auth, provider
-configuration and product-specific routes.
+For an HTTP/WS product, import `github.com/xichan96/cortex/agentapi` and inject
+persistence, an LLM runtime factory and the host's system prompt. The host owns
+auth, provider configuration and product-specific routes.
 
 
 ## Runtime Transports

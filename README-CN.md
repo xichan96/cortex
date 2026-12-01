@@ -128,7 +128,7 @@ func main() {
 	agentEngine := engine.NewAgentEngine(llmProvider, agentConfig)
 
 	// 4. 执行任务
-	result, err := agentEngine.Execute(context.Background(), "今天纽约的天气怎么样？", nil)
+	result, err := agentEngine.Execute(context.Background(), types.NewAgentInput("今天纽约的天气怎么样？"), nil)
 	if err != nil {
 		fmt.Printf("执行失败: %v\n", err)
 		return
@@ -137,6 +137,9 @@ func main() {
 	fmt.Printf("回复: %s\n", result.Output)
 }
 ```
+
+单个 `AgentEngine` 同一时刻只执行一个 turn（`Execute`/`ExecuteStream` 使用
+`isRunning` CAS）。并发会话请每个会话创建一个引擎；Dino 已按 session 这么做。
 
 ### 运行示例
 
@@ -150,8 +153,8 @@ go run ./examples/scheduler # 定时智能体任务
 go run ./examples/agentapi  # 内存存储的 HTTP/WS 服务
 ```
 
-需要 HTTP/WS 产品时，import `server/sessionapi`，注入持久层、LLM runtime
-factory 与宿主系统提示词；鉴权、provider 配置和产品路由由宿主负责。
+需要 HTTP/WS 产品时，import `github.com/xichan96/cortex/agentapi`，注入持久层、
+LLM runtime factory 与宿主系统提示词；鉴权、provider 配置和产品路由由宿主负责。
 
 ## 核心组件
 
