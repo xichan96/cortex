@@ -1,64 +1,74 @@
 package manager
 
 import (
+	"context"
 	"errors"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/xichan96/cortex/agent/types"
-	agentutils "github.com/xichan96/cortex/agent/utils"
-	dinoagent "github.com/xichan96/cortex/dino/agent"
 )
 
-type fakeFactory struct {
-	agents map[string]*dinoagent.Info
-	parent agentutils.PermRuleset
-	tools  []types.Tool
-	llm    types.LLMProvider
+// fakeBackend records calls and returns canned results. It replaces the old
+// dino-backed implementation so the L2 manager can be tested without L3.
+type fakeBackend struct {
+	result     *Result
+	execErr    error
+	tool       types.Tool
+	execCalls  int
+	syncCalls  []string
+	lastSess   string
+	lastAgent  string
+	lastInput  string
+	closed     int
+	sessClosed []string
 }
 
-func (f *fakeFactory) GetLLMProvider() types.LLMProvider { return f.llm }
-
-func (f *fakeFactory) GetTools() []types.Tool { return f.tools }
-
-func (f *fakeFactory) GetAgent(name string) (*dinoagent.Info, bool) {
-	info, ok := f.agents[name]
-	return info, ok
+func (b *fakeBackend) ExecuteWithSession(
+	_ context.Context, sessionID, agentName, input string,
+) (*Result, error) {
+	b.execCalls++
+	b.lastSess, b.lastAgent, b.lastInput = sessionID, agentName, input
+	return b.result, b.execErr
 }
 
-func (f *fakeFactory) GetParentRuleset() agentutils.PermRuleset { return f.parent }
-
-// baseOnlyFactory 只实现 manager.Factory，不暴露 GetAgent/GetParentRuleset。
-type baseOnlyFactory struct{}
-
-func (baseOnlyFactory) GetLLMProvider() types.LLMProvider { return nil }
-
-func (baseOnlyFactory) GetTools() []types.Tool { return nil }
-
-func TestNewRequiresFactory(t *testing.T) {
-	if _, err := New(nil, Config{}); !errors.Is(err, ErrNilFactory) {
-		t.Fatalf("nil factory error = %v, want ErrNilFactory", err)
-	}
+func (b *fakeBackend) SyncTool(sessionID string) types.Tool {
+	b.syncCalls = append(b.syncCalls, sessionID)
+	return b.tool
 }
 
-func TestNewRequiresCapabilities(t *testing.T) {
-	if _, err := New(baseOnlyFactory{}, Config{}); !errors.Is(err, ErrMissingCapabilities) {
-		t.Fatalf("base-only factory error = %v, want ErrMissingCapabilities", err)
+func (b *fakeBackend) Close() { b.closed++ }
+
+func (b *fakeBackend) CloseSession(sessionID string) {
+	b.sessClosed = append(b.sessClosed, sessionID)
+}
+
+type stubSyncTool struct {
+	name string
+}
+
+func (t stubSyncTool) Name() string                   { return t.name }
+func (t stubSyncTool) Description() string            { return "sync delegate" }
+func (t stubSyncTool) Schema() map[string]interface{} { return nil }
+func (t stubSyncTool) Metadata() types.ToolMetadata {
+	return types.ToolMetadata{Extra: map[string]interface{}{"no_cache": true}}
+}
+
+func (stubSyncTool) Execute(context.Context, map[string]interface{}) (interface{}, error) {
+	return "ok", nil
+}
+
+func TestNewRequiresBackend(t *testing.T) {
+	if _, err := New(nil, Config{}); !errors.Is(err, ErrNilBackend) {
+		t.Fatalf("nil backend error = %v, want ErrNilBackend", err)
 	}
 }
 
 func TestNewBuildsReadonlyManager(t *testing.T) {
-	factory := &fakeFactory{
-		agents: map[string]*dinoagent.Info{
-			"general": {Name: "general", Mode: dinoagent.ModeSubagent},
-		},
-		parent: agentutils.PermFromAllowDenyAsk(nil, nil, []string{
-			"Read", "Glob", "Grep", "WebFetch", "WebSearch", "skill",
-		}),
+	backend := &fakeBackend{
+		result: &Result{Output: "child", Status: StatusCompleted},
+		tool:   stubSyncTool{name: "delegate_to_agent"},
 	}
-
-	m, err := New(factory, Config{ReadonlyTools: []string{"Read", "Grep"}})
+	m, err := New(backend, Config{ReadonlyTools: []string{"Read", "Grep"}})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -68,20 +78,31 @@ func TestNewBuildsReadonlyManager(t *testing.T) {
 		t.Fatalf("ReadonlyTools = %v", got)
 	}
 
-	tool := m.SyncTool("session-1")
-	if tool == nil {
-		t.Fatal("SyncTool returned nil")
+	res, err := m.ExecuteWithSession(context.Background(), "session-1", "general", "task")
+	if err != nil || res == nil || res.Output != "child" {
+		t.Fatalf("ExecuteWithSession = (%+v, %v)", res, err)
 	}
-	if got := tool.Name(); got != "delegate_to_agent" {
-		t.Fatalf("sync tool name = %q", got)
+	if backend.lastSess != "session-1" || backend.lastAgent != "general" || backend.lastInput != "task" {
+		t.Fatalf("backend args = %q/%q/%q", backend.lastSess, backend.lastAgent, backend.lastInput)
 	}
-	if got := tool.Metadata().Extra["no_cache"]; got != true {
-		t.Fatalf("sync tool no_cache = %v, want true", got)
+
+	tool := m.SyncTool("session-2")
+	if tool == nil || tool.Name() != "delegate_to_agent" {
+		t.Fatalf("SyncTool = %+v", tool)
+	}
+	if len(backend.syncCalls) != 1 || backend.syncCalls[0] != "session-2" {
+		t.Fatalf("sync sessions = %v", backend.syncCalls)
+	}
+
+	m.CloseSession("session-1")
+	m.Close()
+	if len(backend.sessClosed) != 1 || backend.sessClosed[0] != "session-1" || backend.closed != 1 {
+		t.Fatalf("close forwarding = %v / %d", backend.sessClosed, backend.closed)
 	}
 }
 
 func TestNewDefaultsToDefaultReadonlyTools(t *testing.T) {
-	m, err := New(&fakeFactory{}, Config{})
+	m, err := New(&fakeBackend{}, Config{})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -91,56 +112,31 @@ func TestNewDefaultsToDefaultReadonlyTools(t *testing.T) {
 	}
 }
 
-func TestReadonlyFactoryNarrowsParentRuleset(t *testing.T) {
-	caps := &fakeFactory{
-		parent: agentutils.PermFromAllowDenyAsk(nil, nil, []string{
-			"Read", "Glob", "Grep", "WebFetch", "WebSearch", "skill",
-		}),
+func TestReadonlyToolsAreCopied(t *testing.T) {
+	src := []string{"Read"}
+	m, err := New(&fakeBackend{}, Config{ReadonlyTools: src})
+	if err != nil {
+		t.Fatalf("New: %v", err)
 	}
-	factory := &readonlyFactory{
-		factory:       caps,
-		caps:          caps,
-		readonlyTools: []string{"Read"},
+	src[0] = "Write"
+	got := m.ReadonlyTools()
+	if got[0] != "Read" {
+		t.Fatalf("manager aliased caller slice: %v", got)
 	}
-	eval := agentutils.NewPermEvaluator(factory.GetParentRuleset())
-	if got := eval.Evaluate("Read", nil); got != agentutils.PermActionAllow {
-		t.Fatalf("Read = %q, want allow", got)
-	}
-	for _, name := range []string{"Grep", "skill", "Write"} {
-		if got := eval.Evaluate(name, nil); got != agentutils.PermActionDeny {
-			t.Fatalf("%s = %q, want deny", name, got)
-		}
+	got[0] = "Bash"
+	if m.ReadonlyTools()[0] != "Read" {
+		t.Fatal("ReadonlyTools did not return a copy")
 	}
 }
 
-func TestFromDinoResult(t *testing.T) {
-	files := []string{"a.go"}
-	res := fromDinoResult(&dinoagent.Result{
-		Output:       "child output",
-		Duration:     1500 * time.Millisecond,
-		Iterations:   3,
-		FilesChanged: files,
-		Usage:        types.Usage{TotalTokens: 9},
-	})
-	if res == nil {
-		t.Fatal("fromDinoResult returned nil")
+func TestExecutePropagatesBackendError(t *testing.T) {
+	want := errors.New("child failed")
+	m, err := New(&fakeBackend{execErr: want}, Config{})
+	if err != nil {
+		t.Fatalf("New: %v", err)
 	}
-	if res.Output != "child output" || res.Status != StatusCompleted ||
-		res.DurationMS != 1500 || res.Iterations != 3 || res.Usage.TotalTokens != 9 {
-		t.Fatalf("result = %+v", res)
-	}
-	files[0] = "mutated.go"
-	if res.FilesChanged[0] != "a.go" {
-		t.Fatalf("FilesChanged aliased dino result: %v", res.FilesChanged)
-	}
-
-	errRes := fromDinoResult(&dinoagent.Result{Error: errors.New("boom")})
-	if errRes.Status != StatusError || !strings.Contains(errRes.Error, "boom") {
-		t.Fatalf("error result = %+v", errRes)
-	}
-
-	if fromDinoResult(nil) != nil {
-		t.Fatal("nil dino result must stay nil")
+	if _, err := m.Execute(context.Background(), "general", "x"); !errors.Is(err, want) {
+		t.Fatalf("err = %v, want %v", err, want)
 	}
 }
 

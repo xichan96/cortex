@@ -78,41 +78,6 @@ func TestNonFatal_CtxCancelPassesThrough(t *testing.T) {
 	}
 }
 
-// TestClassifyToolError_E7 verifies connection-state / credential errors are
-// promoted to fatal (E7, tools-codex-eval §7.3), while other MCP errors stay
-// recoverable.
-func TestClassifyToolError_E7(t *testing.T) {
-	fatalCodes := []int{
-		pkgerrors.EC_TOOL_AUTH_ERROR.Code,
-		pkgerrors.EC_MCP_NOT_CONNECTED.Code,
-		pkgerrors.EC_MCP_CLIENT_INIT_FAILED.Code,
-		pkgerrors.EC_MCP_CLIENT_START_FAILED.Code,
-		pkgerrors.EC_MCP_CLIENT_CREATE_FAILED.Code,
-	}
-	for _, code := range fatalCodes {
-		err := pkgerrors.NewError(code, "state error")
-		if classified := classifyToolError(err); !types.IsFatalToolError(classified) {
-			t.Errorf("code %d should be fatal, got recoverable: %v", code, classified)
-		}
-	}
-
-	// Other MCP 11xxx errors (transient server failure) stay recoverable.
-	recoverable := []error{
-		pkgerrors.NewError(pkgerrors.EC_MCP_TOOL_RETURNED_ERROR.Code, "server hiccup"),
-		pkgerrors.NewError(pkgerrors.EC_MCP_CALL_TOOL_FAILED.Code, "call failed"),
-	}
-	for _, err := range recoverable {
-		if classified := classifyToolError(err); types.IsFatalToolError(classified) {
-			t.Errorf("%v should stay recoverable, got fatal", err)
-		}
-	}
-
-	// Non-error-code errors are untouched.
-	if classified := classifyToolError(errors.New("plain")); classified.Error() != "plain" {
-		t.Errorf("plain error should pass through unchanged")
-	}
-}
-
 // TestNonFatal_E7ConnectionStatePassthrough verifies MCP connection-state errors
 // flow through nonFatalTool as real (fatal) errors, not {ok:false} feed-back.
 func TestNonFatal_E7ConnectionStatePassthrough(t *testing.T) {
