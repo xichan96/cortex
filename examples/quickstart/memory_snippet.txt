@@ -1,0 +1,16 @@
+import (
+	"github.com/redis/go-redis/v9"
+
+	"github.com/xichan96/cortex/agent/engine"
+	redismemory "github.com/xichan96/cortex/agent/memory/providers/redismemory"
+)
+
+redisClient := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
+memory := redismemory.NewRedisMemoryProvider(redisClient, "session-id")
+agentEngine, err := engine.NewAgentEngine(llmProvider, engine.Options{
+	Config: agentConfig,
+	Memory: memory,
+})
+if err != nil {
+	panic(err)
+}

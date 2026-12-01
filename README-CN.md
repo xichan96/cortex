@@ -388,12 +388,22 @@ Cortex 引入了先进的**混合记忆架构 (Hybrid Memory Architecture)**，�
 - **MySQL / SQLite**: 传统关系型数据库支持。
 
 ```go
-// 示例：使用 Redis 作为记忆存储
-redisClient := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
-import redismemory "github.com/xichan96/cortex/agent/memory/providers/redismemory"
+import (
+	"github.com/redis/go-redis/v9"
 
+	"github.com/xichan96/cortex/agent/engine"
+	redismemory "github.com/xichan96/cortex/agent/memory/providers/redismemory"
+)
+
+redisClient := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
 memory := redismemory.NewRedisMemoryProvider(redisClient, "session-id")
-agentEngine.SetMemory(context.Background(), memory)
+agentEngine, err := engine.NewAgentEngine(llmProvider, engine.Options{
+	Config: agentConfig,
+	Memory: memory,
+})
+if err != nil {
+	panic(err)
+}
 ```
 
 ## 示例

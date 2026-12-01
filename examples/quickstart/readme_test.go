@@ -21,7 +21,7 @@ func TestREADMEQuickstartMatches(t *testing.T) {
 	body = strings.TrimSpace(body)
 
 	for _, path := range []string{"../../README.md", "../../README-CN.md"} {
-		readme, err := os.ReadFile(path)
+		readme, err := os.ReadFile(path) //nolint:gosec // fixed README paths in the repo
 		if err != nil {
 			t.Fatalf("read %s: %v", path, err)
 		}
@@ -39,5 +39,44 @@ func TestREADMEQuickstartMatches(t *testing.T) {
 		if got != body {
 			t.Fatalf("%s quickstart block drifted from examples/quickstart/main.go\n--- README ---\n%s\n--- main.go ---\n%s", path, got, body)
 		}
+	}
+
+	snippet, err := os.ReadFile("memory_snippet.txt")
+	if err != nil {
+		t.Fatalf("read memory_snippet.txt: %v", err)
+	}
+	wantMemory := strings.TrimSpace(string(snippet))
+	readmeCN, err := os.ReadFile("../../README-CN.md")
+	if err != nil {
+		t.Fatalf("read README-CN.md: %v", err)
+	}
+	found := false
+	for _, block := range goBlocks(string(readmeCN)) {
+		if strings.Contains(block, "redismemory.NewRedisMemoryProvider") {
+			found = true
+			if strings.TrimSpace(block) != wantMemory {
+				t.Fatalf("README-CN.md memory block drifted from examples/quickstart/memory_snippet.txt\n--- README ---\n%s\n--- snippet ---\n%s", block, wantMemory)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("README-CN.md memory example is missing")
+	}
+}
+
+func goBlocks(text string) []string {
+	var blocks []string
+	for {
+		start := strings.Index(text, "```go\n")
+		if start < 0 {
+			return blocks
+		}
+		start += len("```go\n")
+		end := strings.Index(text[start:], "\n```")
+		if end < 0 {
+			return blocks
+		}
+		blocks = append(blocks, text[start:start+end])
+		text = text[start+end+len("\n```"):]
 	}
 }
