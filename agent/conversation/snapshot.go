@@ -621,7 +621,7 @@ func agentStatus(part MessagePart, obj map[string]any) string {
 
 // estimateContextTokens 近似估算上下文 token：
 //   - ASCII 字符 4 个 ≈ 1 token（英文/代码）；
-//   - 非 ASCII 字符 1 个 ≈ 1 token（中文等 CJK）；
+//   - 非 ASCII 字符 1 个 ≈ 2 token（中文等 CJK，与 pkg/tokencount 对齐）；
 //   - 图片 data URL 不计 base64 长度，按固定 imageEstimateTokens 计。
 //
 // 这个口径**故意保守**（中文略偏高），用于 UI 预算提示而不是计费。
@@ -653,7 +653,7 @@ func estimateContextTokens(messages []ContextSnapshotMessage) int64 {
 			}
 		}
 	}
-	return ascii/4 + nonASCII + images*imageEstimateTokens
+	return ascii/4 + nonASCII*2 + images*imageEstimateTokens
 }
 
 type textCharCount struct {

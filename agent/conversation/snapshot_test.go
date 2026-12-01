@@ -171,9 +171,9 @@ func TestEstimateContextTokens(t *testing.T) {
 		{
 			name: "non ascii counts per rune",
 			messages: []ContextSnapshotMessage{{
-				Parts: []MessagePart{{Type: PartTypeText, Content: "中文"}}, // 2
+				Parts: []MessagePart{{Type: PartTypeText, Content: "中文"}}, // 2 runes * 2
 			}},
-			want: 2,
+			want: 4,
 		},
 		{
 			name: "tool args and result count, image has a flat cost",
