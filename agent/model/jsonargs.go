@@ -237,6 +237,15 @@ func (p *partialParser) value() (any, bool) {
 		return p.object()
 	case char == '[':
 		return p.array()
+	default:
+		return p.scalarValue(char)
+	}
+}
+
+// scalarValue parses the non-container value starting at p.pos. Unrecognized
+// input is skipped rather than failing the whole snapshot.
+func (p *partialParser) scalarValue(char byte) (any, bool) {
+	switch {
 	case char == '"':
 		return p.stringValue(), true
 	case char == 't':
@@ -248,13 +257,18 @@ func (p *partialParser) value() (any, bool) {
 	case char == '-' || (char >= '0' && char <= '9'):
 		return p.number()
 	default:
-		// Unknown word: drop it. Advance at least one byte so callers progress.
-		p.pos++
-		for p.pos < len(p.text) && !isJSONDelimiter(p.text[p.pos]) {
-			p.pos++
-		}
-		return nil, false
+		return p.skipUnknownWord()
 	}
+}
+
+// skipUnknownWord drops a token the parser does not recognize, advancing at
+// least one byte so callers always make progress.
+func (p *partialParser) skipUnknownWord() (any, bool) {
+	p.pos++
+	for p.pos < len(p.text) && !isJSONDelimiter(p.text[p.pos]) {
+		p.pos++
+	}
+	return nil, false
 }
 
 func (p *partialParser) literal(word string, value any) (any, bool) {
@@ -327,64 +341,78 @@ func (p *partialParser) stringValue() string {
 				// an escape that has not completed yet.
 				return out.String()
 			}
-			escape := p.text[p.pos]
-			switch escape {
-			case '"', '\\', '/':
-				out.WriteByte(escape)
-				p.pos++
-			case 'b':
-				out.WriteByte('\b')
-				p.pos++
-			case 'f':
-				out.WriteByte('\f')
-				p.pos++
-			case 'n':
-				out.WriteByte('\n')
-				p.pos++
-			case 'r':
-				out.WriteByte('\r')
-				p.pos++
-			case 't':
-				out.WriteByte('\t')
-				p.pos++
-			case 'u':
-				if p.pos+4 < len(p.text) {
-					hex := p.text[p.pos+1 : p.pos+5]
-					if code, err := strconv.ParseUint(hex, 16, 16); err == nil {
-						r := rune(code)
-						p.pos += 5
-						if utf16.IsSurrogate(r) {
-							if p.pos+6 <= len(p.text) && p.text[p.pos] == '\\' && p.text[p.pos+1] == 'u' {
-								if low, err := strconv.ParseUint(p.text[p.pos+2:p.pos+6], 16, 16); err == nil {
-									if decoded := utf16.DecodeRune(r, rune(low)); decoded != '�' {
-										out.WriteRune(decoded)
-										p.pos += 6
-										continue
-									}
-								}
-							}
-							out.WriteRune('�')
-							continue
-						}
-						out.WriteRune(r)
-						continue
-					}
-				}
-				// Incomplete or invalid \u sequence: keep it as literal text.
-				out.WriteByte('\\')
-				out.WriteByte('u')
-				p.pos++
-			default:
-				// Invalid escape: keep the backslash literal and re-read the
-				// escaped character on the next iteration.
-				out.WriteByte('\\')
-			}
+			p.appendEscape(&out)
 		default:
 			out.WriteByte(char)
 			p.pos++
 		}
 	}
 	return out.String()
+}
+
+// appendEscape decodes the escape sequence starting at p.pos (the byte after
+// the backslash) and advances past it. An unrecognized escape keeps the
+// backslash literal and leaves the following character to be re-read.
+func (p *partialParser) appendEscape(out *strings.Builder) {
+	switch escape := p.text[p.pos]; escape {
+	case '"', '\\', '/':
+		out.WriteByte(escape)
+		p.pos++
+	case 'b':
+		out.WriteByte('\b')
+		p.pos++
+	case 'f':
+		out.WriteByte('\f')
+		p.pos++
+	case 'n':
+		out.WriteByte('\n')
+		p.pos++
+	case 'r':
+		out.WriteByte('\r')
+		p.pos++
+	case 't':
+		out.WriteByte('\t')
+		p.pos++
+	case 'u':
+		p.appendUnicodeEscape(out)
+	default:
+		out.WriteByte('\\')
+	}
+}
+
+// appendUnicodeEscape decodes a `\uXXXX` escape (p.pos at 'u'), combining a
+// following low surrogate into one rune when present. An incomplete or invalid
+// sequence is kept as literal `\u` text, matching the streaming view.
+func (p *partialParser) appendUnicodeEscape(out *strings.Builder) {
+	if p.pos+4 >= len(p.text) {
+		out.WriteByte('\\')
+		out.WriteByte('u')
+		p.pos++
+		return
+	}
+	code, err := strconv.ParseUint(p.text[p.pos+1:p.pos+5], 16, 16)
+	if err != nil {
+		out.WriteByte('\\')
+		out.WriteByte('u')
+		p.pos++
+		return
+	}
+	r := rune(code)
+	p.pos += 5
+	if !utf16.IsSurrogate(r) {
+		out.WriteRune(r)
+		return
+	}
+	if p.pos+6 <= len(p.text) && p.text[p.pos] == '\\' && p.text[p.pos+1] == 'u' {
+		if low, err := strconv.ParseUint(p.text[p.pos+2:p.pos+6], 16, 16); err == nil {
+			if decoded := utf16.DecodeRune(r, rune(low)); decoded != '�' {
+				out.WriteRune(decoded)
+				p.pos += 6
+				return
+			}
+		}
+	}
+	out.WriteRune('�')
 }
 
 func (p *partialParser) object() (any, bool) {
@@ -403,35 +431,42 @@ func (p *partialParser) object() (any, bool) {
 			p.pos++
 			continue
 		case '"':
-			key := p.stringValue()
-			p.skipSpace()
-			if p.pos < len(p.text) && p.text[p.pos] == ':' {
-				p.pos++
-			}
-			p.skipSpace()
-			if p.pos >= len(p.text) {
-				// The value has not started yet: omit the member.
-				return object, true
-			}
-			if p.text[p.pos] == '}' || p.text[p.pos] == ',' {
-				// Missing value: omit the member.
-				if p.text[p.pos] == ',' {
-					p.pos++
-				}
-				continue
-			}
-			start := p.pos
-			value, ok := p.value()
-			if ok {
-				object[key] = value
-			}
-			if p.pos == start {
-				p.pos++
-			}
+			p.objectMember(object)
 		default:
 			// Missing key (or garbage): skip one byte so parsing progresses.
 			p.pos++
 		}
+	}
+}
+
+// objectMember parses one `"key": value` member at p.pos and stores it when the
+// value is present and parseable. A missing or unparseable value is omitted;
+// the caller's loop handles whatever remains.
+func (p *partialParser) objectMember(object map[string]any) {
+	key := p.stringValue()
+	p.skipSpace()
+	if p.pos < len(p.text) && p.text[p.pos] == ':' {
+		p.pos++
+	}
+	p.skipSpace()
+	if p.pos >= len(p.text) {
+		// The value has not started yet: omit the member.
+		return
+	}
+	if p.text[p.pos] == '}' || p.text[p.pos] == ',' {
+		// Missing value: omit the member.
+		if p.text[p.pos] == ',' {
+			p.pos++
+		}
+		return
+	}
+	start := p.pos
+	value, ok := p.value()
+	if ok {
+		object[key] = value
+	}
+	if p.pos == start {
+		p.pos++
 	}
 }
 
