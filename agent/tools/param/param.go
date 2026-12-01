@@ -128,7 +128,16 @@ func ReadBool(params map[string]interface{}, key string, opts Options) (bool, er
 			}
 			return false, nil
 		}
-		return s == "true" || s == "1" || s == "yes", nil
+		switch s {
+		case "true", "1", "yes":
+			return true, nil
+		case "false", "0", "no":
+			return false, nil
+		}
+		if opts.Required {
+			return false, errors.EC_TOOL_INPUT_ERROR.Wrap(fmt.Errorf("%s must be a boolean", label))
+		}
+		return false, nil
 	default:
 		if opts.Required {
 			return false, errors.EC_TOOL_INPUT_ERROR.Wrap(fmt.Errorf("%s must be a boolean", label))

@@ -154,6 +154,17 @@ func (t *TodoTool) opUpdate(input map[string]interface{}) (interface{}, error) {
 	if id == "" {
 		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("task_id is required for update"))
 	}
+	// Validate the requested state before mutating anything so a rejected
+	// update cannot leave the task partially modified.
+	var nextState TaskState
+	if v, ok := input["state"].(string); ok && v != "" {
+		st, err := parseState(v)
+		if err != nil {
+			return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(err)
+		}
+		nextState = st
+	}
+
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	task, ok := t.tasks[id]
@@ -168,12 +179,8 @@ func (t *TodoTool) opUpdate(input map[string]interface{}) (interface{}, error) {
 	if v, ok := input["active_form"].(string); ok && v != "" {
 		task.ActiveForm = v
 	}
-	if v, ok := input["state"].(string); ok && v != "" {
-		st, err := parseState(v)
-		if err != nil {
-			return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(err)
-		}
-		if st == TaskStateInProgress {
+	if nextState != "" {
+		if nextState == TaskStateInProgress {
 			for tid, o := range t.tasks {
 				if tid != id && o.State == TaskStateInProgress {
 					o.State = TaskStatePending
@@ -181,7 +188,7 @@ func (t *TodoTool) opUpdate(input map[string]interface{}) (interface{}, error) {
 				}
 			}
 		}
-		task.State = st
+		task.State = nextState
 	}
 	task.UpdatedAt = time.Now()
 	out := *task

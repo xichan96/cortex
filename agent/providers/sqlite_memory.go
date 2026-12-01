@@ -186,7 +186,7 @@ func (p *SQLiteMemoryProvider) GetMessages(ctx context.Context, limit int) ([]ty
 			Content: fmt.Sprintf("Previous conversation summary: %s", summaryDoc.Content),
 		}
 		messages = append([]types.Message{summaryMsg}, messages...)
-	} else if err != nil && err != gorm.ErrRecordNotFound {
+	} else if err != nil && !isRecordNotFound(err) {
 		return nil, err
 	}
 
@@ -288,7 +288,7 @@ func (p *SQLiteMemoryProvider) CompressMemory(ctx context.Context, llm types.LLM
 	if err == nil {
 		lastSummarizedID = summaryDoc.LastSummarizedMessageID
 		currentSummary = summaryDoc.Content
-	} else if err != gorm.ErrRecordNotFound {
+	} else if !isRecordNotFound(err) {
 		p.mu.Unlock()
 		return err
 	}
@@ -361,10 +361,7 @@ Please update the summary to include the new information, keeping it concise but
 		UpdatedAt:               time.Now(),
 	}
 
-	// We can either update the existing record or insert a new one (history of summaries).
-	// For now, let's keep one summary per session to keep it simple, or insert new to track history.
-	// The GetMessages uses Order("updated_at DESC").First(), so inserting new is fine and safer.
-	if err := p.getDB().WithContext(ctx).Table("chat_summaries").Create(&newSummaryDoc).Error; err != nil {
+	if err := saveSessionSummary(ctx, p.getDB(), sessionID, summaryDoc.ID, summaryMsg.Content, lastDoc.ID, &newSummaryDoc); err != nil {
 		return fmt.Errorf("failed to save summary: %w", err)
 	}
 
