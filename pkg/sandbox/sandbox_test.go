@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/xichan96/cortex/dino/sandbox"
+	"github.com/xichan96/cortex/pkg/sandbox"
 )
 
 func requireShell(t *testing.T) {

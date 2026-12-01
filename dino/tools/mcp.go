@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/xichan96/cortex/agent/mcp"
 	"github.com/xichan96/cortex/agent/types"
-	"github.com/xichan96/cortex/pkg/mcp"
 )
 
 // NewMCPTools creates an MCP client and returns the tools provided by the server.
