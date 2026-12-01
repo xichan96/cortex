@@ -1266,7 +1266,7 @@ CLI (json/rpc) ──┘                                      │
                  └──────────────────────────────────────┘
 ```
 
-所有 transport 只做 I/O 适配，不复制 agent 逻辑。原 `trigger/http` 与 `trigger/mcp` 已删除；对外入口统一走 `agent/runtime/gateway`（HTTP/SSE + WS）和 `cmd/cortex`（stdio/JSONL）。
+所有 transport 只做 I/O 适配，不复制 agent 逻辑。原 `trigger/http` 与 `trigger/mcp` 已删除；对外入口统一走 `agentapi`（HTTP/SSE + WS）。`agent/runtime/gateway` 已于 2026-12 删除，见 `runtime-ownership.md`。
 
 ### 9.2 事件 schema
 
@@ -1458,15 +1458,15 @@ agent/pipeline              → types, approval
 agent/extensions            → types, pipeline, skills, model, transcript(只读)
 agent/resources             → types, skills, extensions(只读 manifest)
 agent/engine                → types, pipeline, model, skills；通过 Recorder 接口写 transcript
-agent/runtime               → engine, transcript, pipeline, extensions, resources
-dino/*                      → agent/*；不把 dino 类型塞回 agent
-agent/runtime/gateway       → agent/runtime, approval；不直接引用 dino
-cmd/*                       → agent/runtime 或 dino
+session/runtime             → session, session/proto（不依赖 agent/、agentapi/）
+session/client              → agent/*, session/*, session/runtime
+agentapi                    → session, session/proto, session/runtime, agent/types
+cmd/*                       → agent/* 或 session/*
 ```
 
 约定：
 
-- `agent/engine` 不 import `agent/transcript`；需要记录时用 `types.Recorder`/`types.EventSink` 接口，由 `agent/runtime` 注入实现。
+- `agent/engine` 不 import `agent/transcript`；需要记录时用 `types.Recorder`/`types.EventSink` 接口，由宿主（`session`/`agentapi`）注入实现。
 - `agent/extensions` 不 import `agent/engine`；它只依赖抽象（API/Registry/Pipeline），由 runtime 绑定。
 - `dino` 可以依赖 `agent`，禁止 `agent` 依赖 `dino`（现有代码已遵守，保持）。
 - `trigger` 不得 import `dino`，否则后续 CLI/SDK/托管会绑死。
@@ -1513,7 +1513,7 @@ cmd/*                       → agent/runtime 或 dino
    - 验收：回放确定性、压缩后上下文一致、fork/import 往返、损坏文件可诊断。
 
 7. **runtime + RPC**
-   - 抽出 `SessionRuntime`；`dino.Client` 适配；`agent/runtime/gateway` 实现 RPC server；原 `trigger/http`/`mcp` 已删除。
+   - 抽出 `SessionRuntime`；`dino.Client` 适配；传输由 `agentapi` 实现；原 `trigger/http`/`mcp`、`agent/runtime/gateway` 均已删除。
    - 事件 schema 落地；`agent_settled`；steering/follow-up/abort。
    - 验收：同一会话通过进程内/HTTP/WS 得到一致事件序列；RPC 并发命令按 id 关联；abort 后消息完整。
 

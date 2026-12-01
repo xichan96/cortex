@@ -1,6 +1,14 @@
-// Package sessionruntime contains host-neutral session/round lifecycle helpers:
-// one in-flight round per session, the event pump, idle/lock detection used by
-// watchdogs, and release of the host's concurrency gate.
+// Package sessionruntime owns the session-side runtime contracts.
+//
+// It contains two layers:
+//
+//   - the transport-neutral Runtime contract (protocol.go, event.go): one
+//     session interface with prompts, steering, entries and a totally ordered
+//     event stream. session/client.SessionRuntime adapts a ClientSession to it;
+//     transports (agentapi HTTP/WS, in-process hosts) are thin I/O adapters.
+//   - host-neutral round lifecycle helpers (this file, watchdog.go): one
+//     in-flight round per session, the event pump, idle/lock detection used by
+//     watchdogs, and release of the host's concurrency gate.
 //
 // Prompts, quota policy, persistence and protocol payload semantics stay in the
 // host. Rounds only have to implement the Round interface (normally

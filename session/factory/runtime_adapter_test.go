@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/xichan96/cortex/agent/runtime"
+	"github.com/xichan96/cortex/session/runtime"
 )
 
 func TestSessionRuntimePromptAndEvents(t *testing.T) {
@@ -27,18 +27,18 @@ func TestSessionRuntimePromptAndEvents(t *testing.T) {
 	defer rt.Close(context.Background())
 
 	var mu sync.Mutex
-	var events []runtime.Event
-	rt.Subscribe(func(ev runtime.Event) {
+	var events []sessionruntime.Event
+	rt.Subscribe(func(ev sessionruntime.Event) {
 		mu.Lock()
 		events = append(events, ev)
 		mu.Unlock()
 	})
 
-	disp, err := rt.Prompt(context.Background(), runtime.PromptInput{Text: "hello runtime"})
+	disp, err := rt.Prompt(context.Background(), sessionruntime.PromptInput{Text: "hello runtime"})
 	if err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}
-	if disp != runtime.DispositionStarted {
+	if disp != sessionruntime.DispositionStarted {
 		t.Fatalf("disposition = %s, want started", disp)
 	}
 
@@ -49,22 +49,22 @@ func TestSessionRuntimePromptAndEvents(t *testing.T) {
 	}
 
 	mu.Lock()
-	got := append([]runtime.Event(nil), events...)
+	got := append([]sessionruntime.Event(nil), events...)
 	mu.Unlock()
 	if len(got) == 0 {
 		t.Fatal("no runtime events emitted")
 	}
-	seen := make(map[runtime.EventType]bool)
+	seen := make(map[sessionruntime.EventType]bool)
 	for _, ev := range got {
 		seen[ev.Type] = true
 		if ev.Seq <= 0 {
 			t.Errorf("event %s has non-positive seq %d", ev.Type, ev.Seq)
 		}
 	}
-	for _, want := range []runtime.EventType{
-		runtime.EventAgentStart,
-		runtime.EventAgentEnd,
-		runtime.EventAgentSettled,
+	for _, want := range []sessionruntime.EventType{
+		sessionruntime.EventAgentStart,
+		sessionruntime.EventAgentEnd,
+		sessionruntime.EventAgentSettled,
 	} {
 		if !seen[want] {
 			t.Errorf("missing event %s; got %v", want, seen)
@@ -74,7 +74,7 @@ func TestSessionRuntimePromptAndEvents(t *testing.T) {
 		t.Error("State().IsStreaming = true after settle")
 	}
 
-	entries, err := rt.Entries(context.Background(), runtime.EntryQuery{})
+	entries, err := rt.Entries(context.Background(), sessionruntime.EntryQuery{})
 	if err != nil {
 		t.Fatalf("Entries: %v", err)
 	}
@@ -100,10 +100,10 @@ func TestSessionRuntimePromptBusy(t *testing.T) {
 	rt := NewSessionRuntime(cs)
 	defer rt.Close(context.Background())
 
-	if _, err := rt.Prompt(context.Background(), runtime.PromptInput{Text: "first"}); err != nil {
+	if _, err := rt.Prompt(context.Background(), sessionruntime.PromptInput{Text: "first"}); err != nil {
 		t.Fatalf("first Prompt: %v", err)
 	}
-	if _, err := rt.Prompt(context.Background(), runtime.PromptInput{Text: "second"}); err != runtime.ErrBusy {
+	if _, err := rt.Prompt(context.Background(), sessionruntime.PromptInput{Text: "second"}); err != sessionruntime.ErrBusy {
 		t.Fatalf("second Prompt err = %v, want ErrBusy", err)
 	}
 	select {
