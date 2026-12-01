@@ -1,4 +1,6 @@
-package sessionproto
+// Package store provides the SQLite-backed persistence implementation for
+// sessionproto protocol messages and their per-conversation sequence numbers.
+package store
 
 import (
 	"context"
@@ -14,6 +16,8 @@ import (
 	"time"
 
 	_ "github.com/glebarez/go-sqlite"
+
+	sessionproto "github.com/xichan96/cortex/dino/session/proto"
 )
 
 // SQLite is a single-file protocol store. One database holds every
@@ -23,24 +27,24 @@ type SQLite struct {
 	writeMu sync.Mutex
 }
 
-var _ Store = (*SQLite)(nil)
+var _ sessionproto.Store = (*SQLite)(nil)
 
 // OpenSQLite opens (and creates) the protocol database at path.
 func OpenSQLite(path string) (*SQLite, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return nil, errors.New("sessionproto: sqlite path is required")
+		return nil, errors.New("store: sqlite path is required")
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return nil, fmt.Errorf("sessionproto: resolve path: %w", err)
+		return nil, fmt.Errorf("store: resolve path: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		return nil, fmt.Errorf("sessionproto: create dir: %w", err)
+		return nil, fmt.Errorf("store: create dir: %w", err)
 	}
 	db, err := sql.Open("sqlite", abs+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
 	if err != nil {
-		return nil, fmt.Errorf("sessionproto: open sqlite: %w", err)
+		return nil, fmt.Errorf("store: open sqlite: %w", err)
 	}
 	// Writes are serialized by writeMu; one connection also keeps SQLite's
 	// locking predictable for a small local server.
@@ -82,14 +86,14 @@ CREATE TABLE IF NOT EXISTS protocol_seq (
 );
 `)
 	if err != nil {
-		return fmt.Errorf("sessionproto: init schema: %w", err)
+		return fmt.Errorf("store: init schema: %w", err)
 	}
 	return nil
 }
 
-func (s *SQLite) Append(ctx context.Context, m *Message) error {
+func (s *SQLite) Append(ctx context.Context, m *sessionproto.Message) error {
 	if m == nil || strings.TrimSpace(m.ConversationID) == "" {
-		return errors.New("sessionproto: conversation_id is required")
+		return errors.New("store: conversation_id is required")
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -100,30 +104,30 @@ func (s *SQLite) Append(ctx context.Context, m *Message) error {
 			*m = *existing
 			return nil
 		}
-		if !errors.Is(err, ErrNotFound) {
+		if !errors.Is(err, sessionproto.ErrNotFound) {
 			return err
 		}
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("sessionproto: begin: %w", err)
+		return fmt.Errorf("store: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO protocol_seq(conversation_id, next_seq) VALUES(?, 1)
 		 ON CONFLICT(conversation_id) DO NOTHING`, m.ConversationID); err != nil {
-		return fmt.Errorf("sessionproto: init seq: %w", err)
+		return fmt.Errorf("store: init seq: %w", err)
 	}
 	var seq int64
 	if err := tx.QueryRowContext(ctx,
 		`SELECT next_seq FROM protocol_seq WHERE conversation_id = ?`, m.ConversationID).Scan(&seq); err != nil {
-		return fmt.Errorf("sessionproto: read seq: %w", err)
+		return fmt.Errorf("store: read seq: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE protocol_seq SET next_seq = ? WHERE conversation_id = ?`, seq+1, m.ConversationID); err != nil {
-		return fmt.Errorf("sessionproto: advance seq: %w", err)
+		return fmt.Errorf("store: advance seq: %w", err)
 	}
 
 	now := time.Now()
@@ -168,10 +172,10 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				return nil
 			}
 		}
-		return fmt.Errorf("sessionproto: append: %w", err)
+		return fmt.Errorf("store: append: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("sessionproto: commit: %w", err)
+		return fmt.Errorf("store: commit: %w", err)
 	}
 	return nil
 }
@@ -202,32 +206,32 @@ func (s *SQLite) update(ctx context.Context, query string, args ...any) error {
 	defer s.writeMu.Unlock()
 	res, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
-		return fmt.Errorf("sessionproto: update: %w", err)
+		return fmt.Errorf("store: update: %w", err)
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return ErrNotFound
+		return sessionproto.ErrNotFound
 	}
 	return nil
 }
 
-func (s *SQLite) GetByID(ctx context.Context, id string) (*Message, error) {
+func (s *SQLite) GetByID(ctx context.Context, id string) (*sessionproto.Message, error) {
 	return s.queryOne(ctx, `SELECT `+messageColumns+` FROM protocol_messages WHERE id = ?`, id)
 }
 
-func (s *SQLite) GetByClientMsgID(ctx context.Context, conversationID, clientMsgID string) (*Message, error) {
+func (s *SQLite) GetByClientMsgID(ctx context.Context, conversationID, clientMsgID string) (*sessionproto.Message, error) {
 	if clientMsgID == "" {
-		return nil, ErrNotFound
+		return nil, sessionproto.ErrNotFound
 	}
 	return s.getByClientMsgID(ctx, conversationID, clientMsgID)
 }
 
-func (s *SQLite) getByClientMsgID(ctx context.Context, conversationID, clientMsgID string) (*Message, error) {
+func (s *SQLite) getByClientMsgID(ctx context.Context, conversationID, clientMsgID string) (*sessionproto.Message, error) {
 	return s.queryOne(ctx, `SELECT `+messageColumns+` FROM protocol_messages
 		WHERE conversation_id = ? AND client_msg_id = ? AND deleted_at IS NULL`, conversationID, clientMsgID)
 }
 
-func (s *SQLite) Since(ctx context.Context, conversationID string, afterSeq int64, limit int) ([]*Message, error) {
+func (s *SQLite) Since(ctx context.Context, conversationID string, afterSeq int64, limit int) ([]*sessionproto.Message, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 1000
 	}
@@ -235,10 +239,10 @@ func (s *SQLite) Since(ctx context.Context, conversationID string, afterSeq int6
 		WHERE conversation_id = ? AND seq > ? AND deleted_at IS NULL
 		ORDER BY seq ASC LIMIT ?`, conversationID, afterSeq, limit)
 	if err != nil {
-		return nil, fmt.Errorf("sessionproto: since: %w", err)
+		return nil, fmt.Errorf("store: since: %w", err)
 	}
 	defer rows.Close()
-	var out []*Message
+	var out []*sessionproto.Message
 	for rows.Next() {
 		m, err := scanMessage(rows)
 		if err != nil {
@@ -256,7 +260,7 @@ func (s *SQLite) NextSeq(ctx context.Context, conversationID string) (int64, err
 		return 1, nil
 	}
 	if err != nil {
-		return 0, fmt.Errorf("sessionproto: next seq: %w", err)
+		return 0, fmt.Errorf("store: next seq: %w", err)
 	}
 	return seq, nil
 }
@@ -267,7 +271,7 @@ func (s *SQLite) SoftDeleteAll(ctx context.Context, conversationID string) error
 	if _, err := s.db.ExecContext(ctx,
 		`UPDATE protocol_messages SET deleted_at = ?, updated_at = ? WHERE conversation_id = ? AND deleted_at IS NULL`,
 		time.Now().UnixMilli(), time.Now().UnixMilli(), conversationID); err != nil {
-		return fmt.Errorf("sessionproto: soft delete: %w", err)
+		return fmt.Errorf("store: soft delete: %w", err)
 	}
 	return nil
 }
@@ -281,7 +285,7 @@ func (s *SQLite) Close() error {
 
 const messageColumns = `id, conversation_id, seq, client_msg_id, role, content, parts, tools, state, reason, usage_json, created_at, updated_at, deleted_at`
 
-func (s *SQLite) queryOne(ctx context.Context, query string, args ...any) (*Message, error) {
+func (s *SQLite) queryOne(ctx context.Context, query string, args ...any) (*sessionproto.Message, error) {
 	return queryOneWith(ctx, s.db, query, args...)
 }
 
@@ -289,10 +293,10 @@ type queryRower interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func queryOneWith(ctx context.Context, q queryRower, query string, args ...any) (*Message, error) {
+func queryOneWith(ctx context.Context, q queryRower, query string, args ...any) (*sessionproto.Message, error) {
 	m, err := scanMessage(q.QueryRowContext(ctx, query, args...))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
+		return nil, sessionproto.ErrNotFound
 	}
 	return m, err
 }
@@ -301,9 +305,9 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
-func scanMessage(row scanner) (*Message, error) {
+func scanMessage(row scanner) (*sessionproto.Message, error) {
 	var (
-		m                    Message
+		m                    sessionproto.Message
 		client, tools        sql.NullString
 		reason, usage        sql.NullString
 		createdMS, updatedMS int64
