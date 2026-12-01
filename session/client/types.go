@@ -11,29 +11,44 @@ import (
 
 // Session aliases.
 type (
-	Session       = session.Session
+	// Session is an alias for session.Session.
+	Session = session.Session
+	// SessionOption configures a Session.
 	SessionOption = session.Option
 )
 
 // Event and result aliases.
 type (
-	Event           = session.Event
-	EventType       = session.EventType
-	EventSource     = session.EventSource
-	Usage           = session.Usage
-	Observer        = session.Observer
-	ObserverFunc    = session.ObserverFunc
-	OutputObserver  = session.OutputObserver
+	// Event is an alias for session.Event.
+	Event = session.Event
+	// EventType identifies a session event.
+	EventType = session.EventType
+	// EventSource is an alias for session.EventSource.
+	EventSource = session.EventSource
+	// Usage is an alias for session.Usage.
+	Usage = session.Usage
+	// Observer is an alias for session.Observer.
+	Observer = session.Observer
+	// ObserverFunc is an alias for session.ObserverFunc.
+	ObserverFunc = session.ObserverFunc
+	// OutputObserver is an alias for session.OutputObserver.
+	OutputObserver = session.OutputObserver
+	// ExecuteResponse is an alias for session.ExecuteResponse.
 	ExecuteResponse = session.ExecuteResponse
-	ToolCallInfo    = session.ToolCallInfo
-	Plan            = session.Plan
-	PlanStep        = session.PlanStep
+	// ToolCallInfo is an alias for session.ToolCallInfo.
+	ToolCallInfo = session.ToolCallInfo
+	// Plan is an alias for session.Plan.
+	Plan = session.Plan
+	// PlanStep is an alias for session.PlanStep.
+	PlanStep = session.PlanStep
 )
 
 // QuestionSpec / QuestionOption are the public structured-question types
 // carried on session events.
 type (
-	QuestionSpec   = question.Spec
+	// QuestionSpec is an alias for question.Spec.
+	QuestionSpec = question.Spec
+	// QuestionOption is an alias for question.Option.
 	QuestionOption = question.Option
 )
 

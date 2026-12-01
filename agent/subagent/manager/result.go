@@ -6,8 +6,8 @@ import (
 	"github.com/xichan96/cortex/agent/types"
 )
 
-// 子代理委派树路径（单层）。与 session/agent 的 RootAgentPath 保持一致的形态，
-// 但这层不依赖 session，宿主可独立消费。
+// RootAgentPath is the single-level subagent delegation path. It matches the
+// shape used by session/agent while keeping this layer independent of session.
 const RootAgentPath = "/root"
 
 // RootAgent 返回根代理路径。

@@ -60,7 +60,7 @@ type SessionToolPolicyProvider func(sessionID string) *SessionToolPolicy
 //   - session tools injected through WithSessionTools;
 //   - the pipeline approval authorizer, which resolves the evaluator by
 //     pipeline.Call.SessionID instead of using the construction-time snapshot.
-func WithSessionToolPolicy(provider SessionToolPolicyProvider) FactoryOption {
+func WithSessionToolPolicy(provider SessionToolPolicyProvider) Option {
 	return func(f *sessionFactory) {
 		f.sessionToolPolicy = provider
 		// The approval authorizer is built during construction, before options
@@ -126,7 +126,7 @@ type SessionSystemPromptProvider func(sessionID string) (prompt string, ok bool)
 
 // WithSessionSystemPrompt installs a per-session base system prompt provider.
 // Passing nil keeps the factory-wide base for every session.
-func WithSessionSystemPrompt(provider SessionSystemPromptProvider) FactoryOption {
+func WithSessionSystemPrompt(provider SessionSystemPromptProvider) Option {
 	return func(f *sessionFactory) {
 		f.sessionSystemPrompt = provider
 	}
@@ -155,7 +155,7 @@ type SessionSkillFilter func(sessionID string, entry *agentskills.Entry) bool
 // WithSessionSkillFilter installs a per-session skill visibility filter. It
 // must be installed before sessions are created; the filter itself may be
 // called concurrently by several sessions and must be safe for that.
-func WithSessionSkillFilter(filter SessionSkillFilter) FactoryOption {
+func WithSessionSkillFilter(filter SessionSkillFilter) Option {
 	return func(f *sessionFactory) {
 		f.sessionSkillFilter = filter
 		// The skill tool is built during construction, before options run; keep
@@ -227,7 +227,7 @@ type SessionToolSchemaProvider func(sessionID, toolName string, schema map[strin
 
 // WithSessionToolSchema installs a per-session tool schema provider. Passing
 // nil disables augmentation for every session.
-func WithSessionToolSchema(provider SessionToolSchemaProvider) FactoryOption {
+func WithSessionToolSchema(provider SessionToolSchemaProvider) Option {
 	return func(f *sessionFactory) {
 		f.sessionToolSchema = provider
 	}

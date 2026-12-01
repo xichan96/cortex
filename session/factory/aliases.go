@@ -1,3 +1,5 @@
+// Package factory assembles the session runtime: configuration wiring,
+// tool and skill setup, approvals, transcripts, and session creation.
 package factory
 
 import (
@@ -16,25 +18,44 @@ import (
 
 // Configuration aliases re-exported from session/config.
 type (
-	Config              = config.Config
-	TranscriptConfig    = config.TranscriptConfig
-	ToolPipelineConfig  = config.ToolPipelineConfig
-	HomeConfig          = config.HomeConfig
-	TraceConfig         = config.TraceConfig
-	MemoryConfig        = config.MemoryConfig
+	// Config is the session stack configuration.
+	Config = config.Config
+	// TranscriptConfig is an alias for config.TranscriptConfig.
+	TranscriptConfig = config.TranscriptConfig
+	// ToolPipelineConfig is an alias for config.ToolPipelineConfig.
+	ToolPipelineConfig = config.ToolPipelineConfig
+	// HomeConfig is an alias for config.HomeConfig.
+	HomeConfig = config.HomeConfig
+	// TraceConfig is an alias for config.TraceConfig.
+	TraceConfig = config.TraceConfig
+	// MemoryConfig is an alias for config.MemoryConfig.
+	MemoryConfig = config.MemoryConfig
+	// PromptCachingConfig is an alias for config.PromptCachingConfig.
 	PromptCachingConfig = config.PromptCachingConfig
-	MemLongTermConfig   = config.MemLongTermConfig
-	PlannerModeConfig   = config.PlannerModeConfig
-	ProviderConfig      = config.ProviderConfig
-	SkillsConfig        = config.SkillsConfig
-	ToolConfig          = config.ToolConfig
+	// MemLongTermConfig is an alias for config.MemLongTermConfig.
+	MemLongTermConfig = config.MemLongTermConfig
+	// PlannerModeConfig is an alias for config.PlannerModeConfig.
+	PlannerModeConfig = config.PlannerModeConfig
+	// ProviderConfig is an alias for config.ProviderConfig.
+	ProviderConfig = config.ProviderConfig
+	// SkillsConfig is an alias for config.SkillsConfig.
+	SkillsConfig = config.SkillsConfig
+	// ToolConfig is an alias for config.ToolConfig.
+	ToolConfig = config.ToolConfig
+	// LoopDetectionConfig is an alias for config.LoopDetectionConfig.
 	LoopDetectionConfig = config.LoopDetectionConfig
-	MCPConfig           = config.MCPConfig
-	MCPServerConfig     = config.MCPServerConfig
-	OAuthConfig         = config.OAuthConfig
-	BudgetConfig        = config.BudgetConfig
-	LLMProviderFactory  = config.LLMProviderFactory
-	ProviderError       = config.ProviderError
+	// MCPConfig is an alias for config.MCPConfig.
+	MCPConfig = config.MCPConfig
+	// MCPServerConfig is an alias for config.MCPServerConfig.
+	MCPServerConfig = config.MCPServerConfig
+	// OAuthConfig is an alias for config.OAuthConfig.
+	OAuthConfig = config.OAuthConfig
+	// BudgetConfig is an alias for config.BudgetConfig.
+	BudgetConfig = config.BudgetConfig
+	// LLMProviderFactory is an alias for config.LLMProviderFactory.
+	LLMProviderFactory = config.LLMProviderFactory
+	// ProviderError is an alias for config.ProviderError.
+	ProviderError = config.ProviderError
 )
 
 // Configuration constant aliases re-exported from session/config.
@@ -67,7 +88,9 @@ var (
 
 // Agent-home resource aliases re-exported from internal/homecfg.
 type (
-	Resource      = homecfg.Resource
+	// Resource is an alias for homecfg.Resource.
+	Resource = homecfg.Resource
+	// HomeResources is an alias for homecfg.HomeResources.
 	HomeResources = homecfg.HomeResources
 )
 
@@ -81,7 +104,9 @@ const (
 
 // Command policy aliases re-exported from session/policy.
 type (
-	CommandPolicy   = policy.CommandPolicy
+	// CommandPolicy classifies shell commands before execution.
+	CommandPolicy = policy.CommandPolicy
+	// CommandDecision is an alias for policy.CommandDecision.
 	CommandDecision = policy.CommandDecision
 )
 
@@ -103,35 +128,64 @@ var (
 
 // Client and session type aliases re-exported from session/client.
 type (
-	Session                = client.Session
-	SessionOption          = client.SessionOption
-	Event                  = client.Event
-	EventType              = client.EventType
-	EventSource            = client.EventSource
-	Usage                  = client.Usage
-	Observer               = client.Observer
-	ObserverFunc           = client.ObserverFunc
-	OutputObserver         = client.OutputObserver
-	ExecuteResponse        = client.ExecuteResponse
-	ToolCallInfo           = client.ToolCallInfo
-	Plan                   = client.Plan
-	PlanStep               = client.PlanStep
-	StreamEvent            = client.StreamEvent
-	Skill                  = client.Skill
-	StreamEventSender      = client.StreamEventSender
-	Factory                = client.Factory
-	Client                 = client.Client
-	ClientOption           = client.ClientOption
-	ClientSession          = client.ClientSession
-	SessionLister          = client.SessionLister
-	EventHandler           = client.EventHandler
-	HandlerBuilder         = client.HandlerBuilder
-	BusEvent               = client.BusEvent
-	Bus                    = client.Bus
-	TurnObservation        = client.TurnObservation
-	TurnCanceledError      = client.TurnCanceledError
+	// Session is the host-facing session handle.
+	Session = client.Session
+	// SessionOption is an alias for client.SessionOption.
+	SessionOption = client.SessionOption
+	// Event is an alias for client.Event.
+	Event = client.Event
+	// EventType is an alias for client.EventType.
+	EventType = client.EventType
+	// EventSource is an alias for client.EventSource.
+	EventSource = client.EventSource
+	// Usage is an alias for client.Usage.
+	Usage = client.Usage
+	// Observer is an alias for client.Observer.
+	Observer = client.Observer
+	// ObserverFunc is an alias for client.ObserverFunc.
+	ObserverFunc = client.ObserverFunc
+	// OutputObserver is an alias for client.OutputObserver.
+	OutputObserver = client.OutputObserver
+	// ExecuteResponse is an alias for client.ExecuteResponse.
+	ExecuteResponse = client.ExecuteResponse
+	// ToolCallInfo is an alias for client.ToolCallInfo.
+	ToolCallInfo = client.ToolCallInfo
+	// Plan is an alias for client.Plan.
+	Plan = client.Plan
+	// PlanStep is an alias for client.PlanStep.
+	PlanStep = client.PlanStep
+	// StreamEvent is an alias for client.StreamEvent.
+	StreamEvent = client.StreamEvent
+	// Skill is an alias for client.Skill.
+	Skill = client.Skill
+	// StreamEventSender is an alias for client.StreamEventSender.
+	StreamEventSender = client.StreamEventSender
+	// Factory is an alias for client.Factory.
+	Factory = client.Factory
+	// Client is an alias for client.Client.
+	Client = client.Client
+	// ClientOption is an alias for client.ClientOption.
+	ClientOption = client.ClientOption
+	// ClientSession is an alias for client.ClientSession.
+	ClientSession = client.ClientSession
+	// SessionLister is an alias for client.SessionLister.
+	SessionLister = client.SessionLister
+	// EventHandler is an alias for client.EventHandler.
+	EventHandler = client.EventHandler
+	// HandlerBuilder is an alias for client.HandlerBuilder.
+	HandlerBuilder = client.HandlerBuilder
+	// BusEvent is an alias for client.BusEvent.
+	BusEvent = client.BusEvent
+	// Bus is an alias for client.Bus.
+	Bus = client.Bus
+	// TurnObservation is an alias for client.TurnObservation.
+	TurnObservation = client.TurnObservation
+	// TurnCanceledError is an alias for client.TurnCanceledError.
+	TurnCanceledError = client.TurnCanceledError
+	// TurnSessionClosedError is an alias for client.TurnSessionClosedError.
 	TurnSessionClosedError = client.TurnSessionClosedError
-	SessionRuntime         = client.SessionRuntime
+	// SessionRuntime is an alias for client.SessionRuntime.
+	SessionRuntime = client.SessionRuntime
 )
 
 // Bus event constants re-exported from session/client.

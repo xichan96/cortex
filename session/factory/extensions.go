@@ -341,7 +341,7 @@ func (a *extensionToolAdapter) Metadata() types.ToolMetadata { return a.meta }
 // WithExtensionRegistry makes the factory expose the registry's active tools
 // to every session. The registry itself is owned by the host; extensions are
 // registered (and revoked) there.
-func WithExtensionRegistry(reg *extensions.Registry) FactoryOption {
+func WithExtensionRegistry(reg *extensions.Registry) Option {
 	return func(f *sessionFactory) {
 		if reg != nil {
 			f.extensionRegistry = reg

@@ -1,3 +1,4 @@
+// Package search provides Glob and Grep tools over the workspace.
 package search
 
 import (

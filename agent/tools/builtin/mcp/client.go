@@ -1,3 +1,4 @@
+// Package mcp exposes an MCP client tool for external tool servers.
 package mcp
 
 import (

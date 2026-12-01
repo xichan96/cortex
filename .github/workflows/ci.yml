@@ -67,7 +67,7 @@ jobs:
           go test -race -covermode=atomic -coverprofile=coverage.out ./... -count=1 -timeout=10m
           total="$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%')"
           echo "total coverage: ${total}%"
-          awk -v c="$total" 'BEGIN { if (c + 0 < 55) { printf "::error::coverage %.1f%% is below the 55%% gate\n", c; exit 1 } }'
+          awk -v c="$total" 'BEGIN { if (c + 0 < 70) { printf "::error::coverage %.1f%% is below the 70%% gate\n", c; exit 1 } }'
 
   lint:
     name: Lint

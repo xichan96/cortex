@@ -1,3 +1,4 @@
+// Package task provides todo/task-list tools for multi-step work.
 package task
 
 import (

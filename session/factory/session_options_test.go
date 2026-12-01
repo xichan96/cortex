@@ -83,7 +83,7 @@ func (p *policyToolCallLLM) GetModelMetadata() types.ModelMetadata {
 
 // newSessionPolicyFactory builds a factory whose LLM performs a single
 // policy_probe tool call, so tests can observe whether the tool was exposed.
-func newSessionPolicyFactory(t *testing.T, mutate func(*Config), opts ...FactoryOption) *sessionFactory {
+func newSessionPolicyFactory(t *testing.T, mutate func(*Config), opts ...Option) *sessionFactory {
 	t.Helper()
 	registerSessionPolicyLLM()
 	cfg := getTestConfig()
@@ -196,7 +196,7 @@ func TestSessionToolPolicyProviderRunsOutsideFactoryLock(t *testing.T) {
 // TestSessionToolPolicyNilMatchesConfig pins the backward-compatible contract:
 // no provider, or a provider returning nil, keeps Config.Tools behavior.
 func TestSessionToolPolicyNilMatchesConfig(t *testing.T) {
-	run := func(t *testing.T, opts ...FactoryOption) *countingPipeTool {
+	run := func(t *testing.T, opts ...Option) *countingPipeTool {
 		t.Helper()
 		var probe *countingPipeTool
 		df := newSessionPolicyFactory(t,
@@ -419,7 +419,7 @@ func TestSessionToolPolicyForgetSessionCache(t *testing.T) {
 
 // newSessionFeatureFactory builds a factory for the B2a options and tears it
 // down together with any sessions it created.
-func newSessionFeatureFactory(t *testing.T, cfg *Config, opts ...FactoryOption) *sessionFactory {
+func newSessionFeatureFactory(t *testing.T, cfg *Config, opts ...Option) *sessionFactory {
 	t.Helper()
 	raw, err := New(cfg, opts...)
 	if err != nil {
@@ -718,7 +718,7 @@ func TestSessionPromptSkillNilProviderMatchesBaseline(t *testing.T) {
 	writeLazySkill(t, root, "alpha", "alpha", "Alpha skill.", "", "ALPHA-BODY")
 	writeLazySkill(t, root, "beta", "beta", "Beta skill.", "", "BETA-BODY")
 
-	cases := map[string][]FactoryOption{
+	cases := map[string][]Option{
 		"no options":                 nil,
 		"nil system prompt provider": {WithSessionSystemPrompt(nil)},
 		"nil skill filter":           {WithSessionSkillFilter(nil)},

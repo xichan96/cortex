@@ -12,7 +12,7 @@ var universalExecutionTools = map[string]struct{}{
 	"Grep":  {},
 }
 
-// sessionToolSchema 是 session 的 WithSessionToolSchema provider：只给通用执行
+// SessionToolSchema is the session WithSessionToolSchema provider：只给通用执行
 // 工具追加 device 参数，其余工具保持原 schema（返回 nil）。
 //
 // 只在 execution_backend=local 时安装（见 newFactory）：legacy 模式下通用工具

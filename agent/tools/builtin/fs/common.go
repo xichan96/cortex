@@ -1,3 +1,5 @@
+// Package fs provides workspace-confined file tools (Read, Write, Edit, Glob,
+// Grep).
 package fs
 
 import (

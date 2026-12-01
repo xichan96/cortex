@@ -1102,10 +1102,12 @@ func (s *Session) Close() {
 	s.observersMu.Unlock()
 }
 
+// Enqueue submits one item to the session queue at the given priority.
 func (s *Session) Enqueue(content string, priority sessionQueue.Priority) (<-chan *sessionQueue.Result, error) {
 	return s.queue.Enqueue(s.ctx, content, priority)
 }
 
+// EnqueueBatch submits several items and returns one result channel per item.
 func (s *Session) EnqueueBatch(contents []string, priority sessionQueue.Priority) ([]<-chan *sessionQueue.Result, error) {
 	return s.queue.EnqueueBatch(s.ctx, contents, priority)
 }
@@ -1118,6 +1120,7 @@ func (s *Session) QueuePending() int {
 	return s.queue.Pending()
 }
 
+// QueueStats returns a snapshot of queue depth and throughput counters.
 func (s *Session) QueueStats() sessionQueue.Stats {
 	return s.queue.GetStats()
 }

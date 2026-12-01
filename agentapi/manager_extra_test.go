@@ -527,7 +527,9 @@ func TestManagerQueriesAndBroker(t *testing.T) {
 	mgr := newManagerForTest(t, store, newBareRuntime())
 	ctx := context.Background()
 
-	if mgr.BrokerFor("c1") != mgr.BrokerFor("c1") {
+	b1 := mgr.BrokerFor("c1")
+	b2 := mgr.BrokerFor("c1")
+	if b1 == nil || b1 != b2 {
 		t.Fatal("BrokerFor must return one broker per conversation")
 	}
 	mgr.Publish("c1", "custom.event", map[string]string{"k": "v"})

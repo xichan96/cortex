@@ -31,7 +31,7 @@ By bridging the simplicity of a lightweight framework with the robustness of Go,
 
 Designed for production environments, CORTEX prioritizes reliability, configurability, and resource efficiency. It empowers developers to build next-generation AI applications with the performance and safety guarantees inherent to the Go ecosystem.
 
-**Design Philosophy**: CORTEX adopts a minimalist approach, focusing on streamlined integration and low resource footprint. It eliminates heavy dependencies and complex orchestration overhead, making it the ideal choice for developers who need powerful Agent capabilities without the bloat of a full-fledged workflow automation platform.
+**Design Philosophy**: CORTEX adopts a minimalist approach, focusing on streamlined integration and low resource footprint. The core packages stay dependency-light; storage, database and MCP integrations live in optional subpackages. This keeps the runtime small without giving up the full framework.
 
 **`agent` vs `session`**: **`agent`** (`github.com/xichan96/cortex/agent`) is the baseline—when you do **not** need complex multi-turn chat with the model **autonomously deciding and chaining tools**, integrate it directly into your project: one-shot report generation, summarization, extraction, classification, structured output, etc., using `engine` + `model` and optional tools (no session stack required). **`session`** (`github.com/xichan96/cortex/session`) is the advanced stack for **intelligent agents** (assistants, IDE agents, bots): multi-turn dialogue, automatic tool decisions and multi-step execution, plus session isolation, budgets, approvals, and observability. **Dino** is the assistant product built on top of this session stack.
 

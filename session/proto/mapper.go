@@ -1,7 +1,8 @@
-// Package-level mapper: session session events -> protocol frames + local
-// assistant-message state. Hosts supply persistence and side-effect callbacks
+// Mapper converts session events to protocol frames and local assistant-message
+// state. Hosts supply persistence and side-effect callbacks
 // through MapperContext, so the message.new/delta/tool_call/finalize state
 // machine is shared by every host that speaks the session protocol.
+
 package sessionproto
 
 import (

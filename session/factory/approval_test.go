@@ -186,7 +186,7 @@ func TestBridgeBrokerUnmarshalableArgsFailsClosed(t *testing.T) {
 
 // newBridgePipelineFactory builds an approval-mode factory whose ask rule
 // names ask_tool, mirroring the wiring verified in pipeline_approval_test.go.
-func newBridgePipelineFactory(t *testing.T, opts ...FactoryOption) *sessionFactory {
+func newBridgePipelineFactory(t *testing.T, opts ...Option) *sessionFactory {
 	t.Helper()
 	cfg := getTestConfig()
 	cfg.Provider.Type = "mock"

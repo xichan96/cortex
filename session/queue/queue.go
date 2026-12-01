@@ -1,3 +1,4 @@
+// Package queue provides a bounded, three-tier priority task queue.
 package queue
 
 import (

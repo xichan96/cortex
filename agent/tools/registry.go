@@ -1,3 +1,5 @@
+// Package tools defines the Tool contract and shared wrappers used by builtins
+// and hosts.
 package tools
 
 import (

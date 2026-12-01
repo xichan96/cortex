@@ -106,7 +106,7 @@ func MigrateLegacy(oldRoot, newRoot, newTraces string) (Migration, error) {
 		return res, fmt.Errorf("statedir: stat current root %s: %w", newRoot, err)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(newRoot), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(newRoot), 0o750); err != nil {
 		return res, fmt.Errorf("statedir: create %s: %w", filepath.Dir(newRoot), err)
 	}
 	if err := os.Rename(oldRoot, newRoot); err != nil {
@@ -149,7 +149,7 @@ func hoistTraces(newRoot, newTraces string) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("statedir: stat current traces %s: %w", newTraces, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(newTraces), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(newTraces), 0o750); err != nil {
 		return fmt.Errorf("statedir: create %s: %w", filepath.Dir(newTraces), err)
 	}
 	if err := os.Rename(src, newTraces); err != nil {

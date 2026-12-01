@@ -1,3 +1,4 @@
+// Package system provides small host/system tools such as the clock.
 package system
 
 import (

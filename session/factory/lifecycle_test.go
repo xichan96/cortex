@@ -136,6 +136,7 @@ func TestShutdownTimeoutReleasesFactoryLock(t *testing.T) {
 	// factory lock must be acquirable.
 	waitFor(t, 2*time.Second, "f.mu after Shutdown timeout", func() {
 		impl.mu.Lock()
+		_ = len(impl.sessions)
 		impl.mu.Unlock()
 	})
 

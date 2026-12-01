@@ -1,3 +1,5 @@
+// Package engine implements the agent loop: LLM turns, tool dispatch,
+// streaming, compaction, retries, and lifecycle.
 package engine
 
 import (

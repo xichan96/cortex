@@ -329,6 +329,9 @@ func TestSliceCopyIsIndependent(t *testing.T) {
 	cp := s.Copy()
 	cp[0] = 99
 	cp = append(cp, 3)
+	if len(cp) != 3 {
+		t.Fatalf("copy length = %d, want 3", len(cp))
+	}
 
 	if got, _ := s.Get(0); got != 1 {
 		t.Fatalf("mutating copy changed the source: got %d", got)

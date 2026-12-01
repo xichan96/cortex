@@ -32,7 +32,7 @@ go build ./...
 go vet ./...
 go test -race ./... -count=1 -timeout=10m
 go test ./... -coverprofile=coverage.out
-go tool cover -func=coverage.out | tail -1     # must stay >= 55%
+go tool cover -func=coverage.out | tail -1     # must stay >= 70%
 go list -deps ./agent/... | grep -E 'cortex/(session|agentapi)'   # must be empty
 go list -deps ./pkg/...   | grep 'cortex/agent/'               # must be empty
 go mod tidy -diff

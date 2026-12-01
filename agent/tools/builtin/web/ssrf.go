@@ -1,3 +1,4 @@
+// Package web provides WebFetch and WebSearch with SSRF and size protections.
 package web
 
 import (

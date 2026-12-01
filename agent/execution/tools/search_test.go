@@ -665,7 +665,7 @@ func TestEnsureMirrorSearchRoot(t *testing.T) {
 	t.Run("does not truncate existing mirror file", func(t *testing.T) {
 		root := t.TempDir()
 		dest := filepath.Join(root, "a.txt")
-		if err := os.WriteFile(dest, []byte("keep"), 0o644); err != nil {
+		if err := os.WriteFile(dest, []byte("keep"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		edge := newEdgeBackend("edge:a")
@@ -675,7 +675,7 @@ func TestEnsureMirrorSearchRoot(t *testing.T) {
 		if err := ensureMirrorSearchRoot(ctx, edge, root, "a.txt", true, nil); err != nil {
 			t.Fatalf("err = %v", err)
 		}
-		data, err := os.ReadFile(dest)
+		data, err := os.ReadFile(dest) //nolint:gosec // test fixture path is controlled
 		if err != nil || string(data) != "keep" {
 			t.Fatalf("content = %q, err %v; want keep", data, err)
 		}
@@ -710,14 +710,14 @@ func TestWriteMirrorFile(t *testing.T) {
 	if err := writeMirrorFile(root, "a/b/c.txt", []byte("data")); err != nil {
 		t.Fatalf("writeMirrorFile: %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(root, "a", "b", "c.txt"))
+	data, err := os.ReadFile(filepath.Join(root, "a", "b", "c.txt")) //nolint:gosec // test fixture path is controlled
 	if err != nil || string(data) != "data" {
 		t.Fatalf("content = %q, err %v", data, err)
 	}
 
 	// A regular file used as the mirror root makes MkdirAll fail.
 	fileRoot := filepath.Join(t.TempDir(), "root")
-	if err := os.WriteFile(fileRoot, nil, 0o644); err != nil {
+	if err := os.WriteFile(fileRoot, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeMirrorFile(fileRoot, "a.txt", nil); err == nil {

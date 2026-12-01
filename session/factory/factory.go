@@ -44,17 +44,18 @@ func parseShellCommand(cmd string) []string {
 	for i := 0; i < len(cmd); i++ {
 		c := rune(cmd[i])
 
-		if !inQuote && (c == '"' || c == '\'') {
+		switch {
+		case !inQuote && (c == '"' || c == '\''):
 			inQuote = true
 			quoteChar = c
-		} else if inQuote && c == quoteChar {
+		case inQuote && c == quoteChar:
 			inQuote = false
-		} else if !inQuote && c == ' ' {
+		case !inQuote && c == ' ':
 			if current.Len() > 0 {
 				args = append(args, current.String())
 				current.Reset()
 			}
-		} else {
+		default:
 			current.WriteRune(c)
 		}
 	}
@@ -68,11 +69,16 @@ func parseShellCommand(cmd string) []string {
 
 // Budget accounting aliases re-exported from agent/utils.
 type (
-	Budget        = agentutils.Budget
-	Cost          = agentutils.Cost
+	// Budget is an alias for agentutils.Budget.
+	Budget = agentutils.Budget
+	// Cost is the token-cost view exposed to hosts.
+	Cost = agentutils.Cost
+	// BudgetRequest is an alias for agentutils.BudgetRequest.
 	BudgetRequest = agentutils.BudgetRequest
-	BudgetResult  = agentutils.BudgetResult
-	BudgetState   = agentutils.BudgetState
+	// BudgetResult is an alias for agentutils.BudgetResult.
+	BudgetResult = agentutils.BudgetResult
+	// BudgetState is an alias for agentutils.BudgetState.
+	BudgetState = agentutils.BudgetState
 )
 
 // NewBudget builds a budget from cfg. A nil cfg yields a disabled budget.
@@ -453,11 +459,11 @@ func (f *sessionFactory) Detect(ctx context.Context, sessionID string, action ag
 	return f.loopDetector.Detect(ctx, sessionID, action)
 }
 
-// FactoryOption mutates the factory during New construction.
-type FactoryOption func(*sessionFactory)
+// Option mutates the factory during New construction.
+type Option func(*sessionFactory)
 
 // WithStreamEventSender installs the host sender used for streaming events.
-func WithStreamEventSender(sender StreamEventSender) FactoryOption {
+func WithStreamEventSender(sender StreamEventSender) Option {
 	return func(f *sessionFactory) {
 		f.streamSender = sender
 	}
@@ -465,7 +471,7 @@ func WithStreamEventSender(sender StreamEventSender) FactoryOption {
 
 // WithApprovalSender installs the sender used to deliver tool approval
 // requests and responses. A nil sender leaves the store unchanged.
-func WithApprovalSender(sender ApprovalSender) FactoryOption {
+func WithApprovalSender(sender ApprovalSender) Option {
 	return func(f *sessionFactory) {
 		if sender != nil && f.approvalStore != nil {
 			f.approvalStore.SetSender(sender)
@@ -479,7 +485,7 @@ func WithApprovalSender(sender ApprovalSender) FactoryOption {
 // parallel. Passing nil (or not using the option) keeps the ApprovalStore path
 // unchanged, and the option has no effect when ToolPipeline.Enabled is false or
 // the authorizer is not "approval".
-func WithUIBridge(b approval.Bridge) FactoryOption {
+func WithUIBridge(b approval.Bridge) Option {
 	return func(f *sessionFactory) {
 		f.uiBridge = b
 		if f.approvalAuthorizer == nil {
@@ -495,7 +501,7 @@ func WithUIBridge(b approval.Bridge) FactoryOption {
 
 // WithSessionTools installs a provider that returns host-defined tools for a
 // newly created session.
-func WithSessionTools(fn func(sessionID string) []types.Tool) FactoryOption {
+func WithSessionTools(fn func(sessionID string) []types.Tool) Option {
 	return func(f *sessionFactory) {
 		f.sessionToolsProvider = fn
 	}
@@ -507,7 +513,7 @@ func WithSessionTools(fn func(sessionID string) []types.Tool) FactoryOption {
 // replaces the existing permission/approval gates: deny blocks execution,
 // ask defers to the normal approval flow, allow does not skip either gate.
 // Passing nil (or not using the option) keeps behavior unchanged.
-func WithCommandPolicy(policy CommandPolicy) FactoryOption {
+func WithCommandPolicy(policy CommandPolicy) Option {
 	return func(f *sessionFactory) {
 		f.commandPolicy = policy
 		// The pipeline approval authorizer is built during construction, before
@@ -521,7 +527,7 @@ func WithCommandPolicy(policy CommandPolicy) FactoryOption {
 // WithSkillObserver installs a callback for every skill body load (model tool
 // call). Explicit /skill:name expansion is host-driven and emits its own
 // event. The callback runs inline after the load; keep it non-blocking.
-func WithSkillObserver(obs sessionTools.SkillObserver) FactoryOption {
+func WithSkillObserver(obs sessionTools.SkillObserver) Option {
 	return func(f *sessionFactory) {
 		f.skillObserver = obs
 		if f.skillTool != nil {
@@ -533,7 +539,7 @@ func WithSkillObserver(obs sessionTools.SkillObserver) FactoryOption {
 // WithHooks sets lifecycle hooks that will be applied to every session
 // created by this factory. Hooks are installed through the engine's
 // construction Options; there is no post-construction setter.
-func WithHooks(h hooks.Hooks) FactoryOption {
+func WithHooks(h hooks.Hooks) Option {
 	return func(f *sessionFactory) {
 		f.hooks = h
 	}
@@ -548,7 +554,7 @@ func WithHooks(h hooks.Hooks) FactoryOption {
 // caller does not need to implement compression itself. The same provider
 // instance is shared by all sessions of this factory — callers that need
 // per-session isolation must route internally by sessionID.
-func WithMemoryProvider(p chatstore.Provider) FactoryOption {
+func WithMemoryProvider(p chatstore.Provider) Option {
 	return func(f *sessionFactory) {
 		if p != nil {
 			f.memoryProvider = p
@@ -558,7 +564,7 @@ func WithMemoryProvider(p chatstore.Provider) FactoryOption {
 
 // New validates cfg, resolves providers and skills, and returns a
 // ready-to-use factory. A nil cfg falls back to DefaultConfig.
-func New(cfg *Config, opts ...FactoryOption) (Factory, error) {
+func New(cfg *Config, opts ...Option) (Factory, error) {
 	// One-time disk migration for hosts upgrading from v1.74: ./dino_sessions
 	// becomes .cortex/sessions. A failure is not fatal — construction continues
 	// and the host keeps using whatever directories exist.

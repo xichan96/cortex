@@ -1,3 +1,4 @@
+// Package hooks defines lifecycle hooks and runners for agent execution.
 package hooks
 
 import (

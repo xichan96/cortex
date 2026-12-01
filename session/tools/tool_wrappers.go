@@ -49,6 +49,7 @@ func WrapToolResultLimiter(inner types.Tool, maxBytes, maxStringBytes int) types
 	return agenttools.WrapToolResultLimiter(inner, maxBytes, maxStringBytes)
 }
 
+// LoopDetectedError reports a repeated tool call that the loop detector stopped.
 type LoopDetectedError struct {
 	ToolName   string
 	Suggestion string
@@ -70,6 +71,7 @@ type loopDetectingTool struct {
 	sender    ToolEventSender
 }
 
+// WrapLoopDetection wraps a tool with loop detection for one session.
 func WrapLoopDetection(inner types.Tool, sessionID string, detector agentutils.LoopDetector, sender ToolEventSender) types.Tool {
 	if inner == nil || sessionID == "" || detector == nil {
 		return inner

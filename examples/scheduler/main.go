@@ -203,7 +203,8 @@ func main() {
 		Tools:  agentTools,
 	})
 	if err != nil {
-		log.Fatalf("Engine creation error: %v", err)
+		log.Printf("Engine creation error: %v", err)
+		return
 	}
 
 	// Inject session_id guidance for scheduling jobs (associate with this chat session)

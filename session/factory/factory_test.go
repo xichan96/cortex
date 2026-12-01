@@ -152,7 +152,7 @@ func TestNewFactory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	if factory == nil {
 		t.Fatal("Factory should not be nil")
@@ -197,7 +197,7 @@ func TestFactory_LongTermMemExposesMemoryTool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	sess, err := factory.CreateSession(context.Background(), "ltm-session")
 	if err != nil {
@@ -216,7 +216,7 @@ func TestFactory_LongTermMemDisabledByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 	df, ok := factory.(*sessionFactory)
 	if !ok {
 		t.Fatal("expected *sessionFactory")
@@ -232,7 +232,7 @@ func TestNewFactoryWithNilConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory with nil config: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	if factory == nil {
 		t.Fatal("Factory should not be nil")
@@ -245,7 +245,7 @@ func TestFactory_CreateSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	session, err := factory.CreateSession(ctx, "test-session-1")
@@ -278,7 +278,7 @@ func TestFactory_GetSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	session, err := factory.CreateSession(ctx, "test-session-2")
@@ -304,7 +304,7 @@ func TestFactory_CloseSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	_, err = factory.CreateSession(ctx, "test-session-3")
@@ -351,7 +351,7 @@ func TestSession_IsRunning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	session, err := factory.CreateSession(ctx, "test-running")
@@ -377,7 +377,7 @@ func TestSession_SubscribeUnsubscribe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	session, err := factory.CreateSession(ctx, "test-sub")
@@ -410,7 +410,7 @@ func TestSession_EmitAndReceive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	session, err := factory.CreateSession(ctx, "test-emit")
@@ -450,7 +450,7 @@ func TestSession_EmitMultipleEvents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	session, err := factory.CreateSession(ctx, "test-multi-events")
@@ -504,7 +504,7 @@ func TestClient_NewClient(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	client := NewClient(factory)
 	if client == nil {
@@ -520,7 +520,7 @@ func TestClient_CreateSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	client := NewClient(factory)
 	ctx := context.Background()
@@ -555,7 +555,7 @@ func TestClient_GetSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	client := NewClient(factory)
 	ctx := context.Background()
@@ -576,7 +576,7 @@ func TestClient_CloseSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	client := NewClient(factory)
 	ctx := context.Background()
@@ -596,7 +596,7 @@ func TestClient_CloseAll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	client := NewClient(factory)
 	ctx := context.Background()
@@ -619,7 +619,7 @@ func TestClient_ListSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	client := NewClient(factory)
 	ctx := context.Background()
@@ -641,7 +641,7 @@ func TestClientSession_Send(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	client := NewClient(factory)
 	ctx := context.Background()
@@ -666,7 +666,7 @@ func TestClientSession_SendAndWait(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	client := NewClient(factory)
 	ctx := context.Background()
@@ -691,7 +691,7 @@ func TestClientSession_Subscribe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	client := NewClient(factory)
 	ctx := context.Background()
@@ -721,7 +721,7 @@ func TestClientSession_Handler(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	client := NewClient(factory)
 	ctx := context.Background()
@@ -944,7 +944,7 @@ func TestSession_QueueOperations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	session, err := factory.CreateSession(ctx, "queue-test", WithQueueEnabled(100, 10))
@@ -970,7 +970,7 @@ func TestFactory_GetTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	tools := factory.GetTools()
 	if len(tools) == 0 {
@@ -986,7 +986,7 @@ func TestFactory_GetSkills(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	skills := factory.GetSkills()
 	t.Logf("Got %d skills", len(skills))
@@ -998,7 +998,7 @@ func TestFactory_CreateDuplicateSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	session1, err := factory.CreateSession(ctx, "duplicate-test")
@@ -1024,7 +1024,7 @@ func TestClient_CreateDuplicateSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	client := NewClient(factory)
 	ctx := context.Background()
@@ -1097,7 +1097,7 @@ func TestSession_Stop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	session, err := factory.CreateSession(ctx, "stop-test")
@@ -1214,7 +1214,7 @@ func TestSession_WithMultipleOptions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	session, err := factory.CreateSession(
@@ -1241,7 +1241,7 @@ func TestClient_WithMultipleOptions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	client := NewClient(
 		factory,
@@ -3330,7 +3330,7 @@ func TestStreamEventSender(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	session, err := factory.CreateSession(ctx, "sender-test")
@@ -3684,7 +3684,7 @@ func TestFactory_CompactionPrefixWiring(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	sess, err := factory.CreateSession(ctx, "compaction-wiring-session")
@@ -3733,7 +3733,7 @@ func TestFactory_CompactionPrefixDeterministicOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	sess, err := factory.CreateSession(context.Background(), "compaction-deterministic-session")
 	if err != nil {
@@ -3767,7 +3767,7 @@ func TestFactory_CompactionPrefixOff(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create factory: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	ctx := context.Background()
 	sess, err := factory.CreateSession(ctx, "compaction-off-session")
@@ -3790,10 +3790,10 @@ func TestNewMigratesLegacySessionState(t *testing.T) {
 	t.Chdir(dir)
 
 	legacy := filepath.Join(dir, statedir.LegacyRootDir)
-	if err := os.MkdirAll(legacy, 0o755); err != nil {
+	if err := os.MkdirAll(legacy, 0o750); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(legacy, "shared_chat.db"), []byte("db"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(legacy, "shared_chat.db"), []byte("db"), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
@@ -3801,10 +3801,10 @@ func TestNewMigratesLegacySessionState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	defer factory.Shutdown(context.Background())
+	defer func() { _ = factory.Shutdown(context.Background()) }()
 
 	migrated := filepath.Join(dir, ".cortex", "sessions", "shared_chat.db")
-	if got, err := os.ReadFile(migrated); err != nil {
+	if got, err := os.ReadFile(migrated); err != nil { //nolint:gosec // test fixture path is controlled
 		t.Fatalf("migrated state missing: %v", err)
 	} else if string(got) != "db" {
 		t.Fatalf("migrated state = %q, want db", got)

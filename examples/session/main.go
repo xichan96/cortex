@@ -164,7 +164,7 @@ Always provide clear and concise responses.`
 	if err != nil {
 		log.Fatalf("Error creating Dino factory: %v", err)
 	}
-	defer f.Shutdown(context.Background())
+	defer func() { _ = f.Shutdown(context.Background()) }()
 
 	c := client.NewClient(f)
 
