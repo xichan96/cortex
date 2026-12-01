@@ -48,11 +48,8 @@ func countRecords(t *testing.T, db *gorm.DB) int64 {
 	return n
 }
 
-func withDefaultDB(t *testing.T, fn DefaultDB) {
-	t.Helper()
-	SetDefaultDB(fn)
-	t.Cleanup(func() { SetDefaultDB(nil) })
-}
+// withDefaultDB is defined in transaction_test.go. It saves and restores the
+// previous resolver, so tests that install different factories stay isolated.
 
 func TestExecuteWithoutDefaultDB(t *testing.T) {
 	withDefaultDB(t, nil)
