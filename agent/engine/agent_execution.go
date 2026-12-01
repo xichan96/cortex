@@ -471,6 +471,19 @@ func toolConcurrencySafe(tool types.Tool, args map[string]interface{}) bool {
 	return tool.Metadata().ConcurrencySafe
 }
 
+// toolCallJob is one prepared tool invocation dispatched to a worker goroutine.
+type toolCallJob struct {
+	idx        int
+	iteration  int
+	tool       types.Tool
+	toolCallID string
+	args       map[string]interface{}
+	attempts   int
+	retryDelay time.Duration
+	callback   types.ToolCallback
+	hooks      *hooks.Runner
+}
+
 func (ae *AgentEngine) runToolCallsByLayerIter(ctx context.Context, sortedToolCalls []types.ToolCall, timeout time.Duration, iteration int) (exists []bool, results []stepResult) {
 	n := len(sortedToolCalls)
 	tools := make([]types.Tool, n)
@@ -504,242 +517,252 @@ func (ae *AgentEngine) runToolCallsByLayerIter(ctx context.Context, sortedToolCa
 	// read-only calls concurrently up to the parallelism limit.
 	limit := ae.getToolParallelismLimit()
 	for _, layer := range layers {
-		layerLimit := limit
-		for _, idx := range layer {
-			if !exists[idx] {
-				continue
-			}
-			if !toolConcurrencySafe(tools[idx], sortedToolCalls[idx].Function.Arguments) {
-				layerLimit = 1
-				break
-			}
-		}
 		g, gctx := errgroup.WithContext(ctx)
-		if layerLimit > 0 {
+		if layerLimit := layerParallelismLimit(tools, sortedToolCalls, exists, layer, limit); layerLimit > 0 {
 			g.SetLimit(layerLimit)
 		}
 		for _, idx := range layer {
 			if !exists[idx] {
 				continue
 			}
-			idx := idx
 			tc := sortedToolCalls[idx]
-			tool := tools[idx]
-			toolCallID := tc.ID
-			args := tc.Function.Arguments
-			if args == nil {
-				args = make(map[string]interface{})
+			job := toolCallJob{
+				idx:        idx,
+				iteration:  iteration,
+				tool:       tools[idx],
+				toolCallID: tc.ID,
+				args:       normalizeToolArgs(tc.Function.Arguments),
+				attempts:   attempts,
+				retryDelay: retryDelay,
+				callback:   callback,
+				hooks:      hookRunner,
 			}
 			g.Go(func() error {
-				start := time.Now()
-				toolCallStart := nowMillis()
-
-				// context-trace: tool_call start recorded at dispatch (B2).
-				ae.recordTrace(hooks.TraceEvent{
-					Type:      traceToolCall,
-					Iteration: traceIterationPtr(iteration),
-					Payload: traceToolCallPayload{
-						ToolName:    tool.Name(),
-						ToolCallID:  toolCallID,
-						Input:       args,
-						StartWallMS: toolCallStart,
-					},
-				})
-
-				// Emit tool call event and call OnBeforeToolCall hook
-				if callback != nil {
-					callback.OnToolCall(tool.Name(), toolCallID, args)
-					callback.OnToolInputStart(tool.Name(), toolCallID, args)
-				}
-				hookRunner.BeforeToolCall(tool.Name(), args)
-
-				if err := schema.ValidateInput(tool.Schema(), args, tool.Name()); err != nil {
-					// Claude Code returns an error result for the failed call and
-					// still executes its siblings. Record the error and let the
-					// batch continue; only a cancelled turn unwinds the errgroup.
-					results[idx] = stepResult{err: &types.FatalToolError{Err: err, Reason: "tool input validation failed"}, cached: false, duration: 0}
-					ae.recordTrace(hooks.TraceEvent{
-						Type:      traceToolError,
-						Iteration: traceIterationPtr(iteration),
-						Payload: traceToolErrorPayload{
-							ToolName:   tool.Name(),
-							ToolCallID: toolCallID,
-							Error:      err.Error(),
-							DurationMS: time.Since(start).Milliseconds(),
-						},
-					})
-					if callback != nil {
-						callback.OnToolInputEnd(tool.Name(), toolCallID, args)
-						callback.OnToolError(tool.Name(), toolCallID, err)
-					}
-					if gctx.Err() != nil {
-						return gctx.Err()
-					}
-					return nil
-				}
-				canonicalName := tool.Name()
-				// Check for no_cache flag in metadata
-				noCache := false
-				if meta := tool.Metadata(); meta.Extra != nil {
-					if v, ok := meta.Extra["no_cache"].(bool); ok && v {
-						noCache = true
-					}
-				}
-
-				var toolResult interface{}
-				var err error
-				var cached bool
-
-				if !noCache {
-					toolResult, err, cached = ae.getCachedToolResult(canonicalName, args)
-					if cached {
-						results[idx] = stepResult{result: toolResult, err: err, cached: true, duration: 0}
-						if callback != nil {
-							callback.OnToolInputEnd(tool.Name(), toolCallID, args)
-							callback.OnToolResult(tool.Name(), toolCallID, toolResult)
-						}
-						// A cached fatal error (e.g. a rejected approval cached by an
-						// earlier nonFatal wrap) must not be swallowed as a cached
-						// "error result": nonFatalTool would convert it to {ok:false}
-						// and the model would retry the vetoed tool. Unwind like the
-						// fresh-execution fatal path. (P4.2)
-						if err != nil && isFatalToolError(err) {
-							ae.recordTrace(hooks.TraceEvent{
-								Type:      traceToolError,
-								Iteration: traceIterationPtr(iteration),
-								Payload: traceToolErrorPayload{
-									ToolName:   tool.Name(),
-									ToolCallID: toolCallID,
-									Error:      err.Error(),
-									DurationMS: 0,
-								},
-							})
-							if callback != nil {
-								callback.OnToolError(tool.Name(), toolCallID, err)
-							}
-							// A denied/fatal cached call must not cancel siblings.
-							if gctx.Err() != nil {
-								return gctx.Err()
-							}
-							return nil
-						}
-						// context-trace: cached hit is a normal tool_result path
-						// (B2 — cache is the common case, must not be missed).
-						ae.recordTrace(hooks.TraceEvent{
-							Type:      traceToolResult,
-							Iteration: traceIterationPtr(iteration),
-							Payload: traceToolResultPayload{
-								ToolName:   tool.Name(),
-								ToolCallID: toolCallID,
-								Output:     toolResult,
-								DurationMS: 0,
-								Cached:     true,
-							},
-						})
-						return nil
-					}
-				}
-				var lastErr error
-			retryLoop:
-				for attempt := 0; attempt < attempts; attempt++ {
-					select {
-					case <-gctx.Done():
-						lastErr = gctx.Err()
-						break retryLoop
-					default:
-					}
-					// Emit running state
-					if callback != nil && attempt == 0 {
-						callback.OnToolInputEnd(tool.Name(), toolCallID, args)
-					}
-					toolTimeout := ae.getToolTimeout(tool.Name(), args)
-					toolResult, err = ae.executeToolCallWithTimeout(gctx, tool, toolCallID, args, toolTimeout)
-					if err == nil {
-						results[idx] = stepResult{result: toolResult, cached: false, duration: time.Since(start)}
-						ae.recordTrace(hooks.TraceEvent{
-							Type:      traceToolResult,
-							Iteration: traceIterationPtr(iteration),
-							Payload: traceToolResultPayload{
-								ToolName:   tool.Name(),
-								ToolCallID: toolCallID,
-								Output:     toolResult,
-								DurationMS: time.Since(start).Milliseconds(),
-								Cached:     false,
-							},
-						})
-						if !noCache {
-							ae.setCachedToolResult(canonicalName, args, toolResult, nil)
-						}
-						// A mutating tool (Write/Edit/Bash) invalidates previously
-						// cached observations so a later Read cannot serve stale
-						// pre-write content. Runs even for noCache tools.
-						if toolInvalidatesCache(tool) {
-							ae.InvalidateToolCache()
-						}
-						if callback != nil {
-							callback.OnToolResult(tool.Name(), toolCallID, toolResult)
-						}
-						hookRunner.AfterToolCall(tool.Name(), toolResult, nil)
-						return nil
-					}
-					lastErr = err
-					// Fatal errors (schema, user veto, loop) are not retryable, but
-					// they do not cancel sibling calls: Claude Code returns each
-					// call's own result. Only a cancelled turn unwinds the batch.
-					if isFatalToolError(err) {
-						results[idx] = stepResult{err: err, cached: false, duration: time.Since(start)}
-						ae.recordTrace(hooks.TraceEvent{
-							Type:      traceToolError,
-							Iteration: traceIterationPtr(iteration),
-							Payload: traceToolErrorPayload{
-								ToolName:   tool.Name(),
-								ToolCallID: toolCallID,
-								Error:      err.Error(),
-								DurationMS: time.Since(start).Milliseconds(),
-							},
-						})
-						if callback != nil {
-							callback.OnToolError(tool.Name(), toolCallID, err)
-						}
-						hookRunner.AfterToolCall(tool.Name(), nil, err)
-						if gctx.Err() != nil {
-							return gctx.Err()
-						}
-						return nil
-					}
-					if attempt < attempts-1 && errors.IsRetryable(err) {
-						timer := time.NewTimer(retryDelay)
-						defer timer.Stop()
-						select {
-						case <-gctx.Done():
-							break retryLoop
-						case <-timer.C:
-						}
-					} else {
-						break retryLoop
-					}
-				}
-				results[idx] = stepResult{err: lastErr, cached: false, duration: time.Since(start)}
-				ae.recordTrace(hooks.TraceEvent{
-					Type:      traceToolError,
-					Iteration: traceIterationPtr(iteration),
-					Payload: traceToolErrorPayload{
-						ToolName:   tool.Name(),
-						ToolCallID: toolCallID,
-						Error:      lastErr.Error(),
-						DurationMS: time.Since(start).Milliseconds(),
-					},
-				})
-				if callback != nil {
-					callback.OnToolError(tool.Name(), toolCallID, lastErr)
-				}
-				hookRunner.AfterToolCall(tool.Name(), nil, lastErr)
-				return nil
+				return ae.runToolCallJob(gctx, job, &results[job.idx])
 			})
 		}
 		_ = g.Wait()
 	}
 	return exists, results
+}
+
+// layerParallelismLimit returns 1 when the layer contains a mutating call (a
+// barrier), otherwise the configured parallelism limit.
+func layerParallelismLimit(tools []types.Tool, calls []types.ToolCall, exists []bool, layer []int, limit int) int {
+	for _, idx := range layer {
+		if !exists[idx] {
+			continue
+		}
+		if !toolConcurrencySafe(tools[idx], calls[idx].Function.Arguments) {
+			return 1
+		}
+	}
+	return limit
+}
+
+func normalizeToolArgs(args map[string]interface{}) map[string]interface{} {
+	if args == nil {
+		return make(map[string]interface{})
+	}
+	return args
+}
+
+func toolNoCache(tool types.Tool) bool {
+	if meta := tool.Metadata(); meta.Extra != nil {
+		if v, ok := meta.Extra["no_cache"].(bool); ok && v {
+			return true
+		}
+	}
+	return false
+}
+
+func (ae *AgentEngine) recordToolError(toolName, toolCallID string, iteration int, err error, durationMS int64) {
+	ae.recordTrace(hooks.TraceEvent{
+		Type:      traceToolError,
+		Iteration: traceIterationPtr(iteration),
+		Payload: traceToolErrorPayload{
+			ToolName:   toolName,
+			ToolCallID: toolCallID,
+			Error:      err.Error(),
+			DurationMS: durationMS,
+		},
+	})
+}
+
+func (ae *AgentEngine) recordToolResult(toolName, toolCallID string, iteration int, output interface{}, durationMS int64, cached bool) {
+	ae.recordTrace(hooks.TraceEvent{
+		Type:      traceToolResult,
+		Iteration: traceIterationPtr(iteration),
+		Payload: traceToolResultPayload{
+			ToolName:   toolName,
+			ToolCallID: toolCallID,
+			Output:     output,
+			DurationMS: durationMS,
+			Cached:     cached,
+		},
+	})
+}
+
+// runToolCallJob executes one tool call: validation, cache lookup, execution
+// with retry, and result/error recording. A non-nil error only unwinds the
+// errgroup (turn cancellation); per-call failures are stored in slot.
+func (ae *AgentEngine) runToolCallJob(gctx context.Context, job toolCallJob, slot *stepResult) error {
+	start := time.Now()
+	tool := job.tool
+	args := job.args
+	toolCallID := job.toolCallID
+	callback := job.callback
+
+	// context-trace: tool_call start recorded at dispatch (B2).
+	ae.recordTrace(hooks.TraceEvent{
+		Type:      traceToolCall,
+		Iteration: traceIterationPtr(job.iteration),
+		Payload: traceToolCallPayload{
+			ToolName:    tool.Name(),
+			ToolCallID:  toolCallID,
+			Input:       args,
+			StartWallMS: nowMillis(),
+		},
+	})
+
+	// Emit tool call event and call OnBeforeToolCall hook
+	if callback != nil {
+		callback.OnToolCall(tool.Name(), toolCallID, args)
+		callback.OnToolInputStart(tool.Name(), toolCallID, args)
+	}
+	job.hooks.BeforeToolCall(tool.Name(), args)
+
+	if err := schema.ValidateInput(tool.Schema(), args, tool.Name()); err != nil {
+		// Claude Code returns an error result for the failed call and still
+		// executes its siblings. Record the error and let the batch continue;
+		// only a cancelled turn unwinds the errgroup.
+		*slot = stepResult{err: &types.FatalToolError{Err: err, Reason: "tool input validation failed"}, cached: false, duration: 0}
+		ae.recordToolError(tool.Name(), toolCallID, job.iteration, err, 0)
+		if callback != nil {
+			callback.OnToolInputEnd(tool.Name(), toolCallID, args)
+			callback.OnToolError(tool.Name(), toolCallID, err)
+		}
+		if gctx.Err() != nil {
+			return gctx.Err()
+		}
+		return nil
+	}
+
+	noCache := toolNoCache(tool)
+	canonicalName := tool.Name()
+
+	if !noCache {
+		if handled, err := ae.handleCachedToolResult(gctx, job, slot); handled {
+			return err
+		}
+	}
+
+	result, lastErr := ae.executeToolWithRetry(gctx, job)
+	if lastErr == nil {
+		*slot = stepResult{result: result, cached: false, duration: time.Since(start)}
+		ae.recordToolResult(tool.Name(), toolCallID, job.iteration, result, time.Since(start).Milliseconds(), false)
+		if !noCache {
+			ae.setCachedToolResult(canonicalName, args, result, nil)
+		}
+		// A mutating tool (Write/Edit/Bash) invalidates previously cached
+		// observations so a later Read cannot serve stale pre-write content.
+		// Runs even for noCache tools.
+		if toolInvalidatesCache(tool) {
+			ae.InvalidateToolCache()
+		}
+		if callback != nil {
+			callback.OnToolResult(tool.Name(), toolCallID, result)
+		}
+		job.hooks.AfterToolCall(tool.Name(), result, nil)
+		return nil
+	}
+
+	*slot = stepResult{err: lastErr, cached: false, duration: time.Since(start)}
+	ae.recordToolError(tool.Name(), toolCallID, job.iteration, lastErr, time.Since(start).Milliseconds())
+	if callback != nil {
+		callback.OnToolError(tool.Name(), toolCallID, lastErr)
+	}
+	job.hooks.AfterToolCall(tool.Name(), nil, lastErr)
+	// Fatal errors (schema, user veto, loop) and retry exhaustion do not cancel
+	// sibling calls; only a cancelled turn unwinds the batch.
+	if isFatalToolError(lastErr) && gctx.Err() != nil {
+		return gctx.Err()
+	}
+	return nil
+}
+
+// handleCachedToolResult reports a cache hit in slot. handled is false when
+// there is no cached result (the caller executes normally).
+func (ae *AgentEngine) handleCachedToolResult(gctx context.Context, job toolCallJob, slot *stepResult) (handled bool, err error) {
+	tool := job.tool
+	toolResult, cachedErr, cached := ae.getCachedToolResult(tool.Name(), job.args)
+	if !cached {
+		return false, nil
+	}
+	*slot = stepResult{result: toolResult, err: cachedErr, cached: true, duration: 0}
+	if job.callback != nil {
+		job.callback.OnToolInputEnd(tool.Name(), job.toolCallID, job.args)
+		job.callback.OnToolResult(tool.Name(), job.toolCallID, toolResult)
+	}
+	// A cached fatal error (e.g. a rejected approval cached by an earlier
+	// nonFatal wrap) must not be swallowed as a cached "error result":
+	// nonFatalTool would convert it to {ok:false} and the model would retry the
+	// vetoed tool. Unwind like the fresh-execution fatal path. (P4.2)
+	if cachedErr != nil && isFatalToolError(cachedErr) {
+		ae.recordToolError(tool.Name(), job.toolCallID, job.iteration, cachedErr, 0)
+		if job.callback != nil {
+			job.callback.OnToolError(tool.Name(), job.toolCallID, cachedErr)
+		}
+		// A denied/fatal cached call must not cancel siblings.
+		if gctx.Err() != nil {
+			return true, gctx.Err()
+		}
+		return true, nil
+	}
+	// context-trace: cached hit is a normal tool_result path
+	// (B2 — cache is the common case, must not be missed).
+	ae.recordToolResult(tool.Name(), job.toolCallID, job.iteration, toolResult, 0, true)
+	return true, nil
+}
+
+// executeToolWithRetry runs the tool, retrying retryable errors up to
+// job.attempts. Fatal errors stop retries immediately.
+func (ae *AgentEngine) executeToolWithRetry(gctx context.Context, job toolCallJob) (interface{}, error) {
+	var lastErr error
+	for attempt := 0; attempt < job.attempts; attempt++ {
+		select {
+		case <-gctx.Done():
+			return nil, gctx.Err()
+		default:
+		}
+		// Emit running state
+		if job.callback != nil && attempt == 0 {
+			job.callback.OnToolInputEnd(job.tool.Name(), job.toolCallID, job.args)
+		}
+		toolTimeout := ae.getToolTimeout(job.tool.Name(), job.args)
+		result, err := ae.executeToolCallWithTimeout(gctx, job.tool, job.toolCallID, job.args, toolTimeout)
+		if err == nil {
+			return result, nil
+		}
+		lastErr = err
+		// Fatal errors (schema, user veto, loop) are not retryable, but they do
+		// not cancel sibling calls: each call gets its own result.
+		if isFatalToolError(err) {
+			return nil, err
+		}
+		if attempt < job.attempts-1 && errors.IsRetryable(err) {
+			timer := time.NewTimer(job.retryDelay)
+			select {
+			case <-gctx.Done():
+				timer.Stop()
+				return nil, lastErr
+			case <-timer.C:
+			}
+		} else {
+			break
+		}
+	}
+	return nil, lastErr
 }
 
 func (ae *AgentEngine) enrichContextWithConfig(ctx context.Context) (context.Context, context.CancelFunc) {
