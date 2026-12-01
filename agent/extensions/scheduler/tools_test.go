@@ -197,9 +197,12 @@ func TestService_Handler_MemoryFactory(t *testing.T) {
 	store := NewMockJobStore()
 	sched := xcron.NewScheduler(store)
 	svc := NewService(sched)
-	var gotSessionID string
+	sessionIDs := make(chan string, 1)
 	svc.ConfigureAgentWithMemoryFactory(mockLLMProvider{}, types.NewAgentConfig(), func(sessionID string) types.MemoryProvider {
-		gotSessionID = sessionID
+		select {
+		case sessionIDs <- sessionID:
+		default:
+		}
 		return providers.NewSimpleMemoryProvider()
 	}, nil, nil)
 	_, err := svc.ScheduleJob(context.Background(), ScheduleJobInput{
@@ -208,8 +211,12 @@ func TestService_Handler_MemoryFactory(t *testing.T) {
 	assert.NoError(t, err)
 	sched.Start()
 	defer sched.Stop()
-	time.Sleep(100 * time.Millisecond)
-	assert.Equal(t, "session-1", gotSessionID)
+	select {
+	case got := <-sessionIDs:
+		assert.Equal(t, "session-1", got)
+	case <-time.After(time.Second):
+		t.Fatal("memory factory was not called")
+	}
 }
 
 func TestScheduleJobTool_Execute(t *testing.T) {
@@ -783,33 +790,47 @@ func TestService_EnsureAgentConfig(t *testing.T) {
 func TestRegisterAgentTaskHandler(t *testing.T) {
 	store := NewMockJobStore()
 	sched := xcron.NewScheduler(store)
-	var gotMsg string
+	messages := make(chan string, 1)
 	RegisterAgentTaskHandler(sched, func(input string) error {
-		gotMsg = input
+		select {
+		case messages <- input:
+		default:
+		}
 		return nil
 	})
 	_, err := sched.AddJobWithOptions(context.Background(), "t", xcron.JobTypeOneShot, "20ms", xcron.TaskTypeAgent, `{"message":"agent-message"}`, "", 0, "")
 	assert.NoError(t, err)
 	sched.Start()
 	defer sched.Stop()
-	time.Sleep(100 * time.Millisecond)
-	assert.Contains(t, gotMsg, "agent-message")
+	select {
+	case got := <-messages:
+		assert.Contains(t, got, "agent-message")
+	case <-time.After(time.Second):
+		t.Fatal("agent task handler was not called")
+	}
 }
 
 func TestRegisterAgentTaskHandler_RawPayload(t *testing.T) {
 	store := NewMockJobStore()
 	sched := xcron.NewScheduler(store)
-	var gotMsg string
+	messages := make(chan string, 1)
 	RegisterAgentTaskHandler(sched, func(input string) error {
-		gotMsg = input
+		select {
+		case messages <- input:
+		default:
+		}
 		return nil
 	})
 	_, err := sched.AddJobWithOptions(context.Background(), "raw", xcron.JobTypeOneShot, "20ms", xcron.TaskTypeAgent, 123, "", 0, "")
 	assert.NoError(t, err)
 	sched.Start()
 	defer sched.Stop()
-	time.Sleep(100 * time.Millisecond)
-	assert.Equal(t, "123", gotMsg)
+	select {
+	case got := <-messages:
+		assert.Equal(t, "123", got)
+	case <-time.After(time.Second):
+		t.Fatal("agent task handler was not called")
+	}
 }
 
 func TestService_DeleteJob_StopFails(t *testing.T) {

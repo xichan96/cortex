@@ -248,19 +248,15 @@ func TestScheduler_PeriodicAndCron(t *testing.T) {
 }
 
 type MockLocker struct {
-	locked bool
+	locked atomic.Bool
 }
 
 func (m *MockLocker) Lock(ctx context.Context, key string, ttl time.Duration) (bool, error) {
-	if m.locked {
-		return false, nil
-	}
-	m.locked = true
-	return true, nil
+	return m.locked.CompareAndSwap(false, true), nil
 }
 
 func (m *MockLocker) Unlock(ctx context.Context, key string) error {
-	m.locked = false
+	m.locked.Store(false)
 	return nil
 }
 
@@ -299,7 +295,7 @@ func TestScheduler_Locking(t *testing.T) {
 	}
 
 	// Should be unlocked after execution
-	assert.False(t, locker.locked)
+	assert.False(t, locker.locked.Load())
 }
 
 func TestScheduler_FailureCallback(t *testing.T) {

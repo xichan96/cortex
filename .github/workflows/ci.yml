@@ -44,12 +44,7 @@ jobs:
           echo "All Go files are gofmt-formatted."
 
       - name: Test (race, no cache)
-        # TODO: the four skipped tests have pre-existing data races in their
-        # own *_test.go mocks (unsynchronized field reads). They are unrelated
-        # to production code; fix them and remove this -skip list.
-        run: >-
-          go test -race ./... -count=1 -timeout=10m
-          -skip '^(TestService_Handler_MemoryFactory|TestRegisterAgentTaskHandler|TestRegisterAgentTaskHandler_RawPayload|TestScheduler_Locking)$'
+        run: go test -race ./... -count=1 -timeout=10m
 
   lint:
     name: Lint
