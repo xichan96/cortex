@@ -30,6 +30,7 @@ import (
 	dinoTools "github.com/xichan96/cortex/dino/tools"
 	dinoTrace "github.com/xichan96/cortex/dino/trace"
 	"github.com/xichan96/cortex/pkg/logger"
+	"github.com/xichan96/cortex/pkg/shell"
 )
 
 // compactionSummaryTimeout bounds the synchronous LLM summary used by the
@@ -473,9 +474,13 @@ type dinoFactory struct {
 	// dino/factory/home.go composeSystemPrompt. NewDinoFactory leaves it empty: the
 	// index is injected by AgentConfig.SystemPromptProvider on every request
 	// so skill bodies stay lazy and reloads reach active sessions.
-	cortexSkills         []*agentskills.Skill
-	approvalStore        *ApprovalStore
-	sessions             map[string]*session.Session
+	cortexSkills  []*agentskills.Skill
+	approvalStore *ApprovalStore
+	sessions      map[string]*session.Session
+	// sessionBgManagers holds the per-session background-shell manager. The
+	// session closes it on Close; the factory keeps a handle so Shutdown also
+	// reclaims managers for sessions that are torn down directly.
+	sessionBgManagers    map[string]*shell.BackgroundShellManager
 	mu                   sync.RWMutex
 	streamSender         StreamEventSender
 	subagentManager      *dinoAgent.SubagentManager
@@ -846,6 +851,7 @@ func NewDinoFactory(cfg *Config, opts ...FactoryOption) (DinoFactory, error) {
 		skillIndex:             skillIndex,
 		approvalStore:          approvalStore,
 		sessions:               make(map[string]*session.Session),
+		sessionBgManagers:      make(map[string]*shell.BackgroundShellManager),
 		bus:                    NewBus(),
 		sessionMailboxes:       make(map[string]*dinoAgent.Mailbox),
 		sessionWakes:           make(map[string]*sessionWakeSource),
@@ -1183,7 +1189,14 @@ func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts 
 		}
 	}
 
-	sess := session.NewSession(sessionID, agent, f, ctx, cfg, plannerHelper, f.budget, wake)
+	// Per-session background-shell manager: jobs started by this session's
+	// command tool belong to this session and must die with it. The manager is
+	// installed on the session context so the process-wide runtime tools
+	// resolve it per call instead of sharing one global manager.
+	bgManager := shell.NewBackgroundShellManager()
+	f.sessionBgManagers[sessionID] = bgManager
+
+	sess := session.NewSession(sessionID, agent, f, shell.WithBackgroundShellManager(ctx, bgManager), cfg, plannerHelper, f.budget, wake)
 	// 自动压缩（threshold/compact_after_turns）完成后把结果转成 session 事件，
 	// 宿主可以据此展示“上下文已压缩”提示；手动 CompactMemory 不走这里。
 	if agent != nil {
@@ -1668,6 +1681,27 @@ func (f *dinoFactory) sessionMailbox(sessionID string) *dinoAgent.Mailbox {
 	return f.sessionMailboxes[sessionID]
 }
 
+// closeSessionBackgroundManager cancels and waits for the session's background
+// shells and drops the factory's handle. The wait is bounded so a wedged
+// process cannot hang shutdown; Close is idempotent, so calling it after the
+// session already closed the same manager is safe.
+//
+// Lock boundary: the caller holds f.mu.
+func (f *dinoFactory) closeSessionBackgroundManager(sessionID string) {
+	mgr := f.sessionBgManagers[sessionID]
+	delete(f.sessionBgManagers, sessionID)
+	if mgr == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), shell.DefaultBackgroundCloseTimeout)
+	defer cancel()
+	if err := mgr.Close(ctx); err != nil {
+		logger.Warn("[DinoFactory] background shells did not exit before close",
+			slog.String("session_id", sessionID),
+			slog.String("error", err.Error()))
+	}
+}
+
 func (f *dinoFactory) CloseSession(sessionID string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -1706,6 +1740,9 @@ func (f *dinoFactory) CloseSession(sessionID string) {
 		w.Close()
 		delete(f.sessionWakes, sessionID)
 	}
+	// 后台 shell 随会话终止：session.Close 已关闭同一个 manager，这里兜底
+	// 回收工厂持有的句柄（Close 幂等），保证没有会话引用后任务不再存活。
+	f.closeSessionBackgroundManager(sessionID)
 	// E2（评审 R2）：延迟发现缓存在此清理，与 mailbox 同位置。
 	f.discoverMu.Lock()
 	delete(f.sessionDeferredTools, sessionID)
@@ -1737,6 +1774,9 @@ func (f *dinoFactory) CloseAll() {
 		sess.Close()
 	}
 	f.sessions = make(map[string]*session.Session)
+	for sid := range f.sessionBgManagers {
+		f.closeSessionBackgroundManager(sid)
+	}
 	// Per-session tool-policy evaluator cache is no longer reachable.
 	if f.approvalAuthorizer != nil {
 		f.approvalAuthorizer.forgetAllSessionToolPolicies()
@@ -1974,6 +2014,9 @@ func (f *dinoFactory) Shutdown(ctx context.Context) error {
 			sess.Close()
 		}
 		f.sessions = make(map[string]*session.Session)
+		for sid := range f.sessionBgManagers {
+			f.closeSessionBackgroundManager(sid)
+		}
 		if f.approvalAuthorizer != nil {
 			f.approvalAuthorizer.forgetAllSessionToolPolicies()
 		}

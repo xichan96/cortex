@@ -16,6 +16,7 @@ import (
 	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/dino/chatstore"
 	"github.com/xichan96/cortex/pkg/logger"
+	"github.com/xichan96/cortex/pkg/shell"
 
 	agentutils "github.com/xichan96/cortex/agent/utils"
 	dinoQueue "github.com/xichan96/cortex/dino/queue"
@@ -161,7 +162,20 @@ type Session struct {
 	questionMu        sync.Mutex
 	pendingQuestions  map[string]*pendingQuestion
 	questionToolCalls map[string]string
+
+	// bgManager owns this session's background shells. It is installed on the
+	// session context so the runtime tools resolve it per call, and that means
+	// jobs started in one session are never visible to (or killed by) another.
+	// Close terminates them.
+	bgManager *shell.BackgroundShellManager
 }
+
+// Close-drain budgets: every wait on shutdown is bounded, so a wedged memory
+// provider or background process delays Close instead of hanging it forever.
+const (
+	sessionEngineDrainTimeout = engine.DefaultCompressionDrainTimeout
+	sessionBackgroundTimeout  = shell.DefaultBackgroundCloseTimeout
+)
 
 type Observer interface {
 	OnEvent(event *Event)
@@ -179,6 +193,16 @@ func (f ObserverFunc) OnEvent(event *Event) {
 type OutputObserver = Observer
 
 func NewSession(id string, agent *engine.AgentEngine, factory SessionFactory, ctx context.Context, cfg *Config, planner *PlannerHelper, budget interface{ CanExecute(sessionID string) bool }, wake WakeSource) *Session {
+	// Every session owns its background-shell manager. The factory may inject
+	// one through ctx (so it can also clean up on Shutdown); otherwise create a
+	// private manager here. Either way the session — not a process-wide global
+	// — is the ownership boundary.
+	bgManager, ok := shell.BackgroundShellManagerFromContext(ctx)
+	if !ok || bgManager == nil {
+		bgManager = shell.NewBackgroundShellManager()
+	}
+	ctx = shell.WithBackgroundShellManager(ctx, bgManager)
+
 	sessionCtx, cancel := context.WithCancel(ctx)
 
 	queue := dinoQueue.New(&dinoQueue.Config{
@@ -202,6 +226,7 @@ func NewSession(id string, agent *engine.AgentEngine, factory SessionFactory, ct
 		budget:    budget,
 		wake:      wake,
 		observers: make(map[string]Observer),
+		bgManager: bgManager,
 
 		pendingQuestions:  make(map[string]*pendingQuestion),
 		questionToolCalls: make(map[string]string),
@@ -1016,12 +1041,40 @@ func (s *Session) Stop() {
 	}
 }
 
+// Close stops the session loop and releases everything it owns: queued work,
+// in-flight asynchronous memory compression, and background shells. It is
+// idempotent (every underlying Close is), and every wait is bounded so a
+// wedged provider or process cannot hang shutdown.
+//
+// Compression is drained before the background manager is closed because both
+// may touch session resources: the provider must finish its last write before
+// callers consider the session gone.
 func (s *Session) Close() {
 	s.Stop()
 	if s.queue != nil {
 		s.queue.Close()
 	}
 	s.wg.Wait()
+
+	if s.agent != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), sessionEngineDrainTimeout)
+		if err := s.agent.Close(ctx); err != nil {
+			logger.Warn("[session] async compression did not drain before close",
+				slog.String("session_id", s.id),
+				slog.String("error", err.Error()))
+		}
+		cancel()
+	}
+
+	if s.bgManager != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), sessionBackgroundTimeout)
+		if err := s.bgManager.Close(ctx); err != nil {
+			logger.Warn("[session] background shells did not exit before close",
+				slog.String("session_id", s.id),
+				slog.String("error", err.Error()))
+		}
+		cancel()
+	}
 
 	s.observersMu.Lock()
 	for id := range s.observers {
