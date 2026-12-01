@@ -481,8 +481,12 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 				wrappedCallback.Close()
 			}
 
-			close(resultChan)
+			// Clear the running flag before closing the result channel.
+			// Consumers treat the closed channel as "turn finished" and may
+			// start the next turn immediately; clearing afterwards makes
+			// back-to-back turns intermittently fail with EC_AGENT_BUSY.
 			ae.isRunning.Store(false)
+			close(resultChan)
 		}()
 
 		startTime := time.Now()

@@ -559,6 +559,23 @@ func TestAgentEngine_Stop(t *testing.T) {
 	}
 }
 
+func TestExecuteStreamClearsRunningBeforeClosingResult(t *testing.T) {
+	engine := newTestEngine(t, NewMockLLMProvider(), types.NewAgentConfig())
+	for i := 0; i < 50; i++ {
+		stream, err := engine.ExecuteStream(context.Background(), types.NewAgentInput("Hi"), nil)
+		if err != nil {
+			t.Fatalf("iteration %d: ExecuteStream: %v", i, err)
+		}
+		for range stream {
+		}
+		// The closed result channel is the consumer's signal that the turn is
+		// over; the next queued turn must not observe EC_AGENT_BUSY.
+		if engine.isRunning.Load() {
+			t.Fatalf("iteration %d: result channel closed while isRunning is true", i)
+		}
+	}
+}
+
 func TestAgentEngine_StopCancelsAndClearsRunning(t *testing.T) {
 	engine := newTestEngine(t, NewMockLLMProvider(), types.NewAgentConfig())
 	ctx, cancel := context.WithCancel(context.Background())
