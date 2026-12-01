@@ -1,0 +1,89 @@
+# golangci-lint configuration (v2 schema).
+#
+# Deliberately conservative: it enables only the low-false-positive,
+# defect-oriented linters and suppresses known pre-existing findings by
+# narrow (path, check) rules instead of turning the linters off. New code is
+# still checked. errcheck, gocritic, revive, funlen, gocyclo and friends are
+# intentionally NOT enabled yet — they flag large amounts of legacy code.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - govet
+    - ineffassign
+    - misspell
+    - staticcheck
+    - unused
+  settings:
+    govet:
+      disable:
+        # Go 1.27 "modernize" suggestion (e.g. reflect.Ptr -> unsafe.Ptr),
+        # not a correctness defect.
+        - inline
+    staticcheck:
+      checks:
+        - all
+        - -SA1019 # deprecated symbols; legacy deliberate usage
+        - -ST1*   # naming / error-string style
+        - -QF1*   # quickfix suggestions
+        - -S1*    # simplifications
+  exclusions:
+    # Do not report issues in committed third-party code.
+    paths:
+      - vendor
+    generated: lax
+    rules:
+      # ------------------------------------------------------------------
+      # Known pre-existing findings. Each rule is scoped to the exact file
+      # and check; remove a rule once the underlying code is cleaned up.
+      # ------------------------------------------------------------------
+      - linters: [ineffassign]
+        path: 'dino/mem/subsystem\.go'
+        text: 'ineffectual assignment to interval'
+      - linters: [ineffassign]
+        path: 'pkg/xcron/scheduler\.go'
+        text: 'ineffectual assignment to timeout'
+      - linters: [staticcheck]
+        path: '_test\.go'
+        text: 'SA1012|SA4006|SA4023'
+      - linters: [staticcheck]
+        path: 'agent/engine/agent_execution\.go'
+        text: 'SA1029'
+      - linters: [staticcheck]
+        path: 'agent/providers/(mongomemory|redismemory)/'
+        text: 'SA9003'
+      - linters: [staticcheck]
+        path: 'dino/trace/replay\.go'
+        text: 'SA9003'
+      - linters: [staticcheck]
+        path: 'dino/mem/ingest\.go'
+        text: 'SA1029'
+      - linters: [staticcheck]
+        path: 'pkg/memkit/sqlite/sqlite_knowledge\.go'
+        text: 'SA9003'
+      - linters: [staticcheck]
+        path: 'pkg/xcron/scheduler\.go'
+        text: 'SA4006'
+      - linters: [staticcheck]
+        path: 'pkg/middle/redis/client\.go'
+        text: 'SA5008'
+      - linters: [staticcheck]
+        path: 'dino/config/clone\.go'
+        text: 'SA1026'
+      # Dead helpers/fields in tests and examples are low-value noise.
+      - linters: [unused]
+        path: '_test\.go'
+      - linters: [unused]
+        path: '^examples/'
+      # Dead code in production packages (pre-existing).
+      - linters: [unused]
+        text: '(turnSearchPageSize|executeToolWithTimeout|limitMemory|traceErrorPayload|executionDefaultTimeout|sendError|isSameHandler|matchKnowledgeQuery|makeUserIndexKey)'
+
+formatters:
+  # Formatting is enforced separately by the gofmt step in CI.
+  enable: []
