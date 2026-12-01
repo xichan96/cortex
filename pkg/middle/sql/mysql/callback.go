@@ -37,7 +37,7 @@ func WrapErr(err error) error {
 	} else if IsDuplicateKeyError(err) {
 		return cerrors.EC_SQL_DUPLICATE_KEY
 	}
-	return cerrors.WrapWithSkip(4, err)
+	return cerrors.WrapSQL(err)
 }
 
 func IsDuplicateKeyError(err error) bool {

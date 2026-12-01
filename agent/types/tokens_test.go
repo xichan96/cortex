@@ -3,7 +3,21 @@ package types
 import (
 	"strings"
 	"testing"
+
+	"github.com/xichan96/cortex/pkg/tokencount"
 )
+
+// TestRoughTokenEstimateUsesSharedEstimator pins the wrapper to the shared
+// tokencount semantics so agent/types cannot drift again.
+func TestRoughTokenEstimateUsesSharedEstimator(t *testing.T) {
+	cases := []string{"", "abc", "abcd", "hello world", "中文", "中文中文", "mixed 中 en 123", "😀😀", "👍🏽"}
+	for _, text := range cases {
+		got := RoughTokenEstimate(text)
+		if want := tokencount.Estimate(text); got != want {
+			t.Fatalf("RoughTokenEstimate(%q) = %d, want tokencount %d", text, got, want)
+		}
+	}
+}
 
 // TestImagePartsUseFixedEstimate locks the post-fix contract: every image
 // part costs ImageEstimateTokens regardless of payload size, URL length or

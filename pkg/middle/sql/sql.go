@@ -2,6 +2,7 @@ package sql
 
 import (
 	"context"
+	"sync"
 
 	"gorm.io/gorm"
 
@@ -26,10 +27,24 @@ var (
 
 type DefaultDB func() *gorm.DB
 
-var defaultDB DefaultDB
+var (
+	defaultDBMu sync.RWMutex
+	defaultDB   DefaultDB
+)
 
+// SetDefaultDB installs the process-wide default database resolver. Passing
+// nil clears it. It is safe to call concurrently with getDefaultDB.
 func SetDefaultDB(fn DefaultDB) {
+	defaultDBMu.Lock()
 	defaultDB = fn
+	defaultDBMu.Unlock()
+}
+
+// getDefaultDB returns the current default resolver, or nil if unset.
+func getDefaultDB() DefaultDB {
+	defaultDBMu.RLock()
+	defer defaultDBMu.RUnlock()
+	return defaultDB
 }
 
 type SqlTX struct{}
@@ -50,10 +65,11 @@ func (m SqlTX) Execute(ctx context.Context, fun func(ctx context.Context) error)
 			return DBKeyError
 		}
 	} else {
-		if defaultDB == nil {
+		resolve := getDefaultDB()
+		if resolve == nil {
 			return DefaultDBError
 		}
-		db = defaultDB()
+		db = resolve()
 	}
 
 	if db == nil {

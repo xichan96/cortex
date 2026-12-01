@@ -31,16 +31,3 @@ func RandomString(n int) string {
 	}
 	return string(b)
 }
-
-func EstimateTokens(text string) int {
-	asciiCount := 0
-	nonAsciiCount := 0
-	for _, r := range text {
-		if r < 128 {
-			asciiCount++
-		} else {
-			nonAsciiCount++
-		}
-	}
-	return (asciiCount / 4) + (nonAsciiCount * 2)
-}

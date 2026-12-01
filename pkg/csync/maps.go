@@ -20,10 +20,17 @@ func NewMap[K comparable, V any]() *Map[K, V] {
 	}
 }
 
-// NewMapFrom creates a new thread-safe map from an existing map.
+// NewMapFrom creates a new thread-safe map with a snapshot of an existing
+// map. The caller keeps ownership of its map: later writes on either side are
+// not visible to the other. A nil source yields an empty, writable map
+// (matching NewMap), rather than an unusable nil inner map.
 func NewMapFrom[K comparable, V any](m map[K]V) *Map[K, V] {
+	inner := make(map[K]V, len(m))
+	for k, v := range m {
+		inner[k] = v
+	}
 	return &Map[K, V]{
-		inner: m,
+		inner: inner,
 	}
 }
 

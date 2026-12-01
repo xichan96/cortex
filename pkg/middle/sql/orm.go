@@ -43,8 +43,8 @@ func (b *BaseOpr) DB(ctx context.Context) *gorm.DB {
 		if b.db != nil {
 			return b.db
 		}
-		if defaultDB != nil {
-			return defaultDB()
+		if resolve := getDefaultDB(); resolve != nil {
+			return resolve()
 		}
 		return nil
 	}
@@ -64,8 +64,8 @@ func (b *BaseOpr) Opr(ctx context.Context) *BaseOpr {
 }
 
 func (b *BaseOpr) NewDB() *gorm.DB {
-	if defaultDB != nil {
-		return defaultDB()
+	if resolve := getDefaultDB(); resolve != nil {
+		return resolve()
 	}
 	return nil
 }
