@@ -20,7 +20,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/charmbracelet/x/exp/slice"
 	"mvdan.cc/sh/moreinterp/coreutils"
 	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/interp"
@@ -275,10 +274,31 @@ func ArgumentsBlocker(cmd string, args []string, flags []string) BlockFunc {
 		}
 
 		argsMatch := slices.Equal(argParts[:len(args)], args)
-		flagsMatch := slice.IsSubset(flags, flagParts)
+		flagsMatch := isSubset(flags, flagParts)
 
 		return argsMatch && flagsMatch
 	}
+}
+
+// isSubset reports whether every element of a is present in b.
+//
+// The length pre-check preserves the historical semantics this package relied
+// on before the dependency was inlined: a longer a can never be a subset of b,
+// even when a contains duplicate values.
+func isSubset[T comparable](a, b []T) bool {
+	if len(a) > len(b) {
+		return false
+	}
+	set := make(map[T]struct{}, len(b))
+	for _, item := range b {
+		set[item] = struct{}{}
+	}
+	for _, item := range a {
+		if _, exists := set[item]; !exists {
+			return false
+		}
+	}
+	return true
 }
 
 func splitArgsFlags(parts []string) (args []string, flags []string) {
