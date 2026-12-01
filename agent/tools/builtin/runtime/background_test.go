@@ -2,10 +2,21 @@ package runtime
 
 import (
 	"context"
+	"runtime"
 	"testing"
 
 	"github.com/xichan96/cortex/pkg/shell"
 )
+
+// requireSleep skips tests whose long-running job uses the external sleep
+// utility, which is not part of the POSIX shell emulation and does not exist
+// on Windows.
+func requireSleep(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("sleep is not available on Windows")
+	}
+}
 
 func startBackground(t *testing.T, ctx context.Context, command string) string {
 	t.Helper()
@@ -33,6 +44,7 @@ func startBackground(t *testing.T, ctx context.Context, command string) string {
 // job_output/job_kill address the same manager. Before this, all three shared
 // one process-wide manager, leaking jobs across sessions.
 func TestBackgroundToolsUseContextManager(t *testing.T) {
+	requireSleep(t)
 	mgr := shell.NewBackgroundShellManager()
 	ctx := shell.WithBackgroundShellManager(context.Background(), mgr)
 	t.Cleanup(func() {
@@ -68,6 +80,7 @@ func TestBackgroundToolsUseContextManager(t *testing.T) {
 // TestBackgroundToolsIsolateSessions verifies job_output cannot see a shell
 // started by a different session (different manager on the context).
 func TestBackgroundToolsIsolateSessions(t *testing.T) {
+	requireSleep(t)
 	sessionA := shell.NewBackgroundShellManager()
 	sessionB := shell.NewBackgroundShellManager()
 	t.Cleanup(func() {
@@ -96,6 +109,7 @@ func TestBackgroundToolsIsolateSessions(t *testing.T) {
 // TestBackgroundToolsFallbackManager keeps the pre-existing behavior for tool
 // calls without a session context: they use the package-wide manager.
 func TestBackgroundToolsFallbackManager(t *testing.T) {
+	requireSleep(t)
 	shellID := startBackground(t, context.Background(), "sleep 30")
 	t.Cleanup(func() { _ = defaultBgManager.Kill(shellID) })
 

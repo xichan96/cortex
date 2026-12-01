@@ -388,7 +388,7 @@ func TestFileRoundTrip(t *testing.T) {
 	if info.Name != "a.txt" || info.Size != int64(len("content")) || info.IsDir {
 		t.Fatalf("Stat = %+v", info)
 	}
-	if info.Mode.Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode.Perm() != 0o600 {
 		t.Fatalf("Mode = %v, want 0600", info.Mode.Perm())
 	}
 	if info.ModTime.IsZero() {

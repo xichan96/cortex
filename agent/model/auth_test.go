@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"sync"
 	"testing"
@@ -311,7 +312,7 @@ func TestFileCredentialStoreRoundTrip(t *testing.T) {
 	}
 	if info, err := os.Stat(filepath.Dir(path)); err != nil {
 		t.Fatalf("stat dir: %v", err)
-	} else if info.Mode().Perm() != 0o700 {
+	} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 		t.Fatalf("dir mode = %o, want 700", info.Mode().Perm())
 	}
 
@@ -327,12 +328,12 @@ func TestFileCredentialStoreRoundTrip(t *testing.T) {
 	}
 	if info, err := os.Stat(path); err != nil {
 		t.Fatalf("stat file: %v", err)
-	} else if info.Mode().Perm() != 0o600 {
+	} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("file mode = %o, want 600", info.Mode().Perm())
 	}
 	if info, err := os.Stat(path + ".lock"); err != nil {
 		t.Fatalf("stat lock file: %v", err)
-	} else if info.Mode().Perm() != 0o600 {
+	} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("lock mode = %o, want 600", info.Mode().Perm())
 	}
 
@@ -403,7 +404,7 @@ func TestFileCredentialStoreValidationAndPermissions(t *testing.T) {
 	}
 	if info, err := os.Stat(path); err != nil {
 		t.Fatalf("stat: %v", err)
-	} else if info.Mode().Perm() != 0o600 {
+	} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode = %o, want 600", info.Mode().Perm())
 	}
 

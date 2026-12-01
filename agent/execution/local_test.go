@@ -191,7 +191,7 @@ func TestLocalBackendRejectsPathEscapes(t *testing.T) {
 	}
 
 	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
-		t.Fatalf("symlink: %v", err)
+		t.Skipf("symlinks unavailable: %v", err)
 	}
 	if _, _, err := b.ReadFile(ctx, "link/secret.txt", 0, 0); !errors.Is(err, ErrPathEscape) {
 		t.Fatalf("read via symlink: err = %v, want ErrPathEscape", err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -49,6 +50,9 @@ func TestLoadIndexMetadataOnly(t *testing.T) {
 }
 
 func TestLoadBodyAndCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("chmod 000 does not make a file unreadable on Windows")
+	}
 	root := t.TempDir()
 	path := writeFile(t, root, "pdf/SKILL.md", "---\nname: pdf\ndescription: PDF skill.\n---\n\nBody one.\n")
 	ix := loadTestIndex(t, root)

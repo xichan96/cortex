@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"runtime"
 	"testing"
 	"time"
 
@@ -198,6 +199,9 @@ func TestCommandTool_Execute_WithTimeoutFloat64(t *testing.T) {
 }
 
 func TestCommandTool_Execute_Timeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sleep is not available on Windows")
+	}
 	tool := NewCommandTool("")
 
 	input := map[string]interface{}{
@@ -253,7 +257,7 @@ func TestCommandTool_Execute_Stderr(t *testing.T) {
 	tool := NewCommandTool("")
 
 	input := map[string]interface{}{
-		"command": "sh -c 'echo error >&2'",
+		"command": "echo error >&2",
 	}
 
 	result, err := tool.Execute(context.Background(), input)

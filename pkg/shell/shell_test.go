@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -121,6 +122,9 @@ func TestArgumentsBlocker(t *testing.T) {
 
 // TestShellUnboundedDefault verifies the default shell has no output cap.
 func TestShellUnboundedDefault(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("seq is not available on Windows")
+	}
 	sh := NewShell(nil)
 	stdout, _, err := sh.Exec(context.Background(), "seq 1 50")
 	if err != nil {

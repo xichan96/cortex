@@ -119,15 +119,19 @@ func (s *runtimeStore) FailStaleStreamingBefore(context.Context, time.Time, []st
 }
 
 type fakeRuntime struct {
-	events chan *session.Event
-	sent   []sessionproto.AgentMessagePart
-	cancel bool
+	events    chan *session.Event
+	sent      []sessionproto.AgentMessagePart
+	cancel    bool
+	sendWG    sync.WaitGroup
+	closeOnce sync.Once
 }
 
 func (f *fakeRuntime) ID() string { return "r1" }
 func (f *fakeRuntime) Send(_ context.Context, parts []sessionproto.AgentMessagePart) (string, error) {
 	f.sent = parts
+	f.sendWG.Add(1)
 	go func() {
+		defer f.sendWG.Done()
 		f.events <- &session.Event{Type: session.EventTypeMessage, Content: "hi"}
 		f.events <- &session.Event{Type: session.EventTypeDone}
 	}()
@@ -135,7 +139,14 @@ func (f *fakeRuntime) Send(_ context.Context, parts []sessionproto.AgentMessageP
 }
 func (f *fakeRuntime) Cancel(context.Context) error  { f.cancel = true; return nil }
 func (f *fakeRuntime) Events() <-chan *session.Event { return f.events }
-func (f *fakeRuntime) Close(context.Context) error   { return nil }
+func (f *fakeRuntime) Close(context.Context) error {
+	// Mirror a real runtime: closing the runtime ends the event stream so the
+	// manager's pump goroutine can exit. Wait for in-flight Send emitters first
+	// so the close cannot race a goroutine that is still writing an event.
+	f.sendWG.Wait()
+	f.closeOnce.Do(func() { close(f.events) })
+	return nil
+}
 
 type fakeFactory struct{ rt *fakeRuntime }
 
@@ -204,12 +215,16 @@ func (e approvalSettingsExt) ApprovalSettings() (bool, string) {
 }
 
 type approvalRuntime struct {
-	events chan *session.Event
+	events    chan *session.Event
+	sendWG    sync.WaitGroup
+	closeOnce sync.Once
 }
 
 func (r *approvalRuntime) ID() string { return "approval" }
 func (r *approvalRuntime) Send(context.Context, []sessionproto.AgentMessagePart) (string, error) {
+	r.sendWG.Add(1)
 	go func() {
+		defer r.sendWG.Done()
 		r.events <- &session.Event{
 			Type: session.EventTypeApproval, ApprovalPending: true,
 			RequestID: "req-1", ToolCallID: "call-1", ToolName: "Write", Content: "{}",
@@ -220,7 +235,13 @@ func (r *approvalRuntime) Send(context.Context, []sessionproto.AgentMessagePart)
 }
 func (r *approvalRuntime) Cancel(context.Context) error  { return nil }
 func (r *approvalRuntime) Events() <-chan *session.Event { return r.events }
-func (r *approvalRuntime) Close(context.Context) error   { return nil }
+func (r *approvalRuntime) Close(context.Context) error {
+	// End the event stream like a real runtime so Manager's pump can exit; see
+	// fakeRuntime.Close.
+	r.sendWG.Wait()
+	r.closeOnce.Do(func() { close(r.events) })
+	return nil
+}
 
 type approvalFactory struct{ rt *approvalRuntime }
 

@@ -125,9 +125,11 @@ jobs:
             --new-from-rev=origin/main
             --timeout=5m
 
-  # The race/test job covers Linux only; this matrix proves the package tree
+  # The race/test job covers Linux only. This matrix proves the package tree
   # and both build-tag variants (_unix / !unix) compile on all supported
-  # platforms. Tests stay out of the matrix, so Windows needs no test handling.
+  # platforms, and runs the hermetic part of the suite under -short on macOS
+  # and Windows. Tests that need a POSIX shell, symlink privileges, or service
+  # binaries skip themselves there; the Linux job remains the full -race gate.
   platform-build:
     name: Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -152,6 +154,13 @@ jobs:
 
       - name: Build
         run: go build ./...
+
+      # Linux runs the full race suite in build-test; on the other platforms
+      # -short keeps the runtime bounded while still exercising every hermetic
+      # test (network/DB suites use httptest or deliberately closed ports).
+      - name: Test (short)
+        if: runner.os != 'Linux'
+        run: go test -short -count=1 -timeout=10m ./...
 
       # Compile both build-tag variants from one runner as well, so a
       # regression in any auth_lock/lock/proc implementation fails fast
