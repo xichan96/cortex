@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/xichan96/cortex/dino/sandbox"
+	"github.com/xichan96/cortex/pkg/sandbox"
 )
 
 func TestHostSandboxReadDir(t *testing.T) {
