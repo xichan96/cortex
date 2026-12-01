@@ -1069,6 +1069,119 @@ func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts 
 	}
 
 	agentConfig := types.NewAgentConfig()
+	systemPrompt, userID := f.buildSessionSystemPrompt(ctx, cfg, basePrompt, hasBasePrompt, sessionID)
+	compressTh := f.configureSessionAgent(agentConfig, systemPrompt, sessionID)
+
+	agent := engine.NewAgentEngine(f.llmProvider, agentConfig)
+	// The pipeline stamps every Call with this id so the approval broker can
+	// route requests (and session emitters) per conversation.
+	agent.SetSessionID(sessionID)
+	if f.toolPipeline != nil {
+		agent.SetToolPipeline(f.toolPipeline)
+	}
+	// 三段式前缀保留（P3.1）：SummaryGenerator 由构造方注入确定性压缩闭包，
+	// engine 自身不 import dino/chatstore（评审 BLOCKER B1）。P3.4 换 LLM 摘要
+	// 时只需替换此闭包，engine 侧接口（func(existingSummary, mid)) 不变（R3）。
+	//
+	// EnableLLMCompress 打开时再注入 LLMSummaryGenerator：三段式中间段改由
+	// LLM 生成结构化摘要，engine 侧缓存复用（同一前缀不重复调用），失败/超时
+	// 自动回退确定性 SummaryGenerator。摘要调用复用会话同一个 llmProvider，
+	// 独立 60s 上限，避免拖死本轮（不过期时以轮次 ctx 为准）。
+	if agentConfig.CompactionPrefix {
+		opts := &engine.CompactionOptions{
+			SummaryGenerator: func(existingSummary string, mid []types.Message) string {
+				return chatstore.DeterministicCompact(existingSummary, mid, chatstore.DefaultCompactConfig())
+			},
+		}
+		if f.config.Memory.EnableLLMCompress && f.llmProvider != nil {
+			adapter := chatstore.NewLLMSummaryAdapter(f.llmProvider)
+			opts.LLMSummaryGenerator = func(ctx context.Context, existingSummary string, mid []types.Message) (string, error) {
+				msgs := make([]chatstore.Message, 0, len(mid)+1)
+				if strings.TrimSpace(existingSummary) != "" {
+					msgs = append(msgs, chatstore.Message{
+						Role:    "system",
+						Content: "Previous Summary:\n" + existingSummary,
+					})
+				}
+				msgs = append(msgs, mid...)
+				sumCtx, cancel := context.WithTimeout(ctx, compactionSummaryTimeout)
+				defer cancel()
+				return adapter.GenerateSummary(sumCtx, msgs)
+			}
+		}
+		agent.SetCompactionOptions(opts)
+	}
+	if f.hooks != nil {
+		agent.SetHooks(ctx, f.hooks)
+	}
+
+	// context-trace（S3 接线）：Trace.Enabled 时构造 session recorder + 注入引擎
+	// + 订阅 session 编排事件。recorder 生命周期绑定 CloseSession/Shutdown。
+	// 失败降级为 Disabled（不阻断会话），详见 attachTraceRecorder。
+	traceRec := f.attachTraceRecorder(agent, sessionID)
+
+	wrappedTools := f.wrapSessionTools(ctx, sessionID, userID, toolPolicy, agent)
+	agent.AddTools(ctx, wrappedTools)
+
+	if err := f.configureSessionMemory(ctx, sessionID, agent, compressTh); err != nil {
+		return nil, err
+	}
+
+	var toolSchemas []map[string]interface{}
+	for _, t := range wrappedTools {
+		toolSchemas = append(toolSchemas, t.Schema())
+	}
+
+	plannerHelper := session.NewPlannerHelper(
+		f.config.PlannerMode.Enabled,
+		f.config.PlannerMode.PromptPlan,
+		f.config.PlannerMode.AutoApprove,
+		f.llmProvider,
+		toolSchemas,
+	)
+
+	// S4/B2（评审 RECOMMENDED-1 灰度开关）：WakeOnCompletion=true 才构造唤醒适配器。
+	// 默认 false → NoWakeSource（nil 行为，不动调度）。唯一动 Session.run 的一刀。
+	var wake session.WakeSource = session.NoWakeSource()
+	if f.config.Subagent.WakeOnCompletion {
+		if mb := f.sessionMailboxes[sessionID]; mb != nil {
+			wake = newSessionWakeSource(mb, f.config.Subagent.CompletionMaxRunes)
+			f.sessionWakes[sessionID] = wake.(*sessionWakeSource)
+		}
+	}
+
+	sess := session.NewSession(sessionID, agent, f, ctx, cfg, plannerHelper, f.budget, wake)
+	// 自动压缩（threshold/compact_after_turns）完成后把结果转成 session 事件，
+	// 宿主可以据此展示“上下文已压缩”提示；手动 CompactMemory 不走这里。
+	if agent != nil {
+		agent.SetCompactionObserver(func(reason string, result engine.CompactResult) {
+			sess.NotifyCompaction(reason, result)
+		})
+	}
+
+	// context-trace: orchestration events (planner/approval/question/subagent)
+	// flow to the recorder via the session observer (design §3.3).
+	// Uses the locally captured recorder: the map is guarded by traceMu (leaf),
+	// not by f.mu, so it must not be read directly under f.mu.
+	if traceRec != nil {
+		sess.Subscribe(session.ObserverFunc(func(ev *session.Event) {
+			if ev == nil {
+				return
+			}
+			traceRec.Record(hooks.TraceEvent{Type: dinoTrace.EventOrchestration, Payload: ev})
+		}))
+	}
+
+	f.registerSession(sess, sessionID)
+
+	sess.Start()
+
+	return sess, nil
+}
+
+// buildSessionSystemPrompt composes the session system prompt and resolves the
+// user id used by long-term memory tools and the L1 prompt layer.
+func (f *dinoFactory) buildSessionSystemPrompt(ctx context.Context, cfg *session.Config, basePrompt string, hasBasePrompt bool, sessionID string) (string, string) {
 	// 会话级追加提示词（WithExtraSystemPrompt）在 composeSystemPrompt 中处理：
 	// 顺序为 SYSTEM/APPEND → context 文件 → 会话额外要求。技能索引只含元数据，
 	// 由 SystemPromptProvider 在每次 LLM 请求时追加在末尾（见
@@ -1105,6 +1218,12 @@ func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts 
 			systemPrompt += "\n\n" + l1
 		}
 	}
+	return systemPrompt, userID
+}
+
+// configureSessionAgent copies factory settings onto the agent config and
+// returns the memory compression threshold derived from config.
+func (f *dinoFactory) configureSessionAgent(agentConfig *types.AgentConfig, systemPrompt, sessionID string) int {
 	// 技能索引：仅 name/description/location + 约束元数据；正文由 "skill" 工具
 	// 按需读取。Provider 在每次请求时重新渲染，目录变更不需要重建会话。
 	agentConfig.SystemMessage = systemPrompt
@@ -1171,89 +1290,150 @@ func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts 
 	}
 	agentConfig.EnableMemoryCompress = f.config.Memory.EnableCompress
 	agentConfig.MemoryCompressThreshold = compressTh
+	return compressTh
+}
 
-	agent := engine.NewAgentEngine(f.llmProvider, agentConfig)
-	// The pipeline stamps every Call with this id so the approval broker can
-	// route requests (and session emitters) per conversation.
-	agent.SetSessionID(sessionID)
-	if f.toolPipeline != nil {
-		agent.SetToolPipeline(f.toolPipeline)
+// attachTraceRecorder builds and installs the session trace recorder when
+// tracing is enabled, returning it for orchestration-event subscription. A
+// recorder failure (unwritable disk) is logged and tracing is disabled instead
+// of blocking session creation.
+//
+// Lock boundary: the caller holds f.mu, so this must not touch it; session
+// tracers are guarded by the leaf traceMu.
+func (f *dinoFactory) attachTraceRecorder(agent *engine.AgentEngine, sessionID string) hooks.Tracer {
+	if !f.config.Trace.Enabled {
+		return nil
 	}
-	// 三段式前缀保留（P3.1）：SummaryGenerator 由构造方注入确定性压缩闭包，
-	// engine 自身不 import dino/chatstore（评审 BLOCKER B1）。P3.4 换 LLM 摘要
-	// 时只需替换此闭包，engine 侧接口（func(existingSummary, mid)) 不变（R3）。
-	//
-	// EnableLLMCompress 打开时再注入 LLMSummaryGenerator：三段式中间段改由
-	// LLM 生成结构化摘要，engine 侧缓存复用（同一前缀不重复调用），失败/超时
-	// 自动回退确定性 SummaryGenerator。摘要调用复用会话同一个 llmProvider，
-	// 独立 60s 上限，避免拖死本轮（不过期时以轮次 ctx 为准）。
-	if agentConfig.CompactionPrefix {
-		opts := &engine.CompactionOptions{
-			SummaryGenerator: func(existingSummary string, mid []types.Message) string {
-				return chatstore.DeterministicCompact(existingSummary, mid, chatstore.DefaultCompactConfig())
-			},
-		}
-		if f.config.Memory.EnableLLMCompress && f.llmProvider != nil {
-			adapter := chatstore.NewLLMSummaryAdapter(f.llmProvider)
-			opts.LLMSummaryGenerator = func(ctx context.Context, existingSummary string, mid []types.Message) (string, error) {
-				msgs := make([]chatstore.Message, 0, len(mid)+1)
-				if strings.TrimSpace(existingSummary) != "" {
-					msgs = append(msgs, chatstore.Message{
-						Role:    "system",
-						Content: "Previous Summary:\n" + existingSummary,
-					})
-				}
-				msgs = append(msgs, mid...)
-				sumCtx, cancel := context.WithTimeout(ctx, compactionSummaryTimeout)
-				defer cancel()
-				return adapter.GenerateSummary(sumCtx, msgs)
-			}
-		}
-		agent.SetCompactionOptions(opts)
+	traceCfg := dinoTrace.DefaultConfig()
+	traceCfg.Dir = f.config.Trace.Dir
+	if traceCfg.Dir == "" {
+		traceCfg.Dir = defaultTraceDir(f.config)
 	}
-	if f.hooks != nil {
-		agent.SetHooks(ctx, f.hooks)
+	traceCfg.QueueSize = f.config.Trace.QueueSize
+	if f.config.Trace.FlushIntervalMs > 0 {
+		traceCfg.FlushInterval = time.Duration(f.config.Trace.FlushIntervalMs) * time.Millisecond
+	}
+	traceCfg.CaptureFullMessages = f.config.Trace.CaptureFullMessages
+	traceCfg.CaptureFullToolOutput = f.config.Trace.CaptureFullToolOutput
+	traceCfg.CaptureChunks = f.config.Trace.CaptureChunks
+
+	rec, err := dinoTrace.NewRecorder(traceCfg.Dir, sessionID, traceCfg)
+	if err != nil {
+		logger.Warn("[DinoFactory] Trace enabled but recorder failed; disabling", slog.String("error", err.Error()))
+		return nil
 	}
 
-	// context-trace（S3 接线）：Trace.Enabled 时构造 session recorder + 注入引擎
-	// + 订阅 session 编排事件。recorder 生命周期绑定 CloseSession/Shutdown。
-	// NewRecorder 失败（磁盘不可写）→ 记日志 + 降级为 Disabled（不阻断会话）。
-	//
-	// 锁边界：CreateSession 全程持有 f.mu，所以这里绝不能再取 f.mu 写 map；
-	// sessionTracers 由叶子锁 traceMu 保护。traceRec 同时留在本地变量里，
-	// 供后面订阅编排事件时使用（不再回读 map）。
-	var traceRec hooks.Tracer
-	if f.config.Trace.Enabled {
-		traceCfg := dinoTrace.DefaultConfig()
-		traceCfg.Dir = f.config.Trace.Dir
-		if traceCfg.Dir == "" {
-			traceCfg.Dir = defaultTraceDir(f.config)
-		}
-		traceCfg.QueueSize = f.config.Trace.QueueSize
-		if f.config.Trace.FlushIntervalMs > 0 {
-			traceCfg.FlushInterval = time.Duration(f.config.Trace.FlushIntervalMs) * time.Millisecond
-		}
-		traceCfg.CaptureFullMessages = f.config.Trace.CaptureFullMessages
-		traceCfg.CaptureFullToolOutput = f.config.Trace.CaptureFullToolOutput
-		traceCfg.CaptureChunks = f.config.Trace.CaptureChunks
+	agent.SetTracer(rec)
+	f.traceMu.Lock()
+	f.sessionTracers[sessionID] = rec
+	f.traceMu.Unlock()
+	// context-trace（评审 B3）：同步给 subagent manager，子代理事件落父 session trace。
+	if f.subagentManager != nil {
+		f.subagentManager.SetSessionTracer(sessionID, rec)
+	}
+	logger.Info("[DinoFactory] Trace recorder enabled", slog.String("session_id", sessionID), slog.String("dir", traceCfg.Dir))
+	return rec
+}
 
-		rec, err := dinoTrace.NewRecorder(traceCfg.Dir, sessionID, traceCfg)
+// configureSessionMemory installs the transcript source-of-truth or chatstore
+// memory provider on the engine. It returns an error only for the
+// source-of-truth path: silently falling back to chatstore there would violate
+// the single-writer contract.
+//
+// Lock boundary: the caller holds f.mu.
+func (f *dinoFactory) configureSessionMemory(ctx context.Context, sessionID string, agent *engine.AgentEngine, compressTh int) error {
+	// P7-A：transcript source-of-truth（灰度）。开启时 JSONL 是会话唯一的记忆
+	// 真相源：写入直接 append，读取用 BuildContext 重建；不构造 chatstore，也
+	// 不启动 live mirror（同一文件只允许一个写者）。WithMemoryProvider 注入的
+	// provider 在该模式下不参与（单源优先）。打开失败显式返回错误而不是静默
+	// 回退，避免“声称 SoT 却在读 chatstore”。
+	if f.config.Transcript.SourceOfTruth {
+		src, srcErr := newTranscriptMemoryProvider(
+			f.transcriptDir(), sessionID, f.config.WorkspaceRoot,
+			f.config.Memory.MaxHistoryMessages,
+		)
+		if srcErr != nil {
+			return fmt.Errorf("transcript source of truth: %w", srcErr)
+		}
+		if regErr := f.registerTranscriptSource(sessionID, src); regErr != nil {
+			_ = src.Close()
+			return regErr
+		}
+		agent.SetMemory(ctx, &memoryAdapter{direct: src})
+		logger.Info("[DinoFactory] Transcript source of truth enabled",
+			slog.String("session_id", sessionID),
+			slog.String("path", src.Path()))
+		return nil
+	}
+	if f.memoryProvider == nil && f.config.Memory.MaxHistoryMessages <= 0 && !f.config.Memory.EnableCompress {
+		return nil
+	}
+
+	memConfig := &chatstore.Config{
+		MaxHistoryMessages:      f.config.Memory.MaxHistoryMessages,
+		EnableMemoryCompress:    f.config.Memory.EnableCompress,
+		MemoryCompressThreshold: compressTh,
+		KeepRecentCount:         f.config.Memory.KeepRecentCount,
+		PersistDirectory:        f.config.Memory.PersistDirectory,
+		SQLiteFile:              f.config.Memory.PersistFileName,
+	}
+
+	// 评审 B2/§5.3：EnableLLMCompress 时压缩统一由 Hybrid/engine 驱动，关底层
+	// provider 的自触发（InMemory.compressAsync / SQLite.compressAsync），避免
+	// DeterministicCompact 与 Hybrid.Compress 竞争写 metadata/删行。
+	// 注意 memConfig 是共享指针：Hybrid.AddMessage 的自触发同样被关闭 → 压缩只走
+	// engine 路径（A5 选项二，评审 R4）。
+	if f.config.Memory.EnableLLMCompress {
+		memConfig.EnableMemoryCompress = false
+	}
+
+	var memProvider chatstore.Provider
+	var err error
+
+	if f.memoryProvider != nil {
+		// WithMemoryProvider 注入：跳过 NewSQLite/NewInMemory 构造，
+		// Memory.Type / Memory.PersistEnabled 对该 factory 失效。
+		memProvider = f.memoryProvider
+		logger.Info("[DinoFactory] Using injected memory provider", slog.String("session_id", sessionID))
+	} else if f.config.Memory.Type == "sqlite" || f.config.Memory.PersistEnabled {
+		memProvider, err = chatstore.NewSQLite(sessionID, memConfig)
 		if err != nil {
-			logger.Warn("[DinoFactory] Trace enabled but recorder failed; disabling", slog.String("error", err.Error()))
+			logger.Warn("[DinoFactory] Failed to create SQLite memory, falling back to in-memory", slog.String("error", err.Error()))
+			memProvider = chatstore.NewInMemory(sessionID, memConfig)
 		} else {
-			agent.SetTracer(rec)
-			traceRec = rec
-			f.traceMu.Lock()
-			f.sessionTracers[sessionID] = rec
-			f.traceMu.Unlock()
-			// context-trace（评审 B3）：同步给 subagent manager，子代理事件落父 session trace。
-			if f.subagentManager != nil {
-				f.subagentManager.SetSessionTracer(sessionID, rec)
-			}
-			logger.Info("[DinoFactory] Trace recorder enabled", slog.String("session_id", sessionID), slog.String("dir", traceCfg.Dir))
+			logger.Info("[DinoFactory] SQLite memory enabled", slog.String("session_id", sessionID))
 		}
+	} else {
+		memProvider = chatstore.NewInMemory(sessionID, memConfig)
 	}
 
+	if f.config.Memory.EnableLLMCompress {
+		var lsm chatstore.LLMProvider
+		if f.llmProvider != nil {
+			lsm = chatstore.NewLLMSummaryAdapter(f.llmProvider)
+		}
+		memProvider = chatstore.NewHybrid(sessionID, memProvider, lsm, memConfig)
+		logger.Info("[DinoFactory] Hybrid memory wrapper enabled",
+			slog.String("session_id", sessionID),
+			slog.Bool("llm_summary", lsm != nil))
+	}
+
+	agent.SetMemory(ctx, &memoryAdapter{provider: memProvider})
+	logger.Info("[DinoFactory] Memory enabled",
+		slog.String("session_id", sessionID),
+		slog.Int("max_history", f.config.Memory.MaxHistoryMessages),
+		slog.String("type", f.config.Memory.Type))
+	return nil
+}
+
+// wrapSessionTools builds the model-visible tool list for a session: visible
+// tools, long-term memory tools, host session tools, subagent tools and
+// tool_search, each wrapped with the session's permission/approval/limiter
+// chain. Deferred tools are pre-wrapped into the session cache but not
+// registered until tool_search discovers them.
+//
+// Lock boundary: the caller holds f.mu; only the leaf discoverMu is taken here.
+func (f *dinoFactory) wrapSessionTools(ctx context.Context, sessionID, userID string, toolPolicy *SessionToolPolicy, agent *engine.AgentEngine) []types.Tool {
 	// E1：注册与模型可见性解耦。初始工具列表只取 Direct 工具；Deferred 工具
 	// 预包装入 session 级缓存，靠 tool_search 发现后注入（E2）。GetAll() 保持
 	// 原语义（全部工具）供 subagent 分发/调试。
@@ -1400,131 +1580,16 @@ func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts 
 		}
 	}
 
-	agent.AddTools(ctx, wrappedTools)
+	return wrappedTools
+}
 
-	// P7-A：transcript source-of-truth（灰度）。开启时 JSONL 是会话唯一的记忆
-	// 真相源：写入直接 append，读取用 BuildContext 重建；不构造 chatstore，也
-	// 不启动 live mirror（同一文件只允许一个写者）。WithMemoryProvider 注入的
-	// provider 在该模式下不参与（单源优先）。打开失败显式返回错误而不是静默
-	// 回退，避免“声称 SoT 却在读 chatstore”。
-	if f.config.Transcript.SourceOfTruth {
-		src, srcErr := newTranscriptMemoryProvider(
-			f.transcriptDir(), sessionID, f.config.WorkspaceRoot,
-			f.config.Memory.MaxHistoryMessages,
-		)
-		if srcErr != nil {
-			return nil, fmt.Errorf("transcript source of truth: %w", srcErr)
-		}
-		if regErr := f.registerTranscriptSource(sessionID, src); regErr != nil {
-			_ = src.Close()
-			return nil, regErr
-		}
-		agent.SetMemory(ctx, &memoryAdapter{direct: src})
-		logger.Info("[DinoFactory] Transcript source of truth enabled",
-			slog.String("session_id", sessionID),
-			slog.String("path", src.Path()))
-	} else if f.memoryProvider != nil || f.config.Memory.MaxHistoryMessages > 0 || f.config.Memory.EnableCompress {
-		memConfig := &chatstore.Config{
-			MaxHistoryMessages:      f.config.Memory.MaxHistoryMessages,
-			EnableMemoryCompress:    f.config.Memory.EnableCompress,
-			MemoryCompressThreshold: compressTh,
-			KeepRecentCount:         f.config.Memory.KeepRecentCount,
-			PersistDirectory:        f.config.Memory.PersistDirectory,
-			SQLiteFile:              f.config.Memory.PersistFileName,
-		}
-
-		// 评审 B2/§5.3：EnableLLMCompress 时压缩统一由 Hybrid/engine 驱动，关底层
-		// provider 的自触发（InMemory.compressAsync / SQLite.compressAsync），避免
-		// DeterministicCompact 与 Hybrid.Compress 竞争写 metadata/删行。
-		// 注意 memConfig 是共享指针：Hybrid.AddMessage 的自触发同样被关闭 → 压缩只走
-		// engine 路径（A5 选项二，评审 R4）。
-		if f.config.Memory.EnableLLMCompress {
-			memConfig.EnableMemoryCompress = false
-		}
-
-		var memProvider chatstore.Provider
-		var err error
-
-		if f.memoryProvider != nil {
-			// WithMemoryProvider 注入：跳过 NewSQLite/NewInMemory 构造，
-			// Memory.Type / Memory.PersistEnabled 对该 factory 失效。
-			memProvider = f.memoryProvider
-			logger.Info("[DinoFactory] Using injected memory provider", slog.String("session_id", sessionID))
-		} else if f.config.Memory.Type == "sqlite" || f.config.Memory.PersistEnabled {
-			memProvider, err = chatstore.NewSQLite(sessionID, memConfig)
-			if err != nil {
-				logger.Warn("[DinoFactory] Failed to create SQLite memory, falling back to in-memory", slog.String("error", err.Error()))
-				memProvider = chatstore.NewInMemory(sessionID, memConfig)
-			} else {
-				logger.Info("[DinoFactory] SQLite memory enabled", slog.String("session_id", sessionID))
-			}
-		} else {
-			memProvider = chatstore.NewInMemory(sessionID, memConfig)
-		}
-
-		if f.config.Memory.EnableLLMCompress {
-			var lsm chatstore.LLMProvider
-			if f.llmProvider != nil {
-				lsm = chatstore.NewLLMSummaryAdapter(f.llmProvider)
-			}
-			memProvider = chatstore.NewHybrid(sessionID, memProvider, lsm, memConfig)
-			logger.Info("[DinoFactory] Hybrid memory wrapper enabled",
-				slog.String("session_id", sessionID),
-				slog.Bool("llm_summary", lsm != nil))
-		}
-
-		agent.SetMemory(ctx, &memoryAdapter{provider: memProvider})
-		logger.Info("[DinoFactory] Memory enabled",
-			slog.String("session_id", sessionID),
-			slog.Int("max_history", f.config.Memory.MaxHistoryMessages),
-			slog.String("type", f.config.Memory.Type))
-	}
-
-	var toolSchemas []map[string]interface{}
-	for _, t := range wrappedTools {
-		toolSchemas = append(toolSchemas, t.Schema())
-	}
-
-	plannerHelper := session.NewPlannerHelper(
-		f.config.PlannerMode.Enabled,
-		f.config.PlannerMode.PromptPlan,
-		f.config.PlannerMode.AutoApprove,
-		f.llmProvider,
-		toolSchemas,
-	)
-
-	// S4/B2（评审 RECOMMENDED-1 灰度开关）：WakeOnCompletion=true 才构造唤醒适配器。
-	// 默认 false → NoWakeSource（nil 行为，不动调度）。唯一动 Session.run 的一刀。
-	var wake session.WakeSource = session.NoWakeSource()
-	if f.config.Subagent.WakeOnCompletion {
-		if mb := f.sessionMailboxes[sessionID]; mb != nil {
-			wake = newSessionWakeSource(mb, f.config.Subagent.CompletionMaxRunes)
-			f.sessionWakes[sessionID] = wake.(*sessionWakeSource)
-		}
-	}
-
-	sess := session.NewSession(sessionID, agent, f, ctx, cfg, plannerHelper, f.budget, wake)
-	// 自动压缩（threshold/compact_after_turns）完成后把结果转成 session 事件，
-	// 宿主可以据此展示“上下文已压缩”提示；手动 CompactMemory 不走这里。
-	if agent != nil {
-		agent.SetCompactionObserver(func(reason string, result engine.CompactResult) {
-			sess.NotifyCompaction(reason, result)
-		})
-	}
-
-	// context-trace: orchestration events (planner/approval/question/subagent)
-	// flow to the recorder via the session observer (design §3.3).
-	// Uses the locally captured recorder: the map is guarded by traceMu (leaf),
-	// not by f.mu, so it must not be read directly under f.mu.
-	if traceRec != nil {
-		sess.Subscribe(session.ObserverFunc(func(ev *session.Event) {
-			if ev == nil {
-				return
-			}
-			traceRec.Record(hooks.TraceEvent{Type: dinoTrace.EventOrchestration, Payload: ev})
-		}))
-	}
-
+// registerSession records the session and wires the pre-start observers:
+// extension events, approval emission, and live transcript mirroring. All
+// observers must be attached before Session.Start so they cannot miss the
+// session_start event or the first turn's completion.
+//
+// Lock boundary: the caller holds f.mu.
+func (f *dinoFactory) registerSession(sess *session.Session, sessionID string) {
 	f.sessions[sessionID] = sess
 
 	// P6-C：in-process extension 事件桥。订阅须在 Start 之前完成，session_start
@@ -1545,10 +1610,6 @@ func (f *dinoFactory) CreateSession(ctx context.Context, sessionID string, opts 
 	if !f.config.Transcript.SourceOfTruth {
 		f.startLiveTranscript(sess, sessionID)
 	}
-
-	sess.Start()
-
-	return sess, nil
 }
 
 // defaultTraceDir returns the default trace output directory: the chatstore
