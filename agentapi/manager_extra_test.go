@@ -10,8 +10,8 @@ import (
 
 	"github.com/xichan96/cortex/agent/task"
 	"github.com/xichan96/cortex/agent/types"
-	"github.com/xichan96/cortex/dino/session"
-	sessionproto "github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/session"
+	"github.com/xichan96/cortex/session/proto"
 )
 
 // bareRuntime is a minimal SessionRuntime whose Send emits no events, so the

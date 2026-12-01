@@ -6,7 +6,7 @@ import (
 	"time"
 
 	cortextypes "github.com/xichan96/cortex/agent/types"
-	"github.com/xichan96/cortex/dino/session"
+	"github.com/xichan96/cortex/session"
 )
 
 // DefaultAutoCompactThresholdTokens is the token threshold used when the host

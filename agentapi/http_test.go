@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/session/proto"
 )
 
 type fakeStore struct {

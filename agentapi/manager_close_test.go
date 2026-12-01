@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/xichan96/cortex/dino/session"
-	"github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/session"
+	"github.com/xichan96/cortex/session/proto"
 )
 
 // blockingUsageStore blocks UpdateUsage until its context is done, recording

@@ -13,22 +13,22 @@ import (
 
 	cortextypes "github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/agentapi"
-	cortexsession "github.com/xichan96/cortex/dino/session"
-	sessionproto "github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/session"
+	"github.com/xichan96/cortex/session/proto"
 )
 
-// Session is the subset of *cortexsession.Session the runtime needs. Keeping
+// Session is the subset of *session.Session the runtime needs. Keeping
 // it as an interface lets hosts (and tests) supply their own session.
 type Session interface {
 	Input() chan<- interface{}
 	CancelCurrentTurn()
-	Output() <-chan *cortexsession.Event
+	Output() <-chan *session.Event
 	Close()
 	Context() context.Context
 	GetMemory() cortextypes.MemoryProvider
-	Compact(ctx context.Context) (*cortexsession.CompactResult, error)
-	CompactWithInstructions(ctx context.Context, instructions string) (*cortexsession.CompactResult, error)
-	NotifyCompaction(reason string, result cortexsession.CompactResult)
+	Compact(ctx context.Context) (*session.CompactResult, error)
+	CompactWithInstructions(ctx context.Context, instructions string) (*session.CompactResult, error)
+	NotifyCompaction(reason string, result session.CompactResult)
 	AnswerQuestionWithData(id string, answers map[string][]string) error
 }
 
@@ -103,7 +103,7 @@ func (r *runtime) Cancel(context.Context) error {
 	return nil
 }
 
-func (r *runtime) Events() <-chan *cortexsession.Event { return r.sess.Output() }
+func (r *runtime) Events() <-chan *session.Event { return r.sess.Output() }
 
 func (r *runtime) Close(context.Context) error {
 	if r.closed != nil {
@@ -123,7 +123,7 @@ func (r *runtime) AutoCompact(context.Context) error {
 }
 
 // Compact implements agentapi.CompactRuntime for the manual /compact path.
-func (r *runtime) Compact(_ context.Context, instructions string) (*cortexsession.CompactResult, error) {
+func (r *runtime) Compact(_ context.Context, instructions string) (*session.CompactResult, error) {
 	result, err := r.sess.CompactWithInstructions(r.sess.Context(), instructions)
 	if err != nil {
 		return nil, err

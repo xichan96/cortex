@@ -7,8 +7,8 @@ import (
 
 	cortextypes "github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/agentapi"
-	cortexsession "github.com/xichan96/cortex/dino/session"
-	sessionproto "github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/session"
+	"github.com/xichan96/cortex/session/proto"
 )
 
 type fakeMemory struct{ cleared bool }
@@ -32,11 +32,11 @@ func (m *fakeMemory) CompressMemory(context.Context, cortextypes.LLMProvider, in
 
 type fakeSession struct {
 	input     chan interface{}
-	output    chan *cortexsession.Event
+	output    chan *session.Event
 	memory    *fakeMemory
 	canceled  bool
 	closed    bool
-	compact   *cortexsession.CompactResult
+	compact   *session.CompactResult
 	notified  string
 	question  string
 	answers   map[string][]string
@@ -46,24 +46,24 @@ type fakeSession struct {
 func newFakeSession() *fakeSession {
 	return &fakeSession{
 		input:  make(chan interface{}, 1),
-		output: make(chan *cortexsession.Event),
+		output: make(chan *session.Event),
 		memory: &fakeMemory{},
 	}
 }
 
 func (s *fakeSession) Input() chan<- interface{}             { return s.input }
 func (s *fakeSession) CancelCurrentTurn()                    { s.canceled = true }
-func (s *fakeSession) Output() <-chan *cortexsession.Event   { return s.output }
+func (s *fakeSession) Output() <-chan *session.Event         { return s.output }
 func (s *fakeSession) Close()                                { s.closed = true; s.closeHook = append(s.closeHook, "session") }
 func (s *fakeSession) Context() context.Context              { return context.Background() }
 func (s *fakeSession) GetMemory() cortextypes.MemoryProvider { return s.memory }
-func (s *fakeSession) Compact(context.Context) (*cortexsession.CompactResult, error) {
+func (s *fakeSession) Compact(context.Context) (*session.CompactResult, error) {
 	return s.compact, nil
 }
-func (s *fakeSession) CompactWithInstructions(context.Context, string) (*cortexsession.CompactResult, error) {
+func (s *fakeSession) CompactWithInstructions(context.Context, string) (*session.CompactResult, error) {
 	return s.compact, nil
 }
-func (s *fakeSession) NotifyCompaction(reason string, _ cortexsession.CompactResult) {
+func (s *fakeSession) NotifyCompaction(reason string, _ session.CompactResult) {
 	s.notified = reason
 }
 func (s *fakeSession) AnswerQuestionWithData(id string, answers map[string][]string) error {
@@ -182,7 +182,7 @@ func TestApprovalQuestionAndCompact(t *testing.T) {
 		t.Fatalf("question not forwarded: %+v %+v", sess.question, sess.answers)
 	}
 
-	sess.compact = &cortexsession.CompactResult{Compacted: 2, SummaryLen: 10}
+	sess.compact = &session.CompactResult{Compacted: 2, SummaryLen: 10}
 	if _, err := rt.(agentapi.CompactRuntime).Compact(context.Background(), "summarize"); err != nil {
 		t.Fatalf("Compact: %v", err)
 	}

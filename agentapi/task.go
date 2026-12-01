@@ -10,7 +10,7 @@ import (
 
 	"github.com/xichan96/cortex/agent/task"
 	"github.com/xichan96/cortex/agent/types"
-	sessionproto "github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/session/proto"
 )
 
 // ErrUnsupportedTaskPart is returned when a task message part cannot be

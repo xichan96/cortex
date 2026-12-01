@@ -13,7 +13,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/xichan96/cortex/dino/trace"
+	"github.com/xichan96/cortex/session/trace"
 )
 
 func main() {

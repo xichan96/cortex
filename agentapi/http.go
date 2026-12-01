@@ -14,8 +14,8 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/xichan96/cortex/dino/session/proto"
-	"github.com/xichan96/cortex/dino/session/transport"
+	"github.com/xichan96/cortex/session/proto"
+	"github.com/xichan96/cortex/session/transport"
 )
 
 // Handler is the reusable HTTP surface. It is safe to mount under a host's

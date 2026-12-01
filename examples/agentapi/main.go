@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/xichan96/cortex/agentapi"
-	"github.com/xichan96/cortex/dino/session"
-	proto "github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/session"
+	proto "github.com/xichan96/cortex/session/proto"
 )
 
 func main() {

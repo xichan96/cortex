@@ -8,8 +8,8 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/xichan96/cortex/agent/types"
-	cortexsession "github.com/xichan96/cortex/dino/session"
-	"github.com/xichan96/cortex/dino/session/proto"
+	"github.com/xichan96/cortex/session"
+	"github.com/xichan96/cortex/session/proto"
 )
 
 // Authorizer resolves the caller identity from an HTTP request. Hosts with
@@ -48,7 +48,7 @@ type SessionRuntime interface {
 	ID() string
 	Send(ctx context.Context, parts []sessionproto.AgentMessagePart) (clientMsgID string, err error)
 	Cancel(ctx context.Context) error
-	Events() <-chan *cortexsession.Event
+	Events() <-chan *session.Event
 	Close(ctx context.Context) error
 }
 
