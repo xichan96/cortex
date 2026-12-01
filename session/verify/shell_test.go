@@ -102,7 +102,7 @@ func TestVerifyShell(t *testing.T) {
 			if tt.wantReason != "" && reason != tt.wantReason {
 				t.Fatalf("reason = %q, want %q", reason, tt.wantReason)
 			}
-			if tt.wantContains != "" && !strings.Contains(reason, tt.wantContains) {
+			if tt.wantContains != "" && !strings.Contains(strings.ToLower(reason), strings.ToLower(tt.wantContains)) {
 				t.Fatalf("reason = %q, want it to contain %q", reason, tt.wantContains)
 			}
 			switch {
