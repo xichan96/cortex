@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	agentproviders "github.com/xichan96/cortex/agent/providers"
+	agentproviders "github.com/xichan96/cortex/agent/memory/providers"
 	agenttypes "github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/pkg/logger"
 	"github.com/xichan96/cortex/session/statedir"

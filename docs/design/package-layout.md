@@ -11,8 +11,8 @@
 > sandbox 核心已下沉到 `pkg/sandbox`；`agent/task`、`agent/conversation`、
 > `agent/subagent` 已通过窄接口/适配器完成依赖倒置；队列优先级、eventbus
 > panic、后台 shell/异步压缩生命周期、errors/token/logger/sql 加固均已完成。
-> 仍未完成：`agent/engine` 等热点拆分、`agent/providers` 改名、`agent/runtime`
-> 去留。
+> 仍未完成：`agent/engine` 等热点拆分、`agent/runtime` 去留；`agent/providers`
+> 已并入 `agent/memory/providers`（一次性 import 替换，旧路径已删除）。
 >
 > 2026-12-02 P2 完成：`session/proto` 拆出 `session/store` 与
 > `session/transport`（proto 非测试文件 12 → 10）；`agent/engine` 拆出
@@ -51,7 +51,8 @@ cortex/
     engine/                 agent loop、消息、工具调度、压缩、重试、review
     runtime/                独立 session runtime + JSONL RPC（实验性）
     model/                  LLM provider/model registry
-    providers/              记忆 provider（sqlite/mysql/redis/mongo）
+    memory/                 记忆契约、provider 注册与 store
+      providers/            记忆 provider（sqlite/mysql/redis/mongo）
     tools/                  内置工具 + schema/parser/param/prompt
     pipeline/               工具调用流水线 + spill
     policy/                 命令/路径/权限策略
@@ -111,7 +112,7 @@ agent/
   engine/                   # agent loop、tool dispatch、compaction
   model/                    # LLM provider/model registry（建议后续改名 llm/）
   memory/
-    providers/              # 原 agent/providers
+    providers/              # 记忆 provider（sqlite/mysql/redis/mongo）
     recall/                 # 召回算法（从 Dojo 下沉）
   tools/
     builtin/                # Read/Write/Bash/Glob/Grep/skill/question...
@@ -155,8 +156,8 @@ agent/
   实验实现，与 `session/session`、`agentapi` 职责重叠。目标：
   - 若仍需 standalone CLI：移到 `examples/` 或 `cmd/` 的外部示例；
   - 若只是历史代码：删除。
-- `agent/providers` 建议并入 `agent/memory/providers`，避免和
-  `agent/model/providers` 混淆（一个是记忆，一个是 LLM）。
+- `agent/providers` 已并入 `agent/memory/providers`（v1.75 一次性 import
+  替换），避免和 `agent/model/providers` 混淆（一个是记忆，一个是 LLM）。
 - `agent/extensions/scheduler` 是轻量调度适配，保留在 extensions；不要和
   `session/task` 混用。
 
@@ -265,7 +266,6 @@ go list -deps ./pkg/...   | grep 'cortex/agent/'      # 必须为空
 | 现状 | 问题 | 目标 |
 |---|---|---|
 | `agent/runtime` | 与 `session/session`、`agentapi` 重叠，Dojo 未使用 | 移到 examples 或删除 |
-| `agent/providers` | 名字像 LLM provider，实际是记忆 | 并入 `agent/memory/providers` |
 | `agent/tools` vs `session/tools` | 内置工具与会话包装混看 | 文档标注：L2 工具进 agent/tools，session 包装进 session/tools |
 | `agent/extensions/scheduler` | 与 `session/task` 概念接近 | 只保留调度适配，不承载任务执行 |
 | `agent/transcript` | 与 `agent/conversation/export` 有重叠 | transcript 管记录，conversation 管产品导出 |
@@ -319,7 +319,7 @@ go list -deps ./pkg/...   | grep 'cortex/agent/'      # 必须为空
 1. ✅ **文档与依赖规则先落地**（本文件）。
 2. ✅ **把 Dojo 仍在用的机制包补齐**：`subagent/`、`task/`、`context/`、`memory/`。
 3. ⏳ **删/移 `agent/runtime`**：确认是否还有 standalone 使用方。
-4. ⏳ **重命名 `agent/providers` → `agent/memory/providers`**（一次性 import 替换）。
+4. ✅ **重命名 `agent/providers` → `agent/memory/providers`**（一次性 import 替换，旧路径已删除）。
 5. ⏳ **`agent/transcript` 与 `agent/conversation` 划界**：记录 vs 产品导出。
 6. ✅ **加 CI 依赖检查**：禁止 agent → session、agentapi → 产品（已加入 ci.yml）。
 7. ⏳ **Dojo 薄层验收**：非测试 ≤ 3k 行，详见 Dojo 设计文档 §9。

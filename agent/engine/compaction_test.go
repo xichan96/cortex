@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/xichan96/cortex/agent/providers"
+	"github.com/xichan96/cortex/agent/memory/providers"
 	"github.com/xichan96/cortex/agent/types"
 )
 

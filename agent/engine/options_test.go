@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/xichan96/cortex/agent/hooks"
+	"github.com/xichan96/cortex/agent/memory/providers"
 	"github.com/xichan96/cortex/agent/pipeline"
-	"github.com/xichan96/cortex/agent/providers"
 	"github.com/xichan96/cortex/agent/types"
 )
 

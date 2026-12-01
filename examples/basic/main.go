@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/xichan96/cortex/agent/engine"
+	"github.com/xichan96/cortex/agent/memory/providers"
+	"github.com/xichan96/cortex/agent/memory/providers/redismemory"
 	"github.com/xichan96/cortex/agent/model"
 	"github.com/xichan96/cortex/agent/model/providers/openai"
-	"github.com/xichan96/cortex/agent/providers"
-	"github.com/xichan96/cortex/agent/providers/redismemory"
 	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/pkg/middle/redis"
 	// "github.com/xichan96/cortex/pkg/mongodb"

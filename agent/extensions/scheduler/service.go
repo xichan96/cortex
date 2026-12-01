@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/xichan96/cortex/agent/engine"
-	"github.com/xichan96/cortex/agent/providers"
+	"github.com/xichan96/cortex/agent/memory/providers"
 	"github.com/xichan96/cortex/agent/skills"
 	"github.com/xichan96/cortex/agent/tools"
 	"github.com/xichan96/cortex/agent/types"

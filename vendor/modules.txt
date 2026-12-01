@@ -301,9 +301,6 @@ gopkg.in/yaml.v3
 # gorm.io/driver/mysql v1.6.0
 ## explicit; go 1.18
 gorm.io/driver/mysql
-# gorm.io/gen v0.3.27
-## explicit; go 1.18
-gorm.io/gen/field
 # gorm.io/gorm v1.31.1
 ## explicit; go 1.18
 gorm.io/gorm
@@ -315,7 +312,6 @@ gorm.io/gorm/logger
 gorm.io/gorm/migrator
 gorm.io/gorm/schema
 gorm.io/gorm/utils
-gorm.io/gorm/utils/tests
 # gorm.io/plugin/dbresolver v1.6.2
 ## explicit; go 1.18
 gorm.io/plugin/dbresolver
