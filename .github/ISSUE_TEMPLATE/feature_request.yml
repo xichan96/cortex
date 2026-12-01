@@ -1,0 +1,42 @@
+name: Feature request
+description: Propose a capability or an interoperability improvement
+title: "[feature] "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Cortex is a Go agent runtime. Please explain the production use case,
+        not only the API you want.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What can a user not do today, and why does it matter?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: API shape, protocol, or behaviour. Note the stability tier.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - agent engine / tools
+        - sessions / dino
+        - agentapi / transports
+        - MCP / A2A / interoperability
+        - observability / eval
+        - security / sandbox
+        - docs / developer experience
+    validations:
+      required: true

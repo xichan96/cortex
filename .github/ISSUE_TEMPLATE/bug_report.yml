@@ -1,0 +1,50 @@
+name: Bug report
+description: Report a reproducible defect in Cortex
+title: "[bug] "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security vulnerabilities here. Use the private advisory
+        in SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Cortex version / commit
+      placeholder: v2.0.0-rc.1 or a commit SHA
+    validations:
+      required: true
+  - type: input
+    id: go
+    attributes:
+      label: Go version and OS
+      placeholder: go1.24.4, linux/amd64
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: A small program or test that fails deterministically.
+      render: go
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Include full errors, stack traces, and relevant trace IDs.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Provider, session mode, approvals, trace files, etc.

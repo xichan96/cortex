@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/xichan96/cortex/security/advisories/new
+    about: Report privately; do not open a public issue.
+  - name: Design discussion
+    url: https://github.com/xichan96/cortex/discussions
+    about: Questions, ideas, and RFC discussion.

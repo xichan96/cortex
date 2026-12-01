@@ -1,0 +1,85 @@
+# Changelog
+
+All notable changes are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) from v2.0.0
+onward.
+
+**Release discipline:** v1.x tags up to `v1.74.0` predate this policy. The
+current `dev` line contains breaking import/API changes, so its next release is
+**v2.0.0**, not another v1 minor. See [VERSIONING.md](VERSIONING.md).
+
+## [Unreleased] — target v2.0.0 (breaking)
+
+### Added
+
+- `cmd/trace-replay`: offline diagnostic CLI for `dino/trace` JSONL files
+  (`--format text|json`, `--jsonl`, session/trace/thread filters).
+- True three-tier priority in `dino/queue` (High > Normal > Low, FIFO within a
+  tier), with starvation policy documented and tested.
+- `pkg/eventbus.EmitE` and exported error sentinels; standard bus dispatch no
+  longer panics on nil or mismatched handler arguments.
+- `AgentEngine.Close`/`Wait` for draining asynchronous memory compression.
+- `BackgroundShellManager.Close(ctx)`, per-session background managers, and a
+  bounded output buffer (4 MiB per stream by default).
+- `pkg/tokencount`: one rough token estimator used by engine budgets, chatstore
+  compaction, and memkit.
+- `agentapi.TaskManager` and `dino/conversation` adapters for the L2/L3
+  boundary.
+- CI layer-boundary gate, 55% aggregate coverage floor, and `govulncheck` job.
+- `examples/quickstart`: the README snippet is compiled by CI.
+
+### Changed
+
+- `dino/queue.New` copies the caller's config instead of mutating it.
+- `pkg/logger` defaults to stderr (stdout remains usable for stdio protocols).
+- `pkg/middle/sql` default resolver is synchronized; `SqlTX` fails closed on a
+  nil default DB and on `Begin` errors.
+- `pkg/csync.Map.Reset` and `NewMapFrom` copy their input map.
+- Token estimation for CJK is consistently `2 tokens/rune` in snapshot/UI
+  estimates as well.
+- The event bus shares one core implementation between generic and reflection
+  buses; transactional batches are per topic and ordered.
+- `dino/factory` closes transcripts/tracers/background managers outside the
+  factory lock (in progress; see the P0 shutdown guarantee).
+
+### Fixed
+
+- Priority queue previously accepted a `Priority` but dequeued FIFO.
+- `eventbus.Emit(topic, nil)` panicked with
+  `reflect: Call using zero Value argument`.
+- Background shells and asynchronous compression could outlive their session
+  and write to released resources.
+- WebFetch read response bodies without a hard byte limit when
+  `Content-Length` was missing or false; reads are now bounded at 5 MiB.
+- `pkg/errors` `Is`/`Unwrap` are nil-safe; `WrapWithSkip` is deprecated in
+  favour of `WrapSQL`.
+- File edit errors preserve the `%w` chain.
+- The example HTTP server sets `ReadHeaderTimeout`/`ReadTimeout`/
+  `WriteTimeout`/`IdleTimeout`.
+
+### Removed / Breaking
+
+- `pkg/mcp` moved to `agent/mcp`; update imports to
+  `github.com/xichan96/cortex/agent/mcp`.
+- The backend-neutral core of `dino/sandbox` moved to `pkg/sandbox`;
+  `dino/sandbox` keeps the tool wrappers and forwarding helpers.
+- `agent/task.Request.Manager` is now the narrow `task.Manager` interface, and
+  `Parts` uses `[]types.MessagePart`. Hosts should use `agentapi.TaskManager`.
+- `agent/conversation` export/snapshot consume a neutral message view; hosts
+  map protocol rows with `dino/conversation`.
+- `agent/subagent.Config` requires a `Backend`; use
+  `dinoagent.NewReadonlyBackend` on the L3 side.
+- `pkg/errors.WrapWithSkip` is deprecated and no longer pretends to capture a
+  stack; use `WrapSQL`.
+- `dino/sandbox` no longer contains the SQLite/WebSocket session protocol
+  implementations; see `dino/session/store` and `dino/session/transport`
+  (in progress).
+- The library no longer claims v1 API stability. The v2 stable surface is
+  listed in [VERSIONING.md](VERSIONING.md); everything else is Beta,
+  Experimental, or internal.
+
+## [v1.74.0] and earlier
+
+See the git tags. v1.x releases were cut frequently and are **not** covered by
+the v2 compatibility promise. Security fixes for v1.x are best-effort only.
