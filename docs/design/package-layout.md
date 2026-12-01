@@ -3,8 +3,16 @@
 > 目的：给 cortex 一个稳定的“机制层”目录边界，避免 agent / dino / agentapi
 > 三套概念继续交叉，也为 Dojo 这类产品提供清晰的注入点。
 >
-> 状态：2026-11-30。§2 是当前实际结构，§3 是目标结构，§4–§6 是整理规则
+> 状态：2026-12-01。§2 是当前实际结构，§3 是目标结构，§4–§6 是整理规则
 > 和迁移顺序。
+>
+> 2026-12-01 整改完成：`agent → dino/agentapi` 与 `pkg → agent` 反向依赖已清零，
+> CI 新增 `Check layer boundaries` 强制门禁；`pkg/mcp` 已下沉为 `agent/mcp`，
+> sandbox 核心已下沉到 `pkg/sandbox`；`agent/task`、`agent/conversation`、
+> `agent/subagent` 已通过窄接口/适配器完成依赖倒置；队列优先级、eventbus
+> panic、后台 shell/异步压缩生命周期、errors/token/logger/sql 加固均已完成。
+> 仍未完成：`agent/engine` 等热点拆分、`agent/providers` 改名、`agent/runtime`
+> 去留。
 
 ---
 
@@ -215,18 +223,21 @@ internal/app/agent/
 
 1. `agent/*` 不 import `dino/*`、`agentapi/*`、`pkg/*` 之外的产品代码。
 2. `dino/*` 可以 import `agent/*`；反向禁止。
-3. `agentapi/*` 只 import `agent/types`、`dino/session/proto`、标准库。
+3. `agentapi/*` 可以 import `agent` 的窄接口/类型与 `dino/session`
+   （含 proto/runtime），但不得 import 产品包。适配器必须同时依赖 L2 接口与
+   L4 协议类型时，放在 `agentapi` 是最小且不产生反向依赖的位置
+   （例如 `agentapi/task.go`）。
 4. 任何包都不 import 产品包（Dojo/GORM/业务 DTO）。
 5. 机制包通过小接口接收宿主能力，不通过包级全局变量取产品状态。
 6. 协议 DTO 只允许在 `dino/session/proto` 或 `agentapi/types.go` 定义；
    产品 DTO 用 alias 或转换，不反向定义到 cortex。
 
-检查命令（后续可加 CI）：
+CI 已强制以下检查（`.github/workflows/ci.yml` 的 `Check layer boundaries`）：
 
 ```bash
-# 反向依赖
-go list -deps ./agent/... | grep 'cortex/dino'
-go list -deps ./agentapi/... | grep -E 'dojo|gorm'
+go list -deps ./agent/... | grep 'cortex/dino'        # 必须为空
+go list -deps ./agent/... | grep 'cortex/agentapi'    # 必须为空
+go list -deps ./pkg/...   | grep 'cortex/agent/'      # 必须为空
 ```
 
 ---
@@ -241,7 +252,9 @@ go list -deps ./agentapi/... | grep -E 'dojo|gorm'
 | `agent/extensions/scheduler` | 与 `dino/task` 概念接近 | 只保留调度适配，不承载任务执行 |
 | `agent/transcript` | 与 `agent/conversation/export` 有重叠 | transcript 管记录，conversation 管产品导出 |
 | `agent/utils` | budget/loopdetect/permission 混放 | 长期拆到 engine/policy，短期保持 |
-| `pkg/` | 12k 行，边界不清 | 只放无 agent 语义的基础库，agent 相关上移 |
+| `pkg/` | 只放无 agent 语义的基础库；`pkg/mcp` 已上移为 `agent/mcp`，sandbox 核心已下沉为 `pkg/sandbox` | 维持 L1 无 agent 依赖（CI 门禁） |
+| `agent/task` / `agent/conversation` / `agent/subagent` | 已通过窄接口/适配器消除 dino/agentapi 依赖 | 保持 L2 边界；外部调用方按迁移说明更新 |
+| `dino/session/proto` | DTO/broker 与 sqlite/ws 实现混放 | 后续把实现拆到 `dino/session/store`、`dino/session/transport` |
 
 ---
 
@@ -285,13 +298,13 @@ sandbox 工具包装并入 `dino/sandbox`；facade 用类型别名/函数转发�
 
 ## 6. 迁移顺序
 
-1. **文档与依赖规则先落地**（本文件）。
-2. **把 Dojo 仍在用的机制包补齐**：`subagent/`、`task/`、`context/`、`memory/`。
-3. **删/移 `agent/runtime`**：确认是否还有 standalone 使用方。
-4. **重命名 `agent/providers` → `agent/memory/providers`**（一次性 import 替换）。
-5. **`agent/transcript` 与 `agent/conversation` 划界**：记录 vs 产品导出。
-6. **加 CI 依赖检查**：禁止 agent → dino、agentapi → 产品。
-7. **Dojo 薄层验收**：非测试 ≤ 3k 行，详见 Dojo 设计文档 §9。
+1. ✅ **文档与依赖规则先落地**（本文件）。
+2. ✅ **把 Dojo 仍在用的机制包补齐**：`subagent/`、`task/`、`context/`、`memory/`。
+3. ⏳ **删/移 `agent/runtime`**：确认是否还有 standalone 使用方。
+4. ⏳ **重命名 `agent/providers` → `agent/memory/providers`**（一次性 import 替换）。
+5. ⏳ **`agent/transcript` 与 `agent/conversation` 划界**：记录 vs 产品导出。
+6. ✅ **加 CI 依赖检查**：禁止 agent → dino、agentapi → 产品（已加入 ci.yml）。
+7. ⏳ **Dojo 薄层验收**：非测试 ≤ 3k 行，详见 Dojo 设计文档 §9。
 
 ---
 

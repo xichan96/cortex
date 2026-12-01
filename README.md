@@ -33,7 +33,7 @@ Designed for production environments, CORTEX prioritizes reliability, configurab
 
 **Design Philosophy**: CORTEX adopts a minimalist approach, focusing on streamlined integration and low resource footprint. It eliminates heavy dependencies and complex orchestration overhead, making it the ideal choice for developers who need powerful Agent capabilities without the bloat of a full-fledged workflow automation platform.
 
-**`agent` vs Dino**: **`agent`** (`github.com/xichan96/cortex/agent`) is the baseline—when you do **not** need complex multi-turn chat with the model **autonomously deciding and chaining tools**, integrate it directly into your project: one-shot report generation, summarization, extraction, classification, structured output, etc., using `engine` + `llm` and optional tools (no Dino required). **`dino`** (`github.com/xichan96/cortex/dino`) is the advanced stack for **intelligent agents** (assistants, IDE agents, bots): multi-turn dialogue, automatic tool decisions and multi-step execution, plus session isolation, budgets, approvals, and observability.
+**`agent` vs Dino**: **`agent`** (`github.com/xichan96/cortex/agent`) is the baseline—when you do **not** need complex multi-turn chat with the model **autonomously deciding and chaining tools**, integrate it directly into your project: one-shot report generation, summarization, extraction, classification, structured output, etc., using `engine` + `model` and optional tools (no Dino required). **`dino`** (`github.com/xichan96/cortex/dino`) is the advanced stack for **intelligent agents** (assistants, IDE agents, bots): multi-turn dialogue, automatic tool decisions and multi-step execution, plus session isolation, budgets, approvals, and observability.
 
 ## Features
 
@@ -57,24 +57,29 @@ Cortex follows a modular architecture with the following key components:
 
 ```
 cortex/
-├── agent/             # Core agent functionality
-│   ├── engine/       # Agent engine implementation
-│   ├── llm/          # LLM provider integrations
-│   ├── skills/       # Skill loading and management (prompt/ templates)
-│   ├── tools/        # Tool ecosystem (MCP, HTTP, builtins)
-│   ├── types/        # Core type definitions
-│   ├── providers/    # External service providers (memory, LLM adapters)
-│   ├── hooks/        # Lifecycle hooks
-│   ├── runtime/      # Transport-neutral runtime (stdio RPC, HTTP/WS gateway)
-│   └── utils/        # Ratelimit, loop detection, permission, budget
-├── dino/             # Advanced orchestration (Client/Factory, budget, approval, queue, bus)
-│   ├── agent/        # Subagent and prompts
-│   ├── session/      # Session implementation and planner helpers
-│   ├── memory/       # Memory management (e.g. SQLite)
-│   ├── queue/        # Priority task queue
-│   ├── tools/        # Registry, builtins, MCP, skill tool
-│   └── permission/   # Tool permission and approval
-└── examples/         # Example applications
+├── agent/             # L2: core agent framework (no dino/agentapi dependency)
+│   ├── engine/        # Agent loop, tool dispatch, compaction
+│   ├── model/         # LLM providers (OpenAI-compatible, Anthropic)
+│   ├── memory/        # Memory interfaces, recall and stores
+│   ├── tools/         # Builtin tools, MCP, schema/parser/param
+│   ├── pipeline/      # Tool-call pipeline (authorization, truncation, spill)
+│   ├── policy/        # Command/path policies, permission evaluation
+│   ├── approval/      # Approval broker and stores
+│   ├── skills/ hooks/ question/ transcript/
+│   ├── workspace/ execution/ conversation/  # Workspace, execution plane, session logic
+│   ├── runtime/       # Transport-neutral runtime (stdio RPC, HTTP/WS)
+│   └── types/ utils/ home/ extensions/ subagent/ task/
+├── dino/              # L3: session stack
+│   ├── factory/ client/ config/  # Factory, host client, configuration
+│   ├── session/       # Session + protocol/runtime
+│   ├── agent/         # Subagent orchestration
+│   ├── chatstore/ mem/ # Chat history and long-term memory
+│   ├── tools/ permission/ policy/ sandbox/
+│   ├── queue/ trace/ task/ verify/
+│   └── facade.go      # Backward-compatible aliases
+├── agentapi/          # L4: session protocol service (HTTP/WS, manager, autocompact)
+├── pkg/               # L1: base libraries (errors, eventbus, logger, shell, sandbox, tokencount)
+└── examples/          # Runnable examples
 ```
 
 ## Quick Start

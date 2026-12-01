@@ -33,7 +33,7 @@ CORTEX 旨在融合轻量级框架的易用性与 Go 语言的稳健性能。它
 
 设计理念上，CORTEX 侧重于轻量化和易集成性。针对无需复杂流程编排的场景，CORTEX 摒弃了繁重的依赖和配置负担，在保留核心 Agent 能力的同时，大幅降低了集成门槛和资源占用，是构建高效、嵌入式 AI 应用的理想选择。
 
-**`agent` 与 Dino**：**`agent`**（`github.com/xichan96/cortex/agent`）是基础用法——不需要复杂多轮对话与「模型自动决策并连续调用工具」时，直接集成进业务项目即可：例如单次调用生成报告、摘要、抽取、分类、结构化输出等，用 `engine` + `llm` + 可选工具，不必引入 Dino。**Dino**（`github.com/xichan96/cortex/dino`）是高级用法——面向多轮对话、自动决策并多步工具调用的**智能体**（助手、IDE Agent、客服机器人等），并叠加上下文隔离、预算、审批、事件观测等治理能力。
+**`agent` 与 Dino**：**`agent`**（`github.com/xichan96/cortex/agent`）是基础用法——不需要复杂多轮对话与「模型自动决策并连续调用工具」时，直接集成进业务项目即可：例如单次调用生成报告、摘要、抽取、分类、结构化输出等，用 `engine` + `model` + 可选工具，不必引入 Dino。**Dino**（`github.com/xichan96/cortex/dino`）是高级用法——面向多轮对话、自动决策并多步工具调用的**智能体**（助手、IDE Agent、客服机器人等），并叠加上下文隔离、预算、审批、事件观测等治理能力。
 
 ## 特性
 
@@ -57,24 +57,29 @@ Cortex 采用模块化架构设计，核心组件如下：
 
 ```
 cortex/
-├── agent/             # 核心代理功能
-│   ├── engine/       # 代理引擎实现
-│   ├── llm/          # LLM 提供商集成
-│   ├── skills/       # 技能加载与管理（含 prompt/ 模板）
-│   ├── tools/        # 工具生态系统（MCP、HTTP、内置工具）
-│   ├── types/        # 核心类型定义
-│   ├── providers/    # 外部服务提供商（记忆、LLM 适配等）
-│   ├── hooks/        # 生命周期钩子
-│   ├── runtime/      # 传输中性的运行时（stdio RPC、HTTP/WS gateway）
-│   └── utils/        # 限流、循环检测、权限、预算等工具
-├── dino/             # 高级编排（Client/Factory、预算、审批、队列、事件总线）
-│   ├── agent/        # 子代理与提示模板
-│   ├── session/      # 会话实现与计划辅助
-│   ├── memory/       # 记忆管理（如 SQLite）
-│   ├── queue/        # 优先任务队列
-│   ├── tools/        # 工具注册、内置工具、MCP、技能工具
-│   └── permission/   # 工具权限与审批
-└── examples/         # 示例应用程序
+├── agent/             # L2：核心 agent 框架（不依赖 dino/agentapi）
+│   ├── engine/        # Agent 循环、工具调度、压缩
+│   ├── model/         # LLM provider（OpenAI-compatible、Anthropic）
+│   ├── memory/        # 记忆接口、召回与存储
+│   ├── tools/         # 内置工具、MCP、schema/parser/param
+│   ├── pipeline/      # 工具调用流水线（授权、截断、spill）
+│   ├── policy/        # 命令/路径策略与权限评估
+│   ├── approval/      # 审批 broker 与存储
+│   ├── skills/ hooks/ question/ transcript/
+│   ├── workspace/ execution/ conversation/  # 工作区、执行面、会话逻辑
+│   ├── runtime/       # 传输中性的运行时（stdio RPC、HTTP/WS）
+│   └── types/ utils/ home/ extensions/ subagent/ task/
+├── dino/              # L3：会话栈
+│   ├── factory/ client/ config/  # Factory、宿主 Client、配置
+│   ├── session/       # Session + 协议/运行时
+│   ├── agent/         # 子代理编排
+│   ├── chatstore/ mem/ # 会话历史与长期记忆
+│   ├── tools/ permission/ policy/ sandbox/
+│   ├── queue/ trace/ task/ verify/
+│   └── facade.go      # 向后兼容的别名/转发
+├── agentapi/          # L4：会话协议服务（HTTP/WS、Manager、自动压缩）
+├── pkg/               # L1：基础库（errors、eventbus、logger、shell、sandbox、tokencount）
+└── examples/          # 示例应用程序
 ```
 
 ## 快速开始
