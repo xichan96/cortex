@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/pkg/file"
@@ -207,19 +209,63 @@ func schemaObject(properties map[string]interface{}, required []string) map[stri
 // across concurrent tool calls and subagents in the same process. Reads do not
 // take the lock: Edit/Write publish via temp-file rename, so readers only ever
 // see the old or the new complete file.
-var pathMutationLocks sync.Map // abs path -> *sync.Mutex
+//
+// Entries are reference-counted and removed when the last user releases the
+// lock. A plain sync.Map would grow forever in a long-running server that
+// touches many paths.
+type pathMutationLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+var (
+	pathMutationLocksMu sync.Mutex
+	pathMutationLocks   = make(map[string]*pathMutationLock)
+)
 
 func lockPathMutation(absPath string) func() {
-	v, _ := pathMutationLocks.LoadOrStore(absPath, &sync.Mutex{})
-	mu := v.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
+	pathMutationLocksMu.Lock()
+	entry := pathMutationLocks[absPath]
+	if entry == nil {
+		entry = &pathMutationLock{}
+		pathMutationLocks[absPath] = entry
+	}
+	entry.refs++
+	pathMutationLocksMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		pathMutationLocksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(pathMutationLocks, absPath)
+		}
+		pathMutationLocksMu.Unlock()
+	}
 }
 
 // fileReadHashes records the content a path had when it was last read or
 // written in this process. Edit refuses to apply onto content that changed
 // since that snapshot, mirroring Claude's "file modified since read" guard.
-var fileReadHashes sync.Map // abs path -> sha256 hex
+//
+// The table is bounded: a long-running server may read millions of paths, and
+// the guard only needs recent snapshots. Entries older than fileReadHashTTL are
+// pruned lazily; when the table fills, the oldest quarter is evicted.
+type fileReadSnapshot struct {
+	hash string
+	at   time.Time
+}
+
+const (
+	maxFileReadHashes = 4096
+	fileReadHashTTL   = 24 * time.Hour
+)
+
+var (
+	fileReadHashesMu sync.Mutex
+	fileReadHashes   = make(map[string]fileReadSnapshot)
+)
 
 func contentHash(b []byte) string {
 	sum := sha256.Sum256(b)
@@ -227,7 +273,39 @@ func contentHash(b []byte) string {
 }
 
 func recordFileRead(absPath string, content []byte) {
-	fileReadHashes.Store(absPath, contentHash(content))
+	now := time.Now()
+	fileReadHashesMu.Lock()
+	defer fileReadHashesMu.Unlock()
+
+	if len(fileReadHashes) >= maxFileReadHashes {
+		for path, snap := range fileReadHashes {
+			if now.Sub(snap.at) > fileReadHashTTL {
+				delete(fileReadHashes, path)
+			}
+		}
+		if len(fileReadHashes) >= maxFileReadHashes {
+			evictOldestFileReadHashesLocked(maxFileReadHashes / 4)
+		}
+	}
+	fileReadHashes[absPath] = fileReadSnapshot{hash: contentHash(content), at: now}
+}
+
+func evictOldestFileReadHashesLocked(n int) {
+	type entry struct {
+		path string
+		at   time.Time
+	}
+	entries := make([]entry, 0, len(fileReadHashes))
+	for path, snap := range fileReadHashes {
+		entries = append(entries, entry{path: path, at: snap.at})
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].at.Before(entries[j].at) })
+	if n > len(entries) {
+		n = len(entries)
+	}
+	for _, e := range entries[:n] {
+		delete(fileReadHashes, e.path)
+	}
 }
 
 func recordFileWrite(absPath string, content []byte) {
@@ -235,11 +313,19 @@ func recordFileWrite(absPath string, content []byte) {
 }
 
 func checkFileUnchanged(absPath string, current []byte) error {
-	v, ok := fileReadHashes.Load(absPath)
+	now := time.Now()
+	fileReadHashesMu.Lock()
+	snap, ok := fileReadHashes[absPath]
+	if ok && now.Sub(snap.at) > fileReadHashTTL {
+		delete(fileReadHashes, absPath)
+		ok = false
+	}
+	fileReadHashesMu.Unlock()
+
 	if !ok {
 		return nil
 	}
-	if v.(string) != contentHash(current) {
+	if snap.hash != contentHash(current) {
 		return fmt.Errorf("file changed since it was read; read it again before editing: %s", absPath)
 	}
 	return nil

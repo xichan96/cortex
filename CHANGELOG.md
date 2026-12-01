@@ -70,6 +70,9 @@ current `dev` line contains breaking import/API changes, so its next release is
 - `pkg/errors` `Is`/`Unwrap` are nil-safe; `WrapWithSkip` is deprecated in
   favour of `WrapSQL`.
 - File edit errors preserve the `%w` chain.
+- Process-level filesystem state is bounded: per-path mutation locks are
+  reference-counted, read hashes are capped at 4096 entries with a 24h TTL,
+  and credential-store locks use a fixed shard set instead of a growing map.
 - The example HTTP server sets `ReadHeaderTimeout`/`ReadTimeout`/
   `WriteTimeout`/`IdleTimeout`.
 

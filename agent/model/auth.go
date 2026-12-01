@@ -257,7 +257,13 @@ type FileCredentialStore struct {
 	mu       *sync.Mutex
 }
 
-var fileStoreLocks sync.Map // absolute path -> *sync.Mutex
+// fileStoreLocks is a fixed shard set, not a per-path map: credential stores
+// are created for arbitrary paths by long-running hosts, so a sync.Map would
+// grow without bound. Hashing trades a tiny amount of contention for bounded
+// memory; the critical sections are short local-file operations.
+const fileStoreLockShards = 256
+
+var fileStoreLocks [fileStoreLockShards]sync.Mutex
 
 // NewFileCredentialStore opens (but does not create) the credential file and
 // ensures its directory exists with mode 0700.
@@ -280,12 +286,13 @@ func NewFileCredentialStore(path string) (*FileCredentialStore, error) {
 }
 
 func lockForPath(path string) *sync.Mutex {
-	if existing, ok := fileStoreLocks.Load(path); ok {
-		return existing.(*sync.Mutex)
+	// FNV-1a, inlined to keep lock acquisition allocation-free.
+	var h uint32 = 2166136261
+	for i := 0; i < len(path); i++ {
+		h ^= uint32(path[i])
+		h *= 16777619
 	}
-	created := &sync.Mutex{}
-	actual, _ := fileStoreLocks.LoadOrStore(path, created)
-	return actual.(*sync.Mutex)
+	return &fileStoreLocks[h%fileStoreLockShards]
 }
 
 // Path returns the absolute file path.
