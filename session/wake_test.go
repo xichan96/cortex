@@ -107,19 +107,18 @@ func (fakeFactory) Detect(ctx context.Context, sessionID string, action agentuti
 	return nil
 }
 
-func newTestEngine(p *streamProvider) *engine.AgentEngine {
+func newTestEngine(tb testing.TB, p *streamProvider) *engine.AgentEngine {
 	cfg := types.NewAgentConfig()
 	cfg.MaxIterations = 2
 	cfg.MaxCompletionTokens = 128
-	eng := engine.NewAgentEngine(p, cfg)
-	return eng
+	return mustEngine(tb, p, engine.Options{Config: cfg})
 }
 
 // TestSession_NoWakeByDefault：无唤醒源（NoWakeSource）时行为同现状——Session.run
 // 不服务唤醒分支，正常处理用户 turn。
 func TestSession_NoWakeByDefault(t *testing.T) {
 	prov := &streamProvider{}
-	s := NewSession("no-wake", newTestEngine(prov), fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, NoWakeSource())
+	s := NewSession("no-wake", newTestEngine(t, prov), fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, NoWakeSource())
 	s.Start()
 	defer s.Close()
 
@@ -148,7 +147,7 @@ func TestSession_NoWakeByDefault(t *testing.T) {
 func TestSession_WakeFiresTurn(t *testing.T) {
 	prov := &streamProvider{}
 	src := newFakeWakeSource()
-	s := NewSession("wake", newTestEngine(prov), fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, src)
+	s := NewSession("wake", newTestEngine(t, prov), fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, src)
 	s.Start()
 	defer s.Close()
 
@@ -197,7 +196,7 @@ func TestSession_WakeFiresTurn(t *testing.T) {
 func TestSession_WakeTurn_EventSource(t *testing.T) {
 	prov := &streamProvider{}
 	src := newFakeWakeSource()
-	s := NewSession("wake-src", newTestEngine(prov), fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, src)
+	s := NewSession("wake-src", newTestEngine(t, prov), fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, src)
 	s.Start()
 	defer s.Close()
 
@@ -238,7 +237,7 @@ func TestSession_WakeTurn_EventSource(t *testing.T) {
 func TestObserveUserTurn_FoldsSubagentSource(t *testing.T) {
 	prov := &streamProvider{}
 	src := newFakeWakeSource()
-	s := NewSession("obs-fold", newTestEngine(prov), fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, src)
+	s := NewSession("obs-fold", newTestEngine(t, prov), fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, src)
 	s.Start()
 	defer s.Close()
 
@@ -277,7 +276,7 @@ func TestWakeAdapter_CollectDrainsOnce(t *testing.T) {
 func TestSession_UserInputPriority(t *testing.T) {
 	prov := &streamProvider{}
 	src := newFakeWakeSource()
-	s := NewSession("prio", newTestEngine(prov), fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, src)
+	s := NewSession("prio", newTestEngine(t, prov), fakeFactory{}, context.Background(), DefaultConfig(), nil, nil, src)
 	s.Start()
 	defer s.Close()
 

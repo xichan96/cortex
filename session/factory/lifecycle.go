@@ -355,9 +355,9 @@ func (f *sessionFactory) wrapSessionTool(t types.Tool, sessionID string, senderA
 //   - 上限（评审 R1）：session 已发现数达到 config.Tools.MaxDiscoveredTools（>0）
 //     后拒绝继续注入。
 //
-// injectFn 默认是 engine.AddTools（在锁外调用：agent.AddTools 拿 ae.mu，与
-// discoverMu 无关，不会死锁）。测试注入可替换为记录函数。
-func (f *sessionFactory) discoverTool(ctx context.Context, sessionID, name string, injectFn func(context.Context, []types.Tool)) error {
+// injectFn 是 engine.AddTools 的延迟绑定闭包（在锁外调用：AddTools 拿 ae.mu，
+// 与 discoverMu 无关，不会死锁）。测试注入可替换为记录函数。
+func (f *sessionFactory) discoverTool(sessionID, name string, injectFn func([]types.Tool)) error {
 	f.discoverMu.Lock()
 	discovered := f.sessionDiscoveredTools[sessionID]
 	if capLimit := f.config.Tools.MaxDiscoveredTools; capLimit > 0 && len(discovered) >= capLimit {
@@ -379,7 +379,7 @@ func (f *sessionFactory) discoverTool(ctx context.Context, sessionID, name strin
 	total := len(f.sessionDiscoveredTools[sessionID])
 	f.discoverMu.Unlock()
 
-	injectFn(ctx, []types.Tool{wrapped})
+	injectFn([]types.Tool{wrapped})
 	logger.Info("[session] Discovered deferred tool via tool_search",
 		slog.String("tool", name),
 		slog.Int("discovered_total", total))

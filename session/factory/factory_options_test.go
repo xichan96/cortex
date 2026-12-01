@@ -183,14 +183,14 @@ func TestDiscoverTool_InjectsOnceThenIdempotent(t *testing.T) {
 	f := newDiscoverFactory(0, "mcp_a", "mcp_b")
 
 	var injected []string
-	inject := func(_ context.Context, tools []types.Tool) {
+	inject := func(tools []types.Tool) {
 		for _, tl := range tools {
 			injected = append(injected, tl.Name())
 		}
 	}
 
 	// First discovery succeeds.
-	if err := f.discoverTool(context.Background(), "s", "mcp_a", inject); err != nil {
+	if err := f.discoverTool("s", "mcp_a", inject); err != nil {
 		t.Fatalf("first discover: %v", err)
 	}
 	if len(injected) != 1 || injected[0] != "mcp_a" {
@@ -202,7 +202,7 @@ func TestDiscoverTool_InjectsOnceThenIdempotent(t *testing.T) {
 	}
 
 	// Second discovery of the same name is a no-op (idempotent).
-	if err := f.discoverTool(context.Background(), "s", "mcp_a", inject); err == nil {
+	if err := f.discoverTool("s", "mcp_a", inject); err == nil {
 		t.Fatal("re-discovering an already-injected tool must return an error")
 	}
 	if len(injected) != 1 {
@@ -210,7 +210,7 @@ func TestDiscoverTool_InjectsOnceThenIdempotent(t *testing.T) {
 	}
 
 	// A different tool still works.
-	if err := f.discoverTool(context.Background(), "s", "mcp_b", inject); err != nil {
+	if err := f.discoverTool("s", "mcp_b", inject); err != nil {
 		t.Fatalf("second tool discover: %v", err)
 	}
 	if len(injected) != 2 {
@@ -222,17 +222,17 @@ func TestDiscoverTool_CapLimit(t *testing.T) {
 	f := newDiscoverFactory(1, "mcp_a", "mcp_b")
 
 	var injected []string
-	inject := func(_ context.Context, tools []types.Tool) {
+	inject := func(tools []types.Tool) {
 		for _, tl := range tools {
 			injected = append(injected, tl.Name())
 		}
 	}
 
-	if err := f.discoverTool(context.Background(), "s", "mcp_a", inject); err != nil {
+	if err := f.discoverTool("s", "mcp_a", inject); err != nil {
 		t.Fatalf("discover mcp_a: %v", err)
 	}
 	// Cap reached: mcp_b refused.
-	if err := f.discoverTool(context.Background(), "s", "mcp_b", inject); err == nil {
+	if err := f.discoverTool("s", "mcp_b", inject); err == nil {
 		t.Fatal("discover beyond cap must be refused")
 	}
 	if len(injected) != 1 {
@@ -257,7 +257,7 @@ func TestDiscoverTool_ConcurrentParallel(t *testing.T) {
 
 	var mu sync.Mutex
 	injected := make(map[string]int)
-	inject := func(_ context.Context, tools []types.Tool) {
+	inject := func(tools []types.Tool) {
 		mu.Lock()
 		defer mu.Unlock()
 		for _, tl := range tools {
@@ -271,7 +271,7 @@ func TestDiscoverTool_ConcurrentParallel(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			name := names[i%n]
-			_ = f.discoverTool(context.Background(), "s", name, inject)
+			_ = f.discoverTool("s", name, inject)
 		}(i)
 	}
 	wg.Wait()

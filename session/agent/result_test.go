@@ -573,26 +573,30 @@ func TestDelegateTool_EngineCacheBypass(t *testing.T) {
 
 	cfg := types.NewAgentConfig()
 	cfg.MaxIterations = 4
-	eng := engine.NewAgentEngine(parent, cfg)
-	eng.AddTool(context.Background(), tool)
-
 	// 用父 engine 的 OnAfterIteration 钩子抓取每轮 intermediate steps 的 observation。
 	// 注意：只有 ExecuteStream 路径触发 AfterIteration 钩子（agent_execution.go:1163），
 	// Execute 不触发，故父引擎用 ExecuteStream。
 	var obsMu sync.Mutex
 	observations := make([]string, 0)
-	eng.SetHooks(context.Background(), hooks.NewHooksFunc(
-		nil, nil, nil, nil, nil, nil,
-		func(ctx context.Context, hc *hooks.HookContext, iteration int, result *types.AgentResult) error {
-			obsMu.Lock()
-			defer obsMu.Unlock()
-			for _, s := range result.IntermediateSteps {
-				observations = append(observations, s.Observation)
-			}
-			return nil
-		},
-		nil, nil,
-	))
+	eng, err := engine.NewAgentEngine(parent, engine.Options{
+		Config: cfg,
+		Tools:  []types.Tool{tool},
+		Hooks: hooks.NewHooksFunc(
+			nil, nil, nil, nil, nil, nil,
+			func(ctx context.Context, hc *hooks.HookContext, iteration int, result *types.AgentResult) error {
+				obsMu.Lock()
+				defer obsMu.Unlock()
+				for _, s := range result.IntermediateSteps {
+					observations = append(observations, s.Observation)
+				}
+				return nil
+			},
+			nil, nil,
+		),
+	})
+	if err != nil {
+		t.Fatalf("NewAgentEngine: %v", err)
+	}
 
 	ctx := context.Background()
 	run := func() {

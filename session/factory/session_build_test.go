@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/xichan96/cortex/agent/engine"
 	"github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/session"
 	sessionAgent "github.com/xichan96/cortex/session/agent"
@@ -142,11 +141,11 @@ func TestConfigureSessionMemoryDisabled(t *testing.T) {
 	cfg.Transcript.SourceOfTruth = false
 	f := newTestFactory(t, cfg)
 
-	ag := engine.NewAgentEngine(nil, types.NewAgentConfig())
-	if err := f.configureSessionMemory(context.Background(), "sid", ag, 0); err != nil {
-		t.Fatalf("configureSessionMemory: %v", err)
+	mem, err := f.buildSessionMemory(context.Background(), "sid", 0)
+	if err != nil {
+		t.Fatalf("buildSessionMemory: %v", err)
 	}
-	if mem := ag.GetMemory(); mem != nil {
+	if mem != nil {
 		t.Fatalf("expected no memory provider, got %T", mem)
 	}
 }

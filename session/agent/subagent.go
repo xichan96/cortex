@@ -147,28 +147,30 @@ func (s *subagentImpl) Execute(ctx context.Context, req *Request) (*Result, erro
 	cfg := s.buildConfig(req)
 	filteredTools := s.filterTools()
 
-	eng := engine.NewAgentEngine(s.llmProvider, cfg)
-	// context-trace（评审 B3）：子代理新引擎须注入 tracer，否则子代理事件全丢。
-	if s.tracer != nil {
-		eng.SetTracer(s.tracer)
-	}
-	eng.AddTools(ctx, filteredTools)
-
 	// 迭代计数：ExecuteStream 只在 end 事件携带 AgentResult，用 OnAfterIteration 钩子
 	// 数真实迭代轮数（设计 §6.1 Iterations 来源）。
 	iterations := 0
-	eng.SetHooks(ctx, hooks.NewHooksFunc(
-		nil, nil, nil, nil,
-		nil, nil,
-		func(ctx context.Context, hc *hooks.HookContext, iteration int, result *types.AgentResult) error {
-			// OnAfterIteration 每轮都调（含无工具调用的收尾轮），取最大轮数。
-			if iteration+1 > iterations {
-				iterations = iteration + 1
-			}
-			return nil
-		},
-		nil, nil,
-	))
+	eng, err := engine.NewAgentEngine(s.llmProvider, engine.Options{
+		Config: cfg,
+		Tools:  filteredTools,
+		// context-trace（评审 B3）：子代理新引擎须注入 tracer，否则子代理事件全丢。
+		Callbacks: engine.Callbacks{Tracer: s.tracer},
+		Hooks: hooks.NewHooksFunc(
+			nil, nil, nil, nil,
+			nil, nil,
+			func(ctx context.Context, hc *hooks.HookContext, iteration int, result *types.AgentResult) error {
+				// OnAfterIteration 每轮都调（含无工具调用的收尾轮），取最大轮数。
+				if iteration+1 > iterations {
+					iterations = iteration + 1
+				}
+				return nil
+			},
+			nil, nil,
+		),
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	stream, err := eng.ExecuteStream(ctx, buildAgentInput(req), nil)
 	if err != nil {

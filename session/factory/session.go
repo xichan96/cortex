@@ -53,59 +53,53 @@ func (f *sessionFactory) CreateSession(ctx context.Context, sessionID string, op
 	systemPrompt, userID := f.buildSessionSystemPrompt(ctx, cfg, basePrompt, hasBasePrompt, sessionID)
 	compressTh := f.configureSessionAgent(agentConfig, systemPrompt, sessionID)
 
-	agent := engine.NewAgentEngine(f.llmProvider, agentConfig)
-	// The pipeline stamps every Call with this id so the approval broker can
-	// route requests (and session emitters) per conversation.
-	agent.SetSessionID(sessionID)
-	if f.toolPipeline != nil {
-		agent.SetToolPipeline(f.toolPipeline)
-	}
-	// 三段式前缀保留（P3.1）：SummaryGenerator 由构造方注入确定性压缩闭包，
-	// engine 自身不 import session/chatstore（评审 BLOCKER B1）。P3.4 换 LLM 摘要
-	// 时只需替换此闭包，engine 侧接口（func(existingSummary, mid)) 不变（R3）。
-	//
-	// EnableLLMCompress 打开时再注入 LLMSummaryGenerator：三段式中间段改由
-	// LLM 生成结构化摘要，engine 侧缓存复用（同一前缀不重复调用），失败/超时
-	// 自动回退确定性 SummaryGenerator。摘要调用复用会话同一个 llmProvider，
-	// 独立 60s 上限，避免拖死本轮（不过期时以轮次 ctx 为准）。
-	if agentConfig.CompactionPrefix {
-		opts := &engine.CompactionOptions{
-			SummaryGenerator: func(existingSummary string, mid []types.Message) string {
-				return chatstore.DeterministicCompact(existingSummary, mid, chatstore.DefaultCompactConfig())
-			},
-		}
-		if f.config.Memory.EnableLLMCompress && f.llmProvider != nil {
-			adapter := chatstore.NewLLMSummaryAdapter(f.llmProvider)
-			opts.LLMSummaryGenerator = func(ctx context.Context, existingSummary string, mid []types.Message) (string, error) {
-				msgs := make([]chatstore.Message, 0, len(mid)+1)
-				if strings.TrimSpace(existingSummary) != "" {
-					msgs = append(msgs, chatstore.Message{
-						Role:    "system",
-						Content: "Previous Summary:\n" + existingSummary,
-					})
-				}
-				msgs = append(msgs, mid...)
-				sumCtx, cancel := context.WithTimeout(ctx, compactionSummaryTimeout)
-				defer cancel()
-				return adapter.GenerateSummary(sumCtx, msgs)
-			}
-		}
-		agent.SetCompactionOptions(opts)
-	}
-	if f.hooks != nil {
-		agent.SetHooks(ctx, f.hooks)
+	compactionOpts := f.buildCompactionOptions(agentConfig)
+
+	memory, err := f.buildSessionMemory(ctx, sessionID, compressTh)
+	if err != nil {
+		return nil, err
 	}
 
 	// context-trace（S3 接线）：Trace.Enabled 时构造 session recorder + 注入引擎
 	// + 订阅 session 编排事件。recorder 生命周期绑定 CloseSession/Shutdown。
-	// 失败降级为 Disabled（不阻断会话），详见 attachTraceRecorder。
-	traceRec := f.attachTraceRecorder(agent, sessionID)
+	// 失败降级为 Disabled（不阻断会话），详见 newTraceRecorder。
+	traceRec := f.newTraceRecorder(sessionID)
 
-	wrappedTools := f.wrapSessionTools(ctx, sessionID, userID, toolPolicy, agent)
-	agent.AddTools(ctx, wrappedTools)
+	// Tool wrapping needs two engine capabilities that are only used during
+	// Execute (tool_search discovery injection and the delegate tool's parent
+	// memory lookup). They are captured as closures over the engine variable
+	// below, which is assigned before the session can start a turn.
+	var agent *engine.AgentEngine
+	wrappedTools := f.wrapSessionTools(ctx, sessionID, userID, toolPolicy,
+		func(tools []types.Tool) { agent.AddTools(tools) },
+		func() types.MemoryProvider { return agent.GetMemory() },
+	)
 
-	if err := f.configureSessionMemory(ctx, sessionID, agent, compressTh); err != nil {
-		return nil, err
+	// The compaction observer needs the session, which is created after the
+	// engine. Capture a late-bound pointer: the observer only fires while a
+	// turn runs, which can only happen after Session.Start below.
+	var sess *session.Session
+	agent, err = engine.NewAgentEngine(f.llmProvider, engine.Options{
+		Config:       agentConfig,
+		Tools:        wrappedTools,
+		Memory:       memory,
+		Hooks:        f.hooks,
+		ToolPipeline: f.toolPipeline,
+		SessionID:    sessionID,
+		Compaction:   compactionOpts,
+		Callbacks: engine.Callbacks{
+			Tracer: traceRec,
+			// 自动压缩（threshold/compact_after_turns）完成后把结果转成 session
+			// 事件，宿主可以据此展示“上下文已压缩”提示；手动 CompactMemory 不走这里。
+			CompactionObserver: func(reason string, result engine.CompactResult) {
+				if sess != nil {
+					sess.NotifyCompaction(reason, result)
+				}
+			},
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create agent engine: %w", err)
 	}
 
 	var toolSchemas []map[string]interface{}
@@ -138,14 +132,7 @@ func (f *sessionFactory) CreateSession(ctx context.Context, sessionID string, op
 	bgManager := shell.NewBackgroundShellManager()
 	f.sessionBgManagers[sessionID] = bgManager
 
-	sess := session.NewSession(sessionID, agent, f, shell.WithBackgroundShellManager(ctx, bgManager), cfg, plannerHelper, f.budget, wake)
-	// 自动压缩（threshold/compact_after_turns）完成后把结果转成 session 事件，
-	// 宿主可以据此展示“上下文已压缩”提示；手动 CompactMemory 不走这里。
-	if agent != nil {
-		agent.SetCompactionObserver(func(reason string, result engine.CompactResult) {
-			sess.NotifyCompaction(reason, result)
-		})
-	}
+	sess = session.NewSession(sessionID, agent, f, shell.WithBackgroundShellManager(ctx, bgManager), cfg, plannerHelper, f.budget, wake)
 
 	// context-trace: orchestration events (planner/approval/question/subagent)
 	// flow to the recorder via the session observer (design §3.3).
@@ -330,14 +317,54 @@ func (f *sessionFactory) configureSessionAgent(agentConfig *types.AgentConfig, s
 	return compressTh
 }
 
-// attachTraceRecorder builds and installs the session trace recorder when
-// tracing is enabled, returning it for orchestration-event subscription. A
-// recorder failure (unwritable disk) is logged and tracing is disabled instead
-// of blocking session creation.
+// buildCompactionOptions wires prefix-preserving compaction (P3.1) for the
+// engine under construction. The summary generator is injected here, by the
+// constructor, so agent/engine never imports session/chatstore (review
+// BLOCKER B1). P3.4 swaps in LLM summaries by replacing the closure; the
+// engine-side interface (func(existingSummary, mid)) is unchanged (R3).
+//
+// EnableLLMCompress additionally installs LLMSummaryGenerator: the middle
+// segment is summarized by the model, cached and reused by the engine (one
+// call per unchanged prefix), and falls back to the deterministic generator on
+// failure/timeout. The summary call reuses the session's llmProvider with its
+// own 60s cap so it cannot stall the turn (the turn ctx wins when shorter).
+func (f *sessionFactory) buildCompactionOptions(agentConfig *types.AgentConfig) *engine.CompactionOptions {
+	if agentConfig == nil || !agentConfig.CompactionPrefix {
+		return nil
+	}
+	opts := &engine.CompactionOptions{
+		SummaryGenerator: func(existingSummary string, mid []types.Message) string {
+			return chatstore.DeterministicCompact(existingSummary, mid, chatstore.DefaultCompactConfig())
+		},
+	}
+	if f.config.Memory.EnableLLMCompress && f.llmProvider != nil {
+		adapter := chatstore.NewLLMSummaryAdapter(f.llmProvider)
+		opts.LLMSummaryGenerator = func(ctx context.Context, existingSummary string, mid []types.Message) (string, error) {
+			msgs := make([]chatstore.Message, 0, len(mid)+1)
+			if strings.TrimSpace(existingSummary) != "" {
+				msgs = append(msgs, chatstore.Message{
+					Role:    "system",
+					Content: "Previous Summary:\n" + existingSummary,
+				})
+			}
+			msgs = append(msgs, mid...)
+			sumCtx, cancel := context.WithTimeout(ctx, compactionSummaryTimeout)
+			defer cancel()
+			return adapter.GenerateSummary(sumCtx, msgs)
+		}
+	}
+	return opts
+}
+
+// newTraceRecorder builds and registers the session trace recorder when
+// tracing is enabled, returning it for orchestration-event subscription and
+// for injection into the engine's Options. A recorder failure (unwritable
+// disk) is logged and tracing is disabled instead of blocking session
+// creation.
 //
 // Lock boundary: the caller holds f.mu, so this must not touch it; session
 // tracers are guarded by the leaf traceMu.
-func (f *sessionFactory) attachTraceRecorder(agent *engine.AgentEngine, sessionID string) hooks.Tracer {
+func (f *sessionFactory) newTraceRecorder(sessionID string) hooks.Tracer {
 	if !f.config.Trace.Enabled {
 		return nil
 	}
@@ -360,7 +387,6 @@ func (f *sessionFactory) attachTraceRecorder(agent *engine.AgentEngine, sessionI
 		return nil
 	}
 
-	agent.SetTracer(rec)
 	f.traceMu.Lock()
 	f.sessionTracers[sessionID] = rec
 	f.traceMu.Unlock()
@@ -372,13 +398,13 @@ func (f *sessionFactory) attachTraceRecorder(agent *engine.AgentEngine, sessionI
 	return rec
 }
 
-// configureSessionMemory installs the transcript source-of-truth or chatstore
-// memory provider on the engine. It returns an error only for the
-// source-of-truth path: silently falling back to chatstore there would violate
-// the single-writer contract.
+// buildSessionMemory builds the transcript source-of-truth or chatstore memory
+// provider handed to the engine through Options.Memory. It returns an error
+// only for the source-of-truth path: silently falling back to chatstore there
+// would violate the single-writer contract.
 //
 // Lock boundary: the caller holds f.mu.
-func (f *sessionFactory) configureSessionMemory(ctx context.Context, sessionID string, agent *engine.AgentEngine, compressTh int) error {
+func (f *sessionFactory) buildSessionMemory(ctx context.Context, sessionID string, compressTh int) (types.MemoryProvider, error) {
 	// P7-A：transcript source-of-truth（灰度）。开启时 JSONL 是会话唯一的记忆
 	// 真相源：写入直接 append，读取用 BuildContext 重建；不构造 chatstore，也
 	// 不启动 live mirror（同一文件只允许一个写者）。WithMemoryProvider 注入的
@@ -390,20 +416,19 @@ func (f *sessionFactory) configureSessionMemory(ctx context.Context, sessionID s
 			f.config.Memory.MaxHistoryMessages,
 		)
 		if srcErr != nil {
-			return fmt.Errorf("transcript source of truth: %w", srcErr)
+			return nil, fmt.Errorf("transcript source of truth: %w", srcErr)
 		}
 		if regErr := f.transcripts.RegisterSource(sessionID, src); regErr != nil {
 			_ = src.Close()
-			return regErr
+			return nil, regErr
 		}
-		agent.SetMemory(ctx, memadapter.NewDirect(src))
 		logger.Info("[session] Transcript source of truth enabled",
 			slog.String("session_id", sessionID),
 			slog.String("path", src.Path()))
-		return nil
+		return memadapter.NewDirect(src), nil
 	}
 	if f.memoryProvider == nil && f.config.Memory.MaxHistoryMessages <= 0 && !f.config.Memory.EnableCompress {
-		return nil
+		return nil, nil
 	}
 
 	memConfig := &chatstore.Config{
@@ -455,12 +480,11 @@ func (f *sessionFactory) configureSessionMemory(ctx context.Context, sessionID s
 			slog.Bool("llm_summary", lsm != nil))
 	}
 
-	agent.SetMemory(ctx, memadapter.New(memProvider))
 	logger.Info("[session] Memory enabled",
 		slog.String("session_id", sessionID),
 		slog.Int("max_history", f.config.Memory.MaxHistoryMessages),
 		slog.String("type", f.config.Memory.Type))
-	return nil
+	return memadapter.New(memProvider), nil
 }
 
 // ExportSessionTranscript writes the session's current chat history as a new
@@ -496,8 +520,12 @@ func (f *sessionFactory) ImportSessionTranscript(ctx context.Context, path strin
 // chain. Deferred tools are pre-wrapped into the session cache but not
 // registered until tool_search discovers them.
 //
+// inject adds tools to the engine at runtime (tool_search discovery) and
+// parentMemory reads the engine's memory for the delegate tool. Both are
+// late-bound closures: they run during Execute, after the engine exists.
+//
 // Lock boundary: the caller holds f.mu; only the leaf discoverMu is taken here.
-func (f *sessionFactory) wrapSessionTools(ctx context.Context, sessionID, userID string, toolPolicy *SessionToolPolicy, agent *engine.AgentEngine) []types.Tool {
+func (f *sessionFactory) wrapSessionTools(ctx context.Context, sessionID, userID string, toolPolicy *SessionToolPolicy, inject func([]types.Tool), parentMemory func() types.MemoryProvider) []types.Tool {
 	// E1：注册与模型可见性解耦。初始工具列表只取 Direct 工具；Deferred 工具
 	// 预包装入 session 级缓存，靠 tool_search 发现后注入（E2）。GetAll() 保持
 	// 原语义（全部工具）供 subagent 分发/调试。
@@ -587,9 +615,7 @@ func (f *sessionFactory) wrapSessionTools(ctx context.Context, sessionID, userID
 		delegateTool := sessionAgent.NewSubagentTool(f.subagentManager).WithSessionID(sessionID)
 		registerDelegate := types.Tool(delegateTool)
 		if f.config.Subagent.ReplayToParentMemory {
-			registerDelegate = newDelegateParentMemoryTool(delegateTool, sessionID, func() types.MemoryProvider {
-				return agent.GetMemory()
-			})
+			registerDelegate = newDelegateParentMemoryTool(delegateTool, sessionID, parentMemory)
 		}
 		// Subagent delegate is never approval-gated; apply limiter + nonFatal so
 		// oversized results and errors behave like every other session tool.
@@ -634,7 +660,7 @@ func (f *sessionFactory) wrapSessionTools(ctx context.Context, sessionID, userID
 		toolSearch := runtimeTools.NewToolSearchTool(runtimeTools.NewToolSearchIndex(f.tools.GetDeferred()))
 		toolSearch.SetDiscover(func(ctx context.Context, name string) error {
 			// 机制 A（评审 BLOCKER B1）：Execute 内直接注入，语义内聚。
-			return f.discoverTool(ctx, sessionID, name, agent.AddTools)
+			return f.discoverTool(sessionID, name, inject)
 		})
 
 		action := evaluator.Evaluate(toolSearch.Name(), nil)
