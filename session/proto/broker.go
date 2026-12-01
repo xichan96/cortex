@@ -57,7 +57,12 @@ func (b *Broker) Subscribe() (<-chan AgentEnvelope, func()) {
 		default:
 		}
 	}
-	b.subs[ch] = struct{}{}
+	// A closed broker must not register the channel: Close already closed the
+	// subscriber set, and registering here would leave the returned unsubscribe
+	// closing an already-closed channel.
+	if !b.closed {
+		b.subs[ch] = struct{}{}
+	}
 	closed := b.closed
 	b.mu.Unlock()
 	if closed {
