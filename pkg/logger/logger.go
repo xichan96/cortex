@@ -4,29 +4,37 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"sync"
+	"sync/atomic"
 	"time"
 )
 
-var (
-	defaultLogger *Logger
-	once          sync.Once
-)
+// defaultLogger is swapped atomically so GetLogger and the package-level
+// helpers can run concurrently with SetGlobalLogger without a data race.
+var defaultLogger atomic.Pointer[Logger]
 
 func init() {
-	once.Do(func() {
-		defaultLogger = NewLogger()
-	})
+	defaultLogger.Store(NewLogger())
 }
 
-// GetLogger returns the global logger instance
+// GetLogger returns the global logger instance. It never returns nil.
 func GetLogger() *Logger {
-	return defaultLogger
+	if l := defaultLogger.Load(); l != nil {
+		return l
+	}
+	// Defensive fallback; SetGlobalLogger ignores nil, so this is only
+	// reachable if the global is zeroed by unsafe/external means.
+	fallback := NewLogger()
+	defaultLogger.CompareAndSwap(nil, fallback)
+	return defaultLogger.Load()
 }
 
-// SetGlobalLogger sets the global logger instance
+// SetGlobalLogger sets the global logger instance. Passing nil is a no-op so
+// that the package-level helpers can never dereference a nil logger.
 func SetGlobalLogger(l *Logger) {
-	defaultLogger = l
+	if l == nil {
+		return
+	}
+	defaultLogger.Store(l)
 }
 
 // LoggerConfig logging configuration
@@ -57,13 +65,15 @@ func NewLoggerWithConfig(cfg *LoggerConfig) *Logger {
 		}
 	}
 
-	var w io.Writer = os.Stdout
+	// Logs belong on stderr: stdout is reserved for program output (CLI
+	// responses, streamed protocol frames) and must stay parseable.
+	var w io.Writer = os.Stderr
 	if cfg.FilePath != "" {
 		f, err := os.OpenFile(cfg.FilePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 		if err == nil {
 			w = f
 		} else {
-			slog.Error("Failed to open log file, falling back to stdout", "error", err, "path", cfg.FilePath)
+			slog.Error("Failed to open log file, falling back to stderr", "error", err, "path", cfg.FilePath)
 		}
 	}
 
@@ -146,30 +156,30 @@ func (l *Logger) Error(message string, attrs ...slog.Attr) {
 
 // LogExecution logs execution information using the global logger
 func LogExecution(operation string, iteration int, message string, attrs ...slog.Attr) {
-	defaultLogger.LogExecution(operation, iteration, message, attrs...)
+	GetLogger().LogExecution(operation, iteration, message, attrs...)
 }
 
 // LogToolExecution logs tool execution information using the global logger
 func LogToolExecution(toolName string, success bool, duration time.Duration, attrs ...slog.Attr) {
-	defaultLogger.LogToolExecution(toolName, success, duration, attrs...)
+	GetLogger().LogToolExecution(toolName, success, duration, attrs...)
 }
 
 // LogError logs error information using the global logger
 func LogError(operation string, err error, attrs ...slog.Attr) {
-	defaultLogger.LogError(operation, err, attrs...)
+	GetLogger().LogError(operation, err, attrs...)
 }
 
 // Info logs informational message using the global logger
 func Info(message string, attrs ...slog.Attr) {
-	defaultLogger.Info(message, attrs...)
+	GetLogger().Info(message, attrs...)
 }
 
 // Warn logs warning message using the global logger
 func Warn(message string, attrs ...slog.Attr) {
-	defaultLogger.Warn(message, attrs...)
+	GetLogger().Warn(message, attrs...)
 }
 
 // Error logs error message using the global logger
 func Error(message string, attrs ...slog.Attr) {
-	defaultLogger.Error(message, attrs...)
+	GetLogger().Error(message, attrs...)
 }
