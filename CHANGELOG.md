@@ -94,6 +94,11 @@ See [VERSIONING.md](VERSIONING.md).
   and credential-store locks use a fixed shard set instead of a growing map.
 - The example HTTP server sets `ReadHeaderTimeout`/`ReadTimeout`/
   `WriteTimeout`/`IdleTimeout`.
+- Permission rules now give specific rules precedence over the `"*"` wildcard
+  and match tool names case-insensitively, so mode gates (plan-mode `Edit`
+  denial, question/plan tool gates) actually apply. `read` glob overrides such
+  as `*.env` were previously unreachable because `Extra` values were never
+  type-asserted; they now produce `ask`.
 
 ### Deprecated
 

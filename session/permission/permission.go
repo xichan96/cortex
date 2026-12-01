@@ -28,19 +28,40 @@ var (
 
 func DefaultRuleset() Ruleset {
 	return Ruleset{
-		{Permission: "*", Action: ActionAllow},
 		{Permission: "doom_loop", Action: ActionAsk},
 		{Permission: "external_directory", Action: ActionAsk, Extra: map[string]interface{}{"*": ActionAllow}},
 		{Permission: "question", Action: ActionDeny},
 		{Permission: "plan_enter", Action: ActionDeny},
 		{Permission: "plan_exit", Action: ActionDeny},
-		{Permission: "read", Action: ActionAllow, Extra: map[string]interface{}{
+		// Mode rules below mutate these entries. They must exist explicitly;
+		// the wildcard alone cannot be specialised per tool.
+		{Permission: "edit", Action: ActionAllow},
+		{Permission: "todoread", Action: ActionAllow},
+		{Permission: "todowrite", Action: ActionAllow},
+		{Permission: "read", Extra: map[string]interface{}{
 			"*":             ActionAllow,
 			"*.env":         ActionAsk,
 			"*.env.*":       ActionAsk,
 			"*.env.example": ActionAllow,
 		}},
+		// Keep the wildcard last for readability; the evaluator itself gives
+		// specific rules precedence over it.
+		{Permission: "*", Action: ActionAllow},
 	}
+}
+
+// SessionRuleset is the permissive default for interactive sessions. It keeps
+// the safety rules from DefaultRuleset but allows the workflow tools that are
+// only gated inside a specific agent mode (question/plan_enter/plan_exit).
+func SessionRuleset() Ruleset {
+	rs := DefaultRuleset()
+	for i := range rs {
+		switch rs[i].Permission {
+		case "question", "plan_enter", "plan_exit":
+			rs[i].Action = ActionAllow
+		}
+	}
+	return rs
 }
 
 type AgentMode string
@@ -88,6 +109,11 @@ func BuildAgentRuleset(mode AgentMode) Ruleset {
 		}
 	case ModeExplore:
 		for i := range rs {
+			// read is appended as an allow rule below; keep its extra
+			// patterns so the appended entry can match.
+			if rs[i].Permission == "read" {
+				continue
+			}
 			rs[i].Action = ActionDeny
 		}
 		rs = append(rs,

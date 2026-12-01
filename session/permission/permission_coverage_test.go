@@ -1,7 +1,6 @@
 package permission
 
 import (
-	"reflect"
 	"testing"
 )
 
@@ -81,6 +80,14 @@ func TestBuildAgentRulesetExploreOverridesEveryDefaultRule(t *testing.T) {
 		t.Fatalf("ruleset length = %d, want %d (defaults plus six read-only tools)", len(rs), len(base)+6)
 	}
 	for i, rule := range rs[:len(base)] {
+		if rule.Permission == "read" {
+			// read is appended below as an allow rule; its base entry keeps
+			// the extra patterns and must not be turned into a deny.
+			if rule.Action != "" {
+				t.Errorf("base read action = %q, want empty", rule.Action)
+			}
+			continue
+		}
 		if rule.Action != ActionDeny {
 			t.Errorf("base rule %d (%s) action = %q, want deny", i, rule.Permission, rule.Action)
 		}
@@ -94,14 +101,17 @@ func TestBuildAgentRulesetExploreOverridesEveryDefaultRule(t *testing.T) {
 	}
 }
 
-func TestBuildAgentRulesetGeneralAndSubagentKeepDefaults(t *testing.T) {
-	// The todoread/todowrite gates only apply when the base ruleset declares
-	// those permissions; the default ruleset routes them through "*", so the
-	// result stays byte-for-byte equal to the defaults.
+func TestBuildAgentRulesetGeneralAndSubagentDenyTodo(t *testing.T) {
 	base := DefaultRuleset()
 	for _, mode := range []AgentMode{ModeGeneral, ModeSubagent} {
-		if got := BuildAgentRuleset(mode); !reflect.DeepEqual(got, base) {
-			t.Errorf("%s ruleset = %+v, want defaults", mode, got)
+		got := BuildAgentRuleset(mode)
+		if len(got) != len(base) {
+			t.Fatalf("%s ruleset length = %d, want %d", mode, len(got), len(base))
+		}
+		for _, permission := range []string{"todoread", "todowrite"} {
+			if action := ruleAction(got, permission); action != ActionDeny {
+				t.Errorf("%s %s = %q, want deny", mode, permission, action)
+			}
 		}
 	}
 }
@@ -114,8 +124,8 @@ func TestDefaultRulesetReadEnvOverrides(t *testing.T) {
 			read = rule
 		}
 	}
-	if read.Action != ActionAllow {
-		t.Fatalf("read action = %q, want allow", read.Action)
+	if read.Action != "" {
+		t.Fatalf("read action = %q, want empty (extra patterns decide)", read.Action)
 	}
 	tests := map[string]Action{
 		"*":             ActionAllow,
@@ -127,6 +137,61 @@ func TestDefaultRulesetReadEnvOverrides(t *testing.T) {
 		if got, ok := read.Extra[pattern]; !ok || got != want {
 			t.Errorf("read extra[%q] = %v (present=%v), want %q", pattern, got, ok, want)
 		}
+	}
+
+	ev := NewEvaluator(rs)
+	if got := ev.Evaluate("Read", map[string]interface{}{"path": "/repo/main.go"}); got != ActionAllow {
+		t.Errorf("read main.go = %q, want allow", got)
+	}
+	if got := ev.Evaluate("Read", map[string]interface{}{"path": "/repo/.env"}); got != ActionAsk {
+		t.Errorf("read .env = %q, want ask", got)
+	}
+	if got := ev.Evaluate("Read", nil); got != ActionAllow {
+		t.Errorf("read nil input = %q, want allow", got)
+	}
+}
+
+func TestSessionRulesetAllowsWorkflowTools(t *testing.T) {
+	ev := NewEvaluator(SessionRuleset())
+	for _, permission := range []string{"question", "plan_enter", "plan_exit", "Bash", "Edit"} {
+		if got := ev.Evaluate(permission, nil); got != ActionAllow {
+			t.Errorf("session %s = %q, want allow", permission, got)
+		}
+	}
+	if got := ev.Evaluate("Read", map[string]interface{}{"path": "/repo/.env"}); got != ActionAsk {
+		t.Errorf("session .env read = %q, want ask", got)
+	}
+	if got := ev.Evaluate("doom_loop", nil); got != ActionAsk {
+		t.Errorf("session doom_loop = %q, want ask", got)
+	}
+}
+
+func TestBuildAgentRulesetEvaluation(t *testing.T) {
+	tests := []struct {
+		mode       AgentMode
+		permission string
+		want       Action
+	}{
+		{ModeBuild, "Edit", ActionAllow},
+		{ModePlan, "Edit", ActionDeny},
+		{ModePlan, "Read", ActionAllow},
+		{ModePlan, "question", ActionAllow},
+		{ModeSummary, "question", ActionDeny},
+		{ModeBuild, "plan_enter", ActionAllow},
+		{ModeGeneral, "todowrite", ActionDeny},
+		{ModeSubagent, "todoread", ActionDeny},
+		{ModeExplore, "Bash", ActionAllow},
+		{ModeExplore, "Edit", ActionDeny},
+		{ModeExplore, "Read", ActionAllow},
+		{ModeBuild, "unknown_tool", ActionAllow},
+	}
+	for _, tc := range tests {
+		t.Run(string(tc.mode)+"/"+tc.permission, func(t *testing.T) {
+			ev := NewEvaluator(BuildAgentRuleset(tc.mode))
+			if got := ev.Evaluate(tc.permission, nil); got != tc.want {
+				t.Fatalf("%s %s = %q, want %q", tc.mode, tc.permission, got, tc.want)
+			}
+		})
 	}
 }
 

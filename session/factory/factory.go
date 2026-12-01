@@ -412,11 +412,11 @@ func (f *sessionFactory) GetAgent(name string) (*sessionAgent.Info, bool) {
 // subagent tools are not session-scoped.
 func (f *sessionFactory) permissionRuleset() permission.Ruleset {
 	if len(f.config.Permission) > 0 {
-		return permission.Merge(permission.FromConfig(f.config.Permission), permission.DefaultRuleset())
+		return permission.Merge(permission.FromConfig(f.config.Permission), permission.SessionRuleset())
 	}
 	return permission.Merge(
 		permission.FromAllowDenyAsk(f.config.Tools.Denied, f.config.Tools.ApprovalRequired, f.config.Tools.Allowed),
-		permission.DefaultRuleset(),
+		permission.SessionRuleset(),
 	)
 }
 

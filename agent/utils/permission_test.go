@@ -60,7 +60,16 @@ func TestPermEvaluatorWildcardPermission(t *testing.T) {
 				{Permission: "Bash", Action: PermActionDeny},
 			},
 			perm: "Bash",
-			want: PermActionAllow, // first match wins: the wildcard is first
+			want: PermActionDeny, // specific rules take precedence over "*"
+		},
+		{
+			name: "specific rule wins case-insensitively",
+			rules: PermRuleset{
+				{Permission: "*", Action: PermActionAllow},
+				{Permission: "edit", Action: PermActionDeny},
+			},
+			perm: "Edit",
+			want: PermActionDeny,
 		},
 		{
 			name: "later wildcard cannot override earlier specific rule",
@@ -143,6 +152,33 @@ func TestPermEvaluatorExtraDefaultWithInput(t *testing.T) {
 	}
 	if got := ev.Evaluate("exec", nil); got != PermActionDeny {
 		t.Fatalf("Evaluate(nil input) = %q, want deny", got)
+	}
+}
+
+func TestPermEvaluatorExtraPatternsBeatDefault(t *testing.T) {
+	t.Parallel()
+
+	rs := PermRuleset{
+		{Permission: "read", Extra: map[string]interface{}{
+			"*":             string(PermActionAllow),
+			"*.env":         string(PermActionAsk),
+			"*.env.example": string(PermActionAllow),
+		}},
+	}
+	ev := NewPermEvaluator(rs)
+
+	tests := []struct {
+		path string
+		want PermAction
+	}{
+		{"main.go", PermActionAllow},
+		{"/repo/.env", PermActionAsk},
+		{"/repo/.env.example", PermActionAllow}, // longest pattern wins
+	}
+	for _, tt := range tests {
+		if got := ev.Evaluate("read", map[string]interface{}{"path": tt.path}); got != tt.want {
+			t.Fatalf("Evaluate(read, %q) = %q, want %q", tt.path, got, tt.want)
+		}
 	}
 }
 

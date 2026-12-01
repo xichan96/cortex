@@ -81,7 +81,7 @@ func (p *SessionToolPolicy) ruleset() permission.Ruleset {
 	}
 	return permission.Merge(
 		permission.FromAllowDenyAsk(p.Denied, p.ApprovalRequired, p.Allowed),
-		permission.DefaultRuleset(),
+		permission.SessionRuleset(),
 	)
 }
 

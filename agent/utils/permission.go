@@ -3,6 +3,7 @@ package utils
 
 import (
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -37,15 +38,27 @@ func (e *PermEvaluator) Evaluate(permission string, input map[string]interface{}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 
-	for _, rule := range e.Ruleset {
-		if rule.Permission != permission && rule.Permission != "*" {
-			continue
-		}
-		if rule.Pattern != "" && input != nil {
-			continue
-		}
-		if action := e.evaluateRule(rule, input); action != "" {
-			return action
+	// Specific rules always win over the wildcard, regardless of declaration
+	// order. This keeps a configured "*": "allow" from shadowing a later
+	// question/plan/edit or tool-specific rule (and keeps mode rules working
+	// when they are appended after the wildcard).
+	for _, wildcard := range []bool{false, true} {
+		for _, rule := range e.Ruleset {
+			isWildcard := rule.Permission == "*"
+			if isWildcard != wildcard {
+				continue
+			}
+			// Permission names and tool names differ in case across the
+			// codebase ("read" rule vs "Read" tool).
+			if !isWildcard && !strings.EqualFold(rule.Permission, permission) {
+				continue
+			}
+			if rule.Pattern != "" && input != nil {
+				continue
+			}
+			if action := e.evaluateRule(rule, input); action != "" {
+				return action
+			}
 		}
 	}
 
@@ -53,7 +66,7 @@ func (e *PermEvaluator) Evaluate(permission string, input map[string]interface{}
 		if _, ok := input["path"].(string); ok {
 			for _, rule := range e.Ruleset {
 				if rule.Permission == "external_directory" && rule.Extra != nil {
-					if defaultAction, ok := rule.Extra["*"].(string); ok && defaultAction == string(PermActionAllow) {
+					if defaultAction, ok := extraAction(rule.Extra["*"]); ok && defaultAction == PermActionAllow {
 						return PermActionAsk
 					}
 				}
@@ -64,24 +77,75 @@ func (e *PermEvaluator) Evaluate(permission string, input map[string]interface{}
 	return PermActionDeny
 }
 
+// extraSubject returns the path/command an Extra pattern is matched against.
+func extraSubject(input map[string]interface{}) string {
+	for _, key := range []string{"path", "file_path", "filePath", "command", "pattern"} {
+		if value, ok := input[key].(string); ok {
+			return value
+		}
+	}
+	return ""
+}
+
+// extraAction normalises the two shapes used in Extra maps: plain strings
+// (from config parsing) and PermAction values (from DefaultRuleset).
+func extraAction(value interface{}) (PermAction, bool) {
+	switch v := value.(type) {
+	case string:
+		return PermAction(v), true
+	case PermAction:
+		return v, true
+	default:
+		return "", false
+	}
+}
+
+// matchExtra matches the most specific glob in Extra against the input
+// subject. The "*" entry is a default and is handled by the caller.
+func matchExtra(extra map[string]interface{}, input map[string]interface{}) (PermAction, bool) {
+	subject := extraSubject(input)
+	if subject == "" {
+		return "", false
+	}
+	keys := make([]string, 0, len(extra))
+	for key := range extra {
+		if key != "*" {
+			keys = append(keys, key)
+		}
+	}
+	// Longest pattern first so "*.env.example" beats "*.env.*".
+	sort.Slice(keys, func(i, j int) bool {
+		if len(keys[i]) != len(keys[j]) {
+			return len(keys[i]) > len(keys[j])
+		}
+		return keys[i] < keys[j]
+	})
+	for _, key := range keys {
+		action, ok := extraAction(extra[key])
+		if !ok {
+			continue
+		}
+		for _, candidate := range []string{subject, filepath.Base(subject)} {
+			if matched, _ := filepath.Match(key, candidate); matched {
+				return action, true
+			}
+		}
+	}
+	return "", false
+}
+
 func (e *PermEvaluator) evaluateRule(rule PermRule, input map[string]interface{}) PermAction {
+	if rule.Extra != nil && input != nil {
+		if action, ok := matchExtra(rule.Extra, input); ok {
+			return action
+		}
+	}
 	if rule.Action != "" && rule.Pattern == "" {
 		return rule.Action
 	}
-	if rule.Extra != nil && input != nil {
-		if defaultAction, ok := rule.Extra["*"].(string); ok {
-			return PermAction(defaultAction)
-		}
-		for key, val := range rule.Extra {
-			if inputVal, exists := input[key]; exists {
-				if strVal, ok := inputVal.(string); ok {
-					if matched, _ := filepath.Match(key, strVal); matched {
-						if action, ok := val.(string); ok {
-							return PermAction(action)
-						}
-					}
-				}
-			}
+	if rule.Extra != nil && input != nil && rule.Action == "" {
+		if defaultAction, ok := extraAction(rule.Extra["*"]); ok {
+			return defaultAction
 		}
 	}
 	return ""
@@ -95,7 +159,7 @@ func (e *PermEvaluator) Merge(other PermRuleset) {
 
 func PermEvaluate(permission string, name string, ruleset PermRuleset) PermRule {
 	for _, rule := range ruleset {
-		if rule.Permission == permission || rule.Permission == "*" {
+		if strings.EqualFold(rule.Permission, permission) || rule.Permission == "*" {
 			if rule.Pattern != "" {
 				if matched, _ := filepath.Match(rule.Pattern, name); matched {
 					return rule
