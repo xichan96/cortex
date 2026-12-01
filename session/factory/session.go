@@ -132,7 +132,16 @@ func (f *sessionFactory) CreateSession(ctx context.Context, sessionID string, op
 	bgManager := shell.NewBackgroundShellManager()
 	f.sessionBgManagers[sessionID] = bgManager
 
-	sess = session.NewSession(sessionID, agent, f, shell.WithBackgroundShellManager(ctx, bgManager), cfg, plannerHelper, f.budget, wake)
+	sess = session.NewSession(session.SessionOptions{
+		ID:      sessionID,
+		Agent:   agent,
+		Factory: f,
+		Ctx:     shell.WithBackgroundShellManager(ctx, bgManager),
+		Config:  cfg,
+		Planner: plannerHelper,
+		Budget:  f.budget,
+		Wake:    wake,
+	})
 
 	// context-trace: orchestration events (planner/approval/question/subagent)
 	// flow to the recorder via the session observer (design §3.3).

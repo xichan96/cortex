@@ -20,7 +20,12 @@ import (
 // SessionRuntime touch in these unit tests.
 func newInertSession(t *testing.T, id string) *session.Session {
 	t.Helper()
-	return session.NewSession(id, nil, nil, context.Background(), session.DefaultConfig(), nil, nil, session.NoWakeSource())
+	return session.NewSession(session.SessionOptions{
+		ID:     id,
+		Ctx:    context.Background(),
+		Config: session.DefaultConfig(),
+		Wake:   session.NoWakeSource(),
+	})
 }
 
 func newDetachedClientSession(t *testing.T, id string, buf int) *ClientSession {
@@ -282,7 +287,13 @@ func TestSessionRuntimeEntriesFromMemory(t *testing.T) {
 	if err := mem.AddMessage(ctx, types.Message{Role: "assistant", Content: "two"}); err != nil {
 		t.Fatal(err)
 	}
-	sess := session.NewSession("entries", eng, nil, ctx, session.DefaultConfig(), nil, nil, session.NoWakeSource())
+	sess := session.NewSession(session.SessionOptions{
+		ID:     "entries",
+		Agent:  eng,
+		Ctx:    ctx,
+		Config: session.DefaultConfig(),
+		Wake:   session.NoWakeSource(),
+	})
 	cs := &ClientSession{
 		Session:    sess,
 		inputChan:  make(chan interface{}, 4),
