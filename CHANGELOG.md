@@ -84,6 +84,9 @@ current `dev` line contains breaking import/API changes, so its next release is
 
 ### Removed / Breaking
 
+- Removed the unused LangChain compatibility layer
+  (`LangChainAgentEngine`, `LangChainToolWrapper`, `LangChainToolAdapter`).
+  Cortex never depended on LangChain; these were dead code in stable packages.
 - `pkg/mcp` moved to `agent/mcp`; update imports to
   `github.com/xichan96/cortex/agent/mcp`.
 - The backend-neutral core of `dino/sandbox` moved to `pkg/sandbox`;
