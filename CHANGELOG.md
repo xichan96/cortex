@@ -12,7 +12,9 @@ compatibility and does not open a `/v2` module. Pin `v1.75.0` exactly if you
 were on an older tag; from v1.75.0 onward, the Stable surface follows semver.
 See [VERSIONING.md](VERSIONING.md).
 
-## [Unreleased] — target v1.75.0 (breaking cleanup)
+## [Unreleased]
+
+## [1.75.0] - 2026-12-01 (breaking cleanup)
 
 ### Added
 
