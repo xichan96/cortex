@@ -127,6 +127,9 @@ func (l *LongTermMem) Start() context.CancelFunc {
 
 // Stop 幂等停止后台 goroutine 并等待退出。
 func (l *LongTermMem) Stop() {
+	if l == nil {
+		return
+	}
 	l.mu.Lock()
 	cancel := l.cancel
 	l.cancel = nil

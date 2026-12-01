@@ -72,12 +72,24 @@ func LoadTraces(dir, session, traceID, threadID string) ([]TraceEvent, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Also include rotated .1 files.
+	// Also include rotated .1 files. The first glob already matches them
+	// (trace-*.jsonl matches trace-s.1.jsonl), so dedupe before reading —
+	// otherwise rotated events are replayed twice and paired tool calls
+	// collapse into duplicates.
 	rotated, err := filepath.Glob(filepath.Join(dir, "trace-*.1.jsonl"))
 	if err != nil {
 		return nil, err
 	}
-	matches = append(matches, rotated...)
+	seen := make(map[string]struct{}, len(matches)+len(rotated))
+	unique := matches[:0]
+	for _, path := range append(matches, rotated...) {
+		if _, ok := seen[path]; ok {
+			continue
+		}
+		seen[path] = struct{}{}
+		unique = append(unique, path)
+	}
+	matches = unique
 
 	for _, path := range matches {
 		f, err := os.Open(path)
@@ -135,10 +147,18 @@ func Reduce(events []TraceEvent) []*ReducedTurn {
 func reduceTrace(evts []TraceEvent) *ReducedTurn {
 	turn := &ReducedTurn{}
 	var iterIndex int = -1
-	var curIter *ReducedIteration
-	// tool_call start map: callID -> (input, startIteration)
+	// curIter is an index, not a pointer: appending dangling iterations below
+	// can reallocate turn.Iterations, which would leave a pointer into the
+	// previous backing array detached from the turn (dropping unpaired tool
+	// calls at the end of the fold).
+	curIter := -1
+	appendIter := func(index int) int {
+		turn.Iterations = append(turn.Iterations, ReducedIteration{Index: index})
+		return len(turn.Iterations) - 1
+	}
+	// tool_call start map: callID -> (input, iteration position)
 	type toolStart struct {
-		iter  *ReducedIteration
+		iter  int
 		input any
 	}
 	toolStarts := make(map[string]toolStart)
@@ -181,10 +201,9 @@ func reduceTrace(evts []TraceEvent) *ReducedTurn {
 			if ev.Iteration == nil {
 				continue
 			}
-			if ev.Iteration != nil && *ev.Iteration != iterIndex {
+			if *ev.Iteration != iterIndex {
 				iterIndex = *ev.Iteration
-				turn.Iterations = append(turn.Iterations, ReducedIteration{Index: iterIndex})
-				curIter = &turn.Iterations[len(turn.Iterations)-1]
+				curIter = appendIter(iterIndex)
 			}
 			// llm_call start contributes the tool list for its end pairing.
 		case EventLLMCallEnd:
@@ -192,19 +211,17 @@ func reduceTrace(evts []TraceEvent) *ReducedTurn {
 			_ = json.Unmarshal(ev.Payload, &p)
 			if ev.Iteration != nil && *ev.Iteration != iterIndex {
 				iterIndex = *ev.Iteration
-				turn.Iterations = append(turn.Iterations, ReducedIteration{Index: iterIndex})
-				curIter = &turn.Iterations[len(turn.Iterations)-1]
+				curIter = appendIter(iterIndex)
 			}
-			if curIter == nil {
+			if curIter < 0 {
 				iterIndex = 0
-				turn.Iterations = append(turn.Iterations, ReducedIteration{Index: 0})
-				curIter = &turn.Iterations[len(turn.Iterations)-1]
+				curIter = appendIter(0)
 			}
 			tools := make([]string, 0, len(p.ToolCalls))
 			for _, tc := range p.ToolCalls {
 				tools = append(tools, tc.Tool)
 			}
-			curIter.LLMCalls = append(curIter.LLMCalls, ReducedLLMCall{
+			turn.Iterations[curIter].LLMCalls = append(turn.Iterations[curIter].LLMCalls, ReducedLLMCall{
 				Output:     p.Reasoning, // note: output text is not in llm_call_end for stream (in chunks); keep reasoning
 				Reasoning:  p.Reasoning,
 				Usage:      p.Usage,
@@ -217,20 +234,18 @@ func reduceTrace(evts []TraceEvent) *ReducedTurn {
 			_ = json.Unmarshal(ev.Payload, &p)
 			if ev.Iteration != nil && *ev.Iteration != iterIndex {
 				iterIndex = *ev.Iteration
-				turn.Iterations = append(turn.Iterations, ReducedIteration{Index: iterIndex})
-				curIter = &turn.Iterations[len(turn.Iterations)-1]
+				curIter = appendIter(iterIndex)
 			}
-			if curIter == nil {
+			if curIter < 0 {
 				iterIndex = 0
-				turn.Iterations = append(turn.Iterations, ReducedIteration{Index: 0})
-				curIter = &turn.Iterations[len(turn.Iterations)-1]
+				curIter = appendIter(0)
 			}
 			toolStarts[p.ToolCallID] = toolStart{iter: curIter, input: p.Input}
 		case EventToolResult:
 			var p ToolResultPayload
 			_ = json.Unmarshal(ev.Payload, &p)
 			if st, ok := toolStarts[p.ToolCallID]; ok {
-				st.iter.ToolCalls = append(st.iter.ToolCalls, ReducedToolCall{
+				turn.Iterations[st.iter].ToolCalls = append(turn.Iterations[st.iter].ToolCalls, ReducedToolCall{
 					ToolName:   p.ToolName,
 					ToolCallID: p.ToolCallID,
 					Input:      st.input,
@@ -251,7 +266,7 @@ func reduceTrace(evts []TraceEvent) *ReducedTurn {
 			var p ToolErrorPayload
 			_ = json.Unmarshal(ev.Payload, &p)
 			if st, ok := toolStarts[p.ToolCallID]; ok {
-				st.iter.ToolCalls = append(st.iter.ToolCalls, ReducedToolCall{
+				turn.Iterations[st.iter].ToolCalls = append(turn.Iterations[st.iter].ToolCalls, ReducedToolCall{
 					ToolName: p.ToolName, ToolCallID: p.ToolCallID, Input: st.input,
 					Error: p.Error, DurationMS: p.DurationMS,
 				})
@@ -269,7 +284,7 @@ func reduceTrace(evts []TraceEvent) *ReducedTurn {
 
 	// Any unpaired tool_call start => dangling.
 	for callID, st := range toolStarts {
-		st.iter.ToolCalls = append(st.iter.ToolCalls, ReducedToolCall{
+		turn.Iterations[st.iter].ToolCalls = append(turn.Iterations[st.iter].ToolCalls, ReducedToolCall{
 			ToolName: "", ToolCallID: callID, Input: st.input, Dangling: true,
 		})
 	}
