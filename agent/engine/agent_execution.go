@@ -496,7 +496,7 @@ func (ae *AgentEngine) runToolCallsByLayerIter(ctx context.Context, sortedToolCa
 	ae.mu.RUnlock()
 
 	// Get hooks
-	hookRunner := hooks.NewRunner(ae.getHooks(), "", "")
+	hookRunner := hooks.NewRunnerWithContext(ctx, ae.getHooks(), "", "")
 
 	// Claude Code scheduling: read-only calls run concurrently, while mutating
 	// calls (Write/Edit/Bash and custom tools without a read-only hint) are
@@ -1109,7 +1109,7 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 	go func() {
 		// Create hooks runner
 		ae.mu.RLock()
-		hookRunner := hooks.NewRunner(ae.hooks, "", "")
+		hookRunner := hooks.NewRunnerWithContext(ctx, ae.hooks, "", "")
 		ae.mu.RUnlock()
 
 		defer func() {
@@ -1583,7 +1583,7 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 	overflowRetried := false
 
 	// Get hooks
-	hookRunner := hooks.NewRunner(ae.getHooks(), "", "")
+	hookRunner := hooks.NewRunnerWithContext(ctx, ae.getHooks(), "", "")
 
 	for iteration = 0; iteration < maxIterations; iteration++ {
 		// Call OnBeforeIteration hook
@@ -1756,7 +1756,7 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 	defer cancel()
 
 	// Get hooks
-	hookRunner := hooks.NewRunner(ae.getHooks(), "", "")
+	hookRunner := hooks.NewRunnerWithContext(ctx, ae.getHooks(), "", "")
 
 	if ae.model == nil {
 		return nil, false, errors.NewError(errors.EC_STREAM_CHAT_FAILED.Code, "LLM model provider is nil")

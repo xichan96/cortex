@@ -2,6 +2,8 @@ package hooks
 
 import (
 	"context"
+	"maps"
+	"sync"
 	"time"
 
 	"github.com/xichan96/cortex/agent/types"
@@ -261,19 +263,37 @@ func (NoOpHooks) OnAfterEnd(ctx context.Context, hc *HookContext, finalResult *t
 }
 func (NoOpHooks) OnError(ctx context.Context, hc *HookContext, err error) error { return nil }
 
-// Runner is a helper to run hooks from AgentEngine
+// Runner is a helper to run hooks from AgentEngine. It is safe for concurrent
+// use: every hook call receives its own HookContext snapshot, so tool hooks
+// running in parallel cannot race on Iteration/Timestamp or the Metadata map.
 type Runner struct {
 	hooks Hooks
-	ctx   *HookContext
+	ctx   context.Context
+
+	mu      sync.Mutex
+	hookCtx HookContext
 }
 
+// NewRunner creates a Runner whose hooks run with context.Background(), so the
+// caller's cancellation and deadlines do not reach them.
+//
+// Deprecated: use NewRunnerWithContext so hooks inherit the turn's context.
 func NewRunner(hooks Hooks, agentID, sessionID string) *Runner {
+	return NewRunnerWithContext(context.Background(), hooks, agentID, sessionID)
+}
+
+// NewRunnerWithContext creates a Runner whose hook calls inherit ctx.
+func NewRunnerWithContext(ctx context.Context, hooks Hooks, agentID, sessionID string) *Runner {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if hooks == nil {
 		hooks = NoOpHooks{}
 	}
 	return &Runner{
 		hooks: hooks,
-		ctx: &HookContext{
+		ctx:   ctx,
+		hookCtx: HookContext{
 			AgentID:   agentID,
 			SessionID: sessionID,
 			Timestamp: time.Now(),
@@ -282,41 +302,56 @@ func NewRunner(hooks Hooks, agentID, sessionID string) *Runner {
 	}
 }
 
+// snapshot returns a per-call copy of the runner's HookContext.
+func (r *Runner) snapshot() *HookContext {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	hc := r.hookCtx
+	hc.Metadata = maps.Clone(r.hookCtx.Metadata)
+	return &hc
+}
+
+func (r *Runner) setIteration(iteration int) {
+	r.mu.Lock()
+	r.hookCtx.Iteration = iteration
+	r.hookCtx.Timestamp = time.Now()
+	r.mu.Unlock()
+}
+
 func (r *Runner) BeforeStart(input *types.AgentInput) error {
-	return r.hooks.OnBeforeStart(context.Background(), r.ctx, input)
+	return r.hooks.OnBeforeStart(r.ctx, r.snapshot(), input)
 }
 
 func (r *Runner) BeforeIteration(iteration int) error {
-	r.ctx.Iteration = iteration
-	r.ctx.Timestamp = time.Now()
-	return r.hooks.OnBeforeIteration(context.Background(), r.ctx, iteration)
+	r.setIteration(iteration)
+	return r.hooks.OnBeforeIteration(r.ctx, r.snapshot(), iteration)
 }
 
 func (r *Runner) BeforeLLMCall(messages []types.Message) error {
-	return r.hooks.OnBeforeLLMCall(context.Background(), r.ctx, messages)
+	return r.hooks.OnBeforeLLMCall(r.ctx, r.snapshot(), messages)
 }
 
 func (r *Runner) BeforeToolCall(toolName string, input map[string]interface{}) error {
-	return r.hooks.OnBeforeToolCall(context.Background(), r.ctx, toolName, input)
+	return r.hooks.OnBeforeToolCall(r.ctx, r.snapshot(), toolName, input)
 }
 
 func (r *Runner) AfterToolCall(toolName string, output interface{}, err error) error {
-	return r.hooks.OnAfterToolCall(context.Background(), r.ctx, toolName, output, err)
+	return r.hooks.OnAfterToolCall(r.ctx, r.snapshot(), toolName, output, err)
 }
 
 func (r *Runner) AfterLLMCall(response *types.Message) error {
-	return r.hooks.OnAfterLLMCall(context.Background(), r.ctx, response)
+	return r.hooks.OnAfterLLMCall(r.ctx, r.snapshot(), response)
 }
 
 func (r *Runner) AfterIteration(iteration int, result *types.AgentResult) error {
-	r.ctx.Iteration = iteration
-	return r.hooks.OnAfterIteration(context.Background(), r.ctx, iteration, result)
+	r.setIteration(iteration)
+	return r.hooks.OnAfterIteration(r.ctx, r.snapshot(), iteration, result)
 }
 
 func (r *Runner) AfterEnd(finalResult *types.AgentResult) error {
-	return r.hooks.OnAfterEnd(context.Background(), r.ctx, finalResult)
+	return r.hooks.OnAfterEnd(r.ctx, r.snapshot(), finalResult)
 }
 
 func (r *Runner) OnError(err error) error {
-	return r.hooks.OnError(context.Background(), r.ctx, err)
+	return r.hooks.OnError(r.ctx, r.snapshot(), err)
 }
