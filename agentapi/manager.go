@@ -19,14 +19,24 @@ import (
 // the WebSocket broker; the host supplies the LLM runtime factory, system
 // prompt, authorization and product extensions.
 type Manager struct {
-	opts           Options
-	mu             sync.Mutex
-	live           map[string]*liveSession
-	broker         sync.Map // conversation id -> *sessionproto.Broker
-	now            func() time.Time
-	idleLimit      time.Duration
-	stop           chan struct{}
-	stopOnce       sync.Once
+	opts      Options
+	mu        sync.Mutex
+	live      map[string]*liveSession
+	broker    sync.Map // conversation id -> *sessionproto.Broker
+	now       func() time.Time
+	idleLimit time.Duration
+	stop      chan struct{}
+	stopOnce  sync.Once
+	// baseCtx is cancelled by Close. Mapper callbacks and the async usage
+	// write derive from it so in-flight store work is cancelled instead of
+	// racing a host that tears its store down after Close returns.
+	baseCtx context.Context
+	cancel  context.CancelFunc
+	// usageWG tracks async usage writes; usageMu guards closing so no new
+	// write is spawned once Close has started draining.
+	usageMu        sync.Mutex
+	usageWG        sync.WaitGroup
+	closing        bool
 	debugMu        sync.Mutex
 	debugEvents    int64
 	debugLast      string
@@ -55,21 +65,57 @@ func NewManager(opts Options) (*Manager, error) {
 	if idle <= 0 {
 		idle = 12 * time.Minute
 	}
+	baseCtx, cancel := context.WithCancel(context.Background())
 	m := &Manager{
 		opts:      opts,
 		live:      make(map[string]*liveSession),
 		now:       time.Now,
 		idleLimit: idle,
 		stop:      make(chan struct{}),
+		baseCtx:   baseCtx,
+		cancel:    cancel,
 	}
 	go m.watchdog()
 	return m, nil
 }
 
-// Close stops all live runtimes.
+// baseContext is the cancel-on-Close context used by mapper callbacks. It
+// tolerates a zero-value Manager so hosts/tests that build one directly do not
+// panic.
+func (m *Manager) baseContext() context.Context {
+	if m.baseCtx != nil {
+		return m.baseCtx
+	}
+	return context.Background()
+}
+
+// spawnUsage runs one async usage write. Writes are refused once Close has
+// begun, and Close waits for the ones already running (M7): a host may close
+// its store as soon as Close returns.
+func (m *Manager) spawnUsage(fn func(context.Context)) {
+	m.usageMu.Lock()
+	if m.closing {
+		m.usageMu.Unlock()
+		return
+	}
+	m.usageWG.Add(1)
+	m.usageMu.Unlock()
+	go func() {
+		defer m.usageWG.Done()
+		fn(m.baseContext())
+	}()
+}
+
+// Close stops all live runtimes and drains in-flight async writes.
 func (m *Manager) Close(ctx context.Context) {
 	if m == nil {
 		return
+	}
+	m.usageMu.Lock()
+	m.closing = true
+	m.usageMu.Unlock()
+	if m.cancel != nil {
+		m.cancel()
 	}
 	m.mu.Lock()
 	live := make([]*liveSession, 0, len(m.live))
@@ -83,6 +129,7 @@ func (m *Manager) Close(ctx context.Context) {
 		_ = ls.rt.Close(ctx)
 		ls.state.Close()
 	}
+	m.usageWG.Wait()
 }
 
 func (m *Manager) watchdog() {
@@ -262,14 +309,14 @@ func (m *Manager) mapper(ls *liveSession, regenerateOf string) *sessionproto.Eve
 				CreatedAt:      m.now(),
 				UpdatedAt:      m.now(),
 			}
-			if err := m.opts.Store.Append(context.Background(), ls.conv.ID, row); err != nil {
+			if err := m.opts.Store.Append(m.baseContext(), ls.conv.ID, row); err != nil {
 				return nil, err
 			}
 			ls.state.SetRoundMessage(ls.state.Current(), row.ID, row.Seq)
 			return &sessionproto.OutboundMessage{ID: row.ID, Seq: row.Seq}, nil
 		},
 		Persist: func(id, content, parts, state, reason string) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(m.baseContext(), 10*time.Second)
 			defer cancel()
 			if err := m.opts.Store.UpdateContent(ctx, id, content, parts); err != nil {
 				return err
@@ -282,24 +329,27 @@ func (m *Manager) mapper(ls *liveSession, regenerateOf string) *sessionproto.Eve
 			msgID, _ := ls.state.RoundMessage()
 			if msgID != "" {
 				// Never write usage synchronously inside the mapper lock: a slow
-				// DB write would block the pump before the Done event.
-				go func(id string, n int64) {
+				// DB write would block the pump before the Done event. The write
+				// is tracked so Close drains it (M7).
+				id := msgID
+				n := tokens
+				m.spawnUsage(func(ctx context.Context) {
 					raw, err := json.Marshal(map[string]any{"tokens": n})
 					if err != nil {
 						return
 					}
-					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+					ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 					defer cancel()
 					_ = m.opts.Store.UpdateUsage(ctx, id, string(raw))
-				}(msgID, tokens)
+				})
 			}
 			if m.opts.Extensions != nil {
-				m.opts.Extensions.OnUsage(context.Background(), ls.conv, Usage{Tokens: tokens})
+				m.opts.Extensions.OnUsage(m.baseContext(), ls.conv, Usage{Tokens: tokens})
 			}
 		},
 		OnRoundStart: func(messageID string) {
 			if te, ok := m.opts.Extensions.(TurnExtension); ok {
-				te.OnTurnStart(context.Background(), ls.conv, ls.userID, messageID)
+				te.OnTurnStart(m.baseContext(), ls.conv, ls.userID, messageID)
 			}
 		},
 		OnRoundEnd: func(state, reason string) {
@@ -312,7 +362,7 @@ func (m *Manager) mapper(ls *liveSession, regenerateOf string) *sessionproto.Eve
 				release()
 			}
 			if te, ok := m.opts.Extensions.(TurnExtension); ok {
-				te.OnTurnEnd(context.Background(), ls.conv, ls.userID, messageID, state, reason)
+				te.OnTurnEnd(m.baseContext(), ls.conv, ls.userID, messageID, state, reason)
 			}
 		},
 		ClearQuestions: func(messageID string) {},

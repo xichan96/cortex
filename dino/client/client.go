@@ -157,6 +157,13 @@ type ClientSession struct {
 	errChan    chan error
 	wg         sync.WaitGroup
 	closeOnce  sync.Once
+
+	// sendMu guards closed and the inputChan send: Close closes inputChan
+	// after draining the forwarding goroutines, so Send must stop touching it
+	// once Close has begun. Without this, Send after Close panics with
+	// "send on closed channel".
+	sendMu sync.Mutex
+	closed bool
 }
 
 func (cs *ClientSession) Input() chan<- interface{} {
@@ -176,6 +183,11 @@ func (cs *ClientSession) Err() <-chan error {
 }
 
 func (cs *ClientSession) Send(ctx context.Context, input types.AgentInput) error {
+	cs.sendMu.Lock()
+	defer cs.sendMu.Unlock()
+	if cs.closed {
+		return errors.New("session closed")
+	}
 	select {
 	case cs.inputChan <- input:
 		return nil
@@ -228,6 +240,12 @@ func (cs *ClientSession) Close() {
 	cs.closeOnce.Do(func() {
 		close(cs.doneChan)
 
+		// Stop new sends before the channels below are closed. An in-flight
+		// Send is already selecting on doneChan, so this lock is bounded.
+		cs.sendMu.Lock()
+		cs.closed = true
+		cs.sendMu.Unlock()
+
 		if cs.Session != nil {
 			cs.Session.Close()
 		}
@@ -266,7 +284,16 @@ func (cs *ClientSession) handleInput() {
 			if !ok {
 				return
 			}
-			input <- msg
+			// The session run loop may have exited (session Close cancels ctx)
+			// while a message is in flight; a bare send would block Close
+			// forever at wg.Wait.
+			select {
+			case input <- msg:
+			case <-ctx.Done():
+				return
+			case <-cs.doneChan:
+				return
+			}
 		case <-ctx.Done():
 			return
 		}
@@ -435,7 +462,14 @@ func (hb *HandlerBuilder) Build() string {
 			}
 		case EventTypeThinking:
 			if hb.onThinking != nil {
-				hb.onThinking(event.Thinking)
+				// dino's engine path carries reasoning text in Content (see
+				// session.forwardStreamResult); Thinking stays for producers
+				// that set it explicitly.
+				thinking := event.Thinking
+				if thinking == "" {
+					thinking = event.Content
+				}
+				hb.onThinking(thinking)
 			}
 		case EventTypeToolCall:
 			if hb.onToolCall != nil {
