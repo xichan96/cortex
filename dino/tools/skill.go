@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -50,7 +51,7 @@ func (t *SkillTool) Schema() map[string]interface{} {
 func (t *SkillTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	skillName := firstString(input, "skill_name", "skillName", "name")
 	if skillName == "" {
-		return nil, fmt.Errorf("skill_name is required")
+		return nil, errors.New("skill_name is required")
 	}
 
 	skill, exists := t.skills[skillName]

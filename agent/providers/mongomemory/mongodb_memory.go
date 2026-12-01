@@ -2,6 +2,7 @@ package mongomemory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -228,7 +229,7 @@ func (p *MongoDBMemoryProvider) StoredMessageCount(ctx context.Context) (int, er
 // CompressMemory compresses old messages into a summary (implements MemoryProvider interface)
 func (p *MongoDBMemoryProvider) CompressMemory(ctx context.Context, llm types.LLMProvider, maxMessages int) error {
 	if llm == nil {
-		return fmt.Errorf("LLM provider is required for memory compression")
+		return errors.New("LLM provider is required for memory compression")
 	}
 
 	p.compressMu.Lock()

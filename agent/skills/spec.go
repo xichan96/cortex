@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -367,7 +368,7 @@ func splitFrontmatter(data []byte) (string, string, error) {
 			return frontmatter, body, nil
 		}
 	}
-	return "", "", fmt.Errorf("frontmatter was not closed with '---'")
+	return "", "", errors.New("frontmatter was not closed with '---'")
 }
 
 // defaultSkillName derives a name when frontmatter omits it: the parent

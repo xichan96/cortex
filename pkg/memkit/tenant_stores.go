@@ -2,6 +2,7 @@ package memkit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 )
 
@@ -133,7 +134,7 @@ func (t *tenantIndexStore) GetIndex(ctx context.Context, _, sourceID string) (*I
 
 func (t *tenantIndexStore) UpdateIndex(ctx context.Context, tree *IndexTree) error {
 	if tree.UserID != t.uid {
-		return fmt.Errorf("index not found")
+		return errors.New("index not found")
 	}
 	return t.inner.UpdateIndex(ctx, tree)
 }

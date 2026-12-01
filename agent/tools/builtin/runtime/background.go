@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	_ "embed"
+	stderrors "errors"
 	"fmt"
 	"strings"
 
@@ -49,7 +50,7 @@ func (t *JobKillTool) Execute(ctx context.Context, input map[string]interface{})
 	}
 	shellID, ok := input["shell_id"].(string)
 	if !ok || shellID == "" {
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("shell_id is required"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("shell_id is required"))
 	}
 	if err := defaultBgManager.Kill(shellID); err != nil {
 		return nil, errors.EC_TOOL_EXECUTION_FAILED.Wrap(err)
@@ -101,7 +102,7 @@ func (t *JobOutputTool) Execute(ctx context.Context, input map[string]interface{
 	}
 	shellID, ok := input["shell_id"].(string)
 	if !ok || shellID == "" {
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("shell_id is required"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("shell_id is required"))
 	}
 	bs, ok := defaultBgManager.Get(shellID)
 	if !ok {

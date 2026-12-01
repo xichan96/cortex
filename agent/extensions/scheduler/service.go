@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -131,7 +132,7 @@ func (s *Service) handleAgentTask(ctx context.Context, job *xcron.Job) error {
 	}
 
 	if s.llmProvider == nil {
-		return fmt.Errorf("agent LLM provider not configured")
+		return errors.New("agent LLM provider not configured")
 	}
 
 	if len(agentPayload.Skills) == 0 && s.skillRegistry != nil {

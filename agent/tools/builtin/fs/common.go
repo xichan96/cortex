@@ -167,7 +167,7 @@ func EffectiveWorkingDir(workspace string) string {
 func SafePath(ctx context.Context, workspace, requested string) (string, error) {
 	if workspace == "*" {
 		if strings.TrimSpace(requested) == "" {
-			return "", fmt.Errorf("path required")
+			return "", errors.New("path required")
 		}
 		if filepath.IsAbs(requested) {
 			return filepath.Clean(requested), nil

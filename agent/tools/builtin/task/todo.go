@@ -3,7 +3,7 @@ package task
 import (
 	"context"
 	_ "embed"
-	"fmt"
+	stderrors "errors"
 	"sort"
 	"strconv"
 	"sync"
@@ -99,7 +99,7 @@ func (t *TodoTool) Execute(ctx context.Context, input map[string]interface{}) (i
 	case "list":
 		return t.opList()
 	default:
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("operation must be add, remove, update, or list"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("operation must be add, remove, update, or list"))
 	}
 }
 
@@ -111,7 +111,7 @@ func (t *TodoTool) opAdd(input map[string]interface{}) (interface{}, error) {
 		}
 	}
 	if content == "" {
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("content is required for add"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("content is required for add"))
 	}
 	activeForm, _ := input["active_form"].(string)
 	if activeForm == "" {
@@ -129,12 +129,12 @@ func (t *TodoTool) opAdd(input map[string]interface{}) (interface{}, error) {
 func (t *TodoTool) opRemove(input map[string]interface{}) (interface{}, error) {
 	id, _ := input["task_id"].(string)
 	if id == "" {
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("task_id is required for remove"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("task_id is required for remove"))
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if _, ok := t.tasks[id]; !ok {
-		return nil, errors.EC_TOOL_EXECUTION_FAILED.Wrap(fmt.Errorf("unknown task_id"))
+		return nil, errors.EC_TOOL_EXECUTION_FAILED.Wrap(stderrors.New("unknown task_id"))
 	}
 	delete(t.tasks, id)
 	return map[string]interface{}{"removed": id}, nil
@@ -145,20 +145,20 @@ func parseState(s string) (TaskState, error) {
 	case TaskStatePending, TaskStateInProgress, TaskStateCompleted, TaskStateCancelled:
 		return TaskState(s), nil
 	default:
-		return "", fmt.Errorf("invalid state")
+		return "", stderrors.New("invalid state")
 	}
 }
 
 func (t *TodoTool) opUpdate(input map[string]interface{}) (interface{}, error) {
 	id, _ := input["task_id"].(string)
 	if id == "" {
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("task_id is required for update"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("task_id is required for update"))
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	task, ok := t.tasks[id]
 	if !ok {
-		return nil, errors.EC_TOOL_EXECUTION_FAILED.Wrap(fmt.Errorf("unknown task_id"))
+		return nil, errors.EC_TOOL_EXECUTION_FAILED.Wrap(stderrors.New("unknown task_id"))
 	}
 	if v, ok := input["content"].(string); ok && v != "" {
 		task.Content = v

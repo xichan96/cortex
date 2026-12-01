@@ -1,6 +1,7 @@
 package chatstore
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -103,10 +104,10 @@ func (m *MemDir) GetEntry(id string) (*MemoryEntry, error) {
 
 func (m *MemDir) AddEntry(entry *MemoryEntry) error {
 	if entry == nil {
-		return fmt.Errorf("nil entry")
+		return errors.New("nil entry")
 	}
 	if entry.Title == "" || entry.Hook == "" {
-		return fmt.Errorf("title and hook are required")
+		return errors.New("title and hook are required")
 	}
 	now := time.Now()
 	m.mu.Lock()
@@ -128,7 +129,7 @@ func (m *MemDir) AddEntry(entry *MemoryEntry) error {
 
 func (m *MemDir) UpdateEntry(entry *MemoryEntry) error {
 	if entry == nil || entry.ID == "" {
-		return fmt.Errorf("entry id required")
+		return errors.New("entry id required")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

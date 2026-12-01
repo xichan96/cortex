@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -284,7 +285,7 @@ func ConvertToMCPServerConfig(config map[string]interface{}) (*ServerConfig, err
 	if name, ok := config["name"].(string); ok {
 		serverConfig.Name = name
 	} else {
-		return nil, fmt.Errorf("MCP server config missing name")
+		return nil, errors.New("MCP server config missing name")
 	}
 
 	if url, ok := config["url"].(string); ok {

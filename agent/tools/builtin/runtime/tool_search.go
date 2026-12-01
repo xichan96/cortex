@@ -3,7 +3,7 @@ package runtime
 import (
 	"context"
 	_ "embed"
-	"fmt"
+	"errors"
 
 	"github.com/xichan96/cortex/agent/types"
 )
@@ -72,7 +72,7 @@ type DiscoverResult struct {
 func (t *ToolSearchTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	query, _ := input["query"].(string)
 	if query == "" {
-		return nil, fmt.Errorf("query is required")
+		return nil, errors.New("query is required")
 	}
 	maxResults := 8
 	if mr, ok := input["max_results"].(float64); ok && mr > 0 {

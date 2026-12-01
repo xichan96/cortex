@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,7 +24,7 @@ type FileSnapshot struct {
 
 func SaveFileSnapshot(path string, snap *FileSnapshot) error {
 	if snap == nil {
-		return fmt.Errorf("nil snapshot")
+		return errors.New("nil snapshot")
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -53,7 +54,7 @@ func LoadFileSnapshot(path string) (*FileSnapshot, error) {
 
 func BuildSnapshotFromSession(ctx context.Context, s *Session) (*FileSnapshot, error) {
 	if s == nil {
-		return nil, fmt.Errorf("nil session")
+		return nil, errors.New("nil session")
 	}
 	snap := &FileSnapshot{
 		Version:   FileSnapshotVersion,
@@ -77,23 +78,23 @@ func BuildSnapshotFromSession(ctx context.Context, s *Session) (*FileSnapshot, e
 
 func ApplySnapshotToSession(ctx context.Context, s *Session, snap *FileSnapshot) error {
 	if s == nil || snap == nil {
-		return fmt.Errorf("nil session or snapshot")
+		return errors.New("nil session or snapshot")
 	}
 	if snap.SessionID != s.ID() {
 		return fmt.Errorf("snapshot session_id %q != session %q", snap.SessionID, s.ID())
 	}
 	ag := s.GetAgent()
 	if ag == nil {
-		return fmt.Errorf("no agent")
+		return errors.New("no agent")
 	}
 	mem := s.GetMemory()
 	if len(snap.Messages) > 0 {
 		if mem == nil {
-			return fmt.Errorf("snapshot has messages but session has no memory")
+			return errors.New("snapshot has messages but session has no memory")
 		}
 		replay, ok := mem.(types.MemoryReplay)
 		if !ok {
-			return fmt.Errorf("memory does not implement MemoryReplay")
+			return errors.New("memory does not implement MemoryReplay")
 		}
 		if err := replay.ReplayMessages(ctx, snap.Messages); err != nil {
 			return err

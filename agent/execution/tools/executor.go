@@ -121,8 +121,7 @@ func (e *backendExecutor) Execute(ctx context.Context, c *pipeline.Call) (any, e
 	if edge {
 		if backgroundArgPresent(c.Args) {
 			// 执行面只有同步 Exec；回退本机等于把远程命令跑在本机。
-			return commandErrorResult(command, fmt.Errorf(
-				"边缘执行后端不支持后台任务：不会回退到本机 Bash；请在命令内自行后台化（如 nohup ... &）或拆成同步命令")), nil
+			return commandErrorResult(command, errors.New("边缘执行后端不支持后台任务：不会回退到本机 Bash；请在命令内自行后台化（如 nohup ... &）或拆成同步命令")), nil
 		}
 		if key, ok := unsupportedEdgeArg(c.Args); ok {
 			return commandErrorResult(command, fmt.Errorf(
@@ -138,14 +137,14 @@ func (e *backendExecutor) Execute(ctx context.Context, c *pipeline.Call) (any, e
 	dir, dirOK := dirArg(c.Args)
 	if !dirOK {
 		if edge {
-			return commandErrorResult(command, fmt.Errorf("dir 必须是字符串")), nil
+			return commandErrorResult(command, errors.New("dir 必须是字符串")), nil
 		}
 		return c.Tool.Execute(ctx, c.Args)
 	}
 	timeout, ok := commandTimeoutArg(c.Args)
 	if !ok {
 		if edge {
-			return commandErrorResult(command, fmt.Errorf("timeout 参数无效：不会回退到本机 Bash")), nil
+			return commandErrorResult(command, errors.New("timeout 参数无效：不会回退到本机 Bash")), nil
 		}
 		return c.Tool.Execute(ctx, c.Args)
 	}
@@ -209,11 +208,11 @@ func commandErrorResult(command string, err error) map[string]any {
 // 解析失败必须失败关闭，绝不能回落到会话默认设备或本机。
 func (e *backendExecutor) selectBackend(ctx context.Context, c *pipeline.Call) (execution.Backend, error) {
 	if e == nil || e.router == nil {
-		return nil, fmt.Errorf("执行面未初始化")
+		return nil, errors.New("执行面未初始化")
 	}
 	device, ok := deviceArg(c.Args)
 	if !ok {
-		return nil, fmt.Errorf("device 必须是字符串（设备别名或 device_id）")
+		return nil, errors.New("device 必须是字符串（设备别名或 device_id）")
 	}
 	return e.router.SelectContextForDevice(ctx, c.SessionID, device)
 }

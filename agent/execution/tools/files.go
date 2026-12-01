@@ -12,6 +12,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -88,7 +89,7 @@ func EdgeStat(ctx context.Context, backend execution.Backend, path string, isNot
 func executeEdgeRead(ctx context.Context, args map[string]any, backend execution.Backend, isNotFound func(error) bool) (any, error) {
 	path := fileToolPath(args)
 	if path == "" {
-		return nil, fmt.Errorf("file_path is required")
+		return nil, errors.New("file_path is required")
 	}
 	info, exists, err := EdgeStat(ctx, backend, path, isNotFound)
 	if err != nil {
@@ -140,11 +141,11 @@ func executeEdgeRead(ctx context.Context, args map[string]any, backend execution
 func executeEdgeWrite(ctx context.Context, args map[string]any, backend execution.Backend, isNotFound func(error) bool) (any, error) {
 	path := fileToolPath(args)
 	if path == "" {
-		return nil, fmt.Errorf("file_path is required")
+		return nil, errors.New("file_path is required")
 	}
 	content, ok := args["content"].(string)
 	if !ok {
-		return nil, fmt.Errorf("content is required")
+		return nil, errors.New("content is required")
 	}
 	info, exists, err := EdgeStat(ctx, backend, path, isNotFound)
 	if err != nil {
@@ -171,7 +172,7 @@ func executeEdgeWrite(ctx context.Context, args map[string]any, backend executio
 func executeEdgeEdit(ctx context.Context, args map[string]any, backend execution.Backend, isNotFound func(error) bool) (any, error) {
 	path := fileToolPath(args)
 	if path == "" {
-		return nil, fmt.Errorf("file_path is required")
+		return nil, errors.New("file_path is required")
 	}
 	info, exists, err := EdgeStat(ctx, backend, path, isNotFound)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -37,7 +38,7 @@ type EngineProvider struct {
 // which case the provider's first catalog entry is used.
 func NewEngineProvider(p Provider, m *Model, opts EngineOptions) (*EngineProvider, error) {
 	if p == nil {
-		return nil, fmt.Errorf("model: nil provider")
+		return nil, errors.New("model: nil provider")
 	}
 	return &EngineProvider{provider: p, model: m, opts: opts}, nil
 }

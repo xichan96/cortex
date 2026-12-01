@@ -2,6 +2,7 @@ package types
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -541,7 +542,7 @@ func DeserializeMessageParts(data string) ([]MessagePart, error) {
 	}
 
 	if len(parts) == 0 && len(rawParts) > 0 {
-		return nil, fmt.Errorf("failed to deserialize any message parts")
+		return nil, errors.New("failed to deserialize any message parts")
 	}
 
 	return parts, nil

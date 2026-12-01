@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -187,7 +188,7 @@ func ParseQuestions(input map[string]interface{}, maxQuestions int) ([]question.
 		maxQuestions = question.MaxQuestions
 	}
 	if input == nil {
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("questions is required"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("questions is required"))
 	}
 
 	if raw, ok := input["questions"]; ok && raw != nil {
@@ -206,11 +207,11 @@ func ParseQuestions(input map[string]interface{}, maxQuestions int) ([]question.
 	if raw, ok := input["question"]; ok && raw != nil {
 		text, isString := raw.(string)
 		if !isString {
-			return nil, errors.EC_PARAMETER_INVALID.Wrap(fmt.Errorf("question must be a string"))
+			return nil, errors.EC_PARAMETER_INVALID.Wrap(stderrors.New("question must be a string"))
 		}
 		text = strings.TrimSpace(text)
 		if text == "" {
-			return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("question is required"))
+			return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("question is required"))
 		}
 		return []question.Spec{{
 			ID:       question.LegacyQuestionID,
@@ -245,7 +246,7 @@ func ValidateQuestions(specs []question.Spec, maxQuestions int) error {
 		maxQuestions = question.MaxQuestions
 	}
 	if len(specs) == 0 {
-		return errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("questions must contain at least 1 question"))
+		return errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("questions must contain at least 1 question"))
 	}
 	if len(specs) > maxQuestions {
 		return errors.EC_PARAMETER_INVALID.Wrap(fmt.Errorf("too many questions: got %d, max %d", len(specs), maxQuestions))

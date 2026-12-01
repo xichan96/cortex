@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -49,11 +50,11 @@ func indexTreeRootNodes(tree *IndexTree) []*IndexNode {
 
 func IndexTreeJSONForLLM(tree *IndexTree) ([]byte, error) {
 	if tree == nil {
-		return nil, fmt.Errorf("memory: tree is nil")
+		return nil, errors.New("memory: tree is nil")
 	}
 	roots := indexTreeRootNodes(tree)
 	if len(roots) == 0 {
-		return nil, fmt.Errorf("memory: empty index tree")
+		return nil, errors.New("memory: empty index tree")
 	}
 	wrap := struct {
 		DocTitle string              `json:"doc_title"`
@@ -83,10 +84,10 @@ func FormatPageIndexHitsExpert(hits []PageIndexHit) string {
 
 func TreeSearchIndexTree(ctx context.Context, llm LLMProvider, tree *IndexTree, query, expertContext string) (*TreeSearchResult, error) {
 	if llm == nil {
-		return nil, fmt.Errorf("memory: llm required")
+		return nil, errors.New("memory: llm required")
 	}
 	if strings.TrimSpace(query) == "" {
-		return nil, fmt.Errorf("memory: query required")
+		return nil, errors.New("memory: query required")
 	}
 	payload, err := IndexTreeJSONForLLM(tree)
 	if err != nil {
@@ -155,10 +156,10 @@ func parseTreeSearchJSON(content string) (*TreeSearchResult, error) {
 
 func SelectDocIDsByDescriptions(ctx context.Context, llm LLMProvider, query string, docs []DocSearchCandidate) ([]string, string, error) {
 	if llm == nil {
-		return nil, "", fmt.Errorf("memory: llm required")
+		return nil, "", errors.New("memory: llm required")
 	}
 	if len(docs) == 0 {
-		return nil, "", fmt.Errorf("memory: no documents")
+		return nil, "", errors.New("memory: no documents")
 	}
 	b, err := json.MarshalIndent(docs, "", "  ")
 	if err != nil {
@@ -184,12 +185,12 @@ Reply ONLY JSON: {"thinking":"<reasoning>","answer":["doc_id1"]}. Use [] if none
 	if err := json.Unmarshal([]byte(content), &v); err == nil {
 		return v.Answer, v.Thinking, nil
 	}
-	return nil, content, fmt.Errorf("memory: parse doc selection response")
+	return nil, content, errors.New("memory: parse doc selection response")
 }
 
 func GenerateIndexDocDescription(ctx context.Context, llm LLMProvider, tree *IndexTree) (string, error) {
 	if llm == nil {
-		return "", fmt.Errorf("memory: llm required")
+		return "", errors.New("memory: llm required")
 	}
 	payload, err := IndexTreeJSONForLLM(tree)
 	if err != nil {

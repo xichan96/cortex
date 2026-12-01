@@ -139,9 +139,11 @@ func (ae *AgentEngine) chatWithToolsRetry(ctx context.Context, messages []types.
 			break
 		}
 		loggerRetry("chatWithTools", attempt, err)
+		timer := time.NewTimer(retryDelayForError(err, attempt))
 		select {
-		case <-time.After(retryDelayForError(err, attempt)):
+		case <-timer.C:
 		case <-ctx.Done():
+			timer.Stop()
 			return types.Message{}, ctx.Err()
 		}
 	}
@@ -163,9 +165,11 @@ func (ae *AgentEngine) openToolStreamRetry(ctx context.Context, messages []types
 			break
 		}
 		loggerRetry("chatWithToolsStream", attempt, err)
+		timer := time.NewTimer(retryDelayForError(err, attempt))
 		select {
-		case <-time.After(retryDelayForError(err, attempt)):
+		case <-timer.C:
 		case <-ctx.Done():
+			timer.Stop()
 			return nil, ctx.Err()
 		}
 	}

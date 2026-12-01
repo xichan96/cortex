@@ -1,7 +1,7 @@
 package eventbus
 
 import (
-	"fmt"
+	"errors"
 	"reflect"
 	"sync"
 )
@@ -112,7 +112,7 @@ type standardEventHandler struct {
 // Slot register event handler
 func (bus *StandardEventBus) Slot(topic string, fn interface{}) error {
 	if reflect.ValueOf(fn).Kind() != reflect.Func {
-		return fmt.Errorf("handler must be a function")
+		return errors.New("handler must be a function")
 	}
 
 	bus.lock.Lock()
@@ -134,7 +134,7 @@ func (bus *StandardEventBus) Slot(topic string, fn interface{}) error {
 // SlotAsync register asynchronous event handler
 func (bus *StandardEventBus) SlotAsync(topic string, fn interface{}, transactional bool) error {
 	if reflect.ValueOf(fn).Kind() != reflect.Func {
-		return fmt.Errorf("handler must be a function")
+		return errors.New("handler must be a function")
 	}
 
 	bus.lock.Lock()
@@ -156,7 +156,7 @@ func (bus *StandardEventBus) SlotAsync(topic string, fn interface{}, transaction
 // SlotOnce register once event handler
 func (bus *StandardEventBus) SlotOnce(topic string, fn interface{}) error {
 	if reflect.ValueOf(fn).Kind() != reflect.Func {
-		return fmt.Errorf("handler must be a function")
+		return errors.New("handler must be a function")
 	}
 
 	bus.lock.Lock()
@@ -178,7 +178,7 @@ func (bus *StandardEventBus) SlotOnce(topic string, fn interface{}) error {
 // SlotOnceAsync register once asynchronous event handler
 func (bus *StandardEventBus) SlotOnceAsync(topic string, fn interface{}) error {
 	if reflect.ValueOf(fn).Kind() != reflect.Func {
-		return fmt.Errorf("handler must be a function")
+		return errors.New("handler must be a function")
 	}
 
 	bus.lock.Lock()
@@ -346,7 +346,7 @@ func (bus *StandardEventBus) Unslot(topic string, fn interface{}) error {
 
 	handlers, exists := bus.handlers[topic]
 	if !exists {
-		return fmt.Errorf("topic not found")
+		return errors.New("topic not found")
 	}
 
 	// find handler index
@@ -360,7 +360,7 @@ func (bus *StandardEventBus) Unslot(topic string, fn interface{}) error {
 	}
 
 	if index == -1 {
-		return fmt.Errorf("handler not found")
+		return errors.New("handler not found")
 	}
 
 	// remove handler

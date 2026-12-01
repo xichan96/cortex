@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -87,7 +88,7 @@ func (t *SpawnAgentTool) Execute(ctx context.Context, input map[string]interface
 	agentName, _ := input["agent"].(string)
 	task, _ := input["task"].(string)
 	if agentName == "" || task == "" {
-		return nil, fmt.Errorf("agent and task are required")
+		return nil, errors.New("agent and task are required")
 	}
 
 	var taskName string
@@ -214,7 +215,7 @@ func (t *WaitAgentTool) Metadata() types.ToolMetadata {
 func (t *WaitAgentTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	taskID, _ := input["task_id"].(string)
 	if taskID == "" {
-		return nil, fmt.Errorf("task_id is required")
+		return nil, errors.New("task_id is required")
 	}
 	timeout := t.defaultTimeout
 	if v, ok := input["timeout_ms"].(int64); ok && v > 0 {

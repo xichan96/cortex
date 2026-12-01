@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -69,7 +70,7 @@ func (t *ReadTool) Execute(ctx context.Context, input map[string]interface{}) (i
 	}
 	path := pathArg(input)
 	if path == "" {
-		return nil, fmt.Errorf("file_path is required")
+		return nil, errors.New("file_path is required")
 	}
 	safePath, err := SafePath(ctx, t.workspace, path)
 	if err != nil {

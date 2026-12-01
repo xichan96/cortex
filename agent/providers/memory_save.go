@@ -3,7 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"log/slog"
 
 	"github.com/xichan96/cortex/agent/types"
@@ -44,7 +44,7 @@ func SaveOutputWithToolSteps(ctx context.Context, save ChatMessageSaver, output 
 	raw := output["intermediate_steps"]
 	steps, decodeOK := coerceIntermediateSteps(raw)
 	if !decodeOK && raw != nil {
-		logger.LogError("SaveOutputWithToolSteps", fmt.Errorf("intermediate_steps: cannot decode to []ToolCallData"), slog.String("phase", "coerce_steps"))
+		logger.LogError("SaveOutputWithToolSteps", errors.New("intermediate_steps: cannot decode to []ToolCallData"), slog.String("phase", "coerce_steps"))
 	}
 	if len(steps) > 0 {
 		for _, m := range types.MessagesFromToolSteps(outputMsg, steps) {

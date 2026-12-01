@@ -2,6 +2,7 @@ package memkit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -258,10 +259,10 @@ func (m *manager) SyncPageIndex(ctx context.Context, userID string) error {
 
 func (m *manager) AddPageDoc(ctx context.Context, userID, title, text string, kind PageIndexKind) error {
 	if m.page == nil {
-		return fmt.Errorf("memory: page index disabled")
+		return errors.New("memory: page index disabled")
 	}
 	if strings.TrimSpace(text) == "" {
-		return fmt.Errorf("memory: text required")
+		return errors.New("memory: text required")
 	}
 	if kind == "" {
 		kind = PageKindLongTerm
@@ -562,10 +563,10 @@ func (m *MultiTenantManager) PageIndexRAG(userID string) *search.PageIndexRAG {
 
 func (m *MultiTenantManager) TreeSearchWithMemory(ctx context.Context, userID, sourceID, query string) (*TreeSearchResult, error) {
 	if m.defaultLLM == nil {
-		return nil, fmt.Errorf("memory: tree search requires llm")
+		return nil, errors.New("memory: tree search requires llm")
 	}
 	if strings.TrimSpace(userID) == "" {
-		return nil, fmt.Errorf("memory: user id required for tree search")
+		return nil, errors.New("memory: user id required for tree search")
 	}
 	mgr := m.GetManager(userID)
 	tree, err := mgr.Indexes().GetIndex(ctx, userID, sourceID)

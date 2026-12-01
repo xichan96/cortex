@@ -314,7 +314,7 @@ func (c Cost) validate() error {
 			return fmt.Errorf("cost tier %d: inputTokensAbove must not be negative", i)
 		}
 		if tier.InputTokensAbove <= previous {
-			return fmt.Errorf("cost tiers must be sorted by strictly ascending inputTokensAbove")
+			return errors.New("cost tiers must be sorted by strictly ascending inputTokensAbove")
 		}
 		previous = tier.InputTokensAbove
 		values := []struct {

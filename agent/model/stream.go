@@ -233,10 +233,10 @@ func ValidateSequence(events []StreamEvent) error {
 		}
 	}
 	if !started {
-		return fmt.Errorf("stream has no start event")
+		return errors.New("stream has no start event")
 	}
 	if !terminal {
-		return fmt.Errorf("stream has no terminal event")
+		return errors.New("stream has no terminal event")
 	}
 	return nil
 }

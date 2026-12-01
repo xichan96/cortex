@@ -474,13 +474,13 @@ func (l *Log) Append(e Entry) (string, error) {
 	defer l.mu.Unlock()
 
 	if l.closed {
-		return "", fmt.Errorf("transcript: log is closed")
+		return "", errors.New("transcript: log is closed")
 	}
 	if l.readOnly {
 		return "", ErrReadOnly
 	}
 	if e == nil || e.Base() == nil {
-		return "", fmt.Errorf("transcript: cannot append a nil entry")
+		return "", errors.New("transcript: cannot append a nil entry")
 	}
 
 	base := e.Base()

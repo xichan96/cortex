@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	stderrors "errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -135,7 +136,7 @@ func (t *GrepTool) Schema() map[string]interface{} {
 func (t *GrepTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	pattern := inputString(input, "pattern")
 	if pattern == "" {
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("pattern is required"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("pattern is required"))
 	}
 
 	searchPath := inputString(input, "path")

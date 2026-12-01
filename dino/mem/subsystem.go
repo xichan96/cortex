@@ -3,6 +3,7 @@ package mem
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -45,7 +46,7 @@ type LongTermMem struct {
 // persistDir/persistFile 来自 cfg.Memory（长期记忆与短期记忆共享同一 SQLite）。
 func NewLongTermMem(ctx context.Context, cfg *MemLongTermConfig, llm types.LLMProvider, log *slog.Logger, persistDir, persistFile string) (*LongTermMem, error) {
 	if cfg == nil {
-		return nil, fmt.Errorf("config is nil")
+		return nil, errors.New("config is nil")
 	}
 	if log == nil {
 		log = slog.Default()
@@ -55,7 +56,7 @@ func NewLongTermMem(ctx context.Context, cfg *MemLongTermConfig, llm types.LLMPr
 		return nil, fmt.Errorf("open memory manager: %w", err)
 	}
 	if mgr == nil {
-		return nil, fmt.Errorf("memory manager is nil")
+		return nil, errors.New("memory manager is nil")
 	}
 
 	l := &LongTermMem{
@@ -69,7 +70,7 @@ func NewLongTermMem(ctx context.Context, cfg *MemLongTermConfig, llm types.LLMPr
 	setProbePaths(persistDir, persistFile)
 	l.newLLM = func(ctx context.Context) (types.LLMProvider, error) {
 		if llm == nil {
-			return nil, fmt.Errorf("long-term memory: llm provider not available")
+			return nil, errors.New("long-term memory: llm provider not available")
 		}
 		return llm, nil
 	}
@@ -548,7 +549,7 @@ func mgrDB(ctx context.Context, mgr memkit.Manager) (*sql.DB, error) {
 	if db := mgrKnowledgeDB(ctx, mgr); db != nil {
 		return db, nil
 	}
-	return nil, fmt.Errorf("phase2: knowledge store does not expose *sql.DB")
+	return nil, errors.New("phase2: knowledge store does not expose *sql.DB")
 }
 
 func mgrKnowledgeDB(ctx context.Context, mgr memkit.Manager) *sql.DB {

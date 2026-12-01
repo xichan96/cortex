@@ -161,7 +161,7 @@ func (h *Host) Emit(ctx context.Context, event string, kind EmitKind, payload js
 	defer cancel()
 
 	if event == "" {
-		return EmitResult{}, fmt.Errorf("pluginhost: event is required")
+		return EmitResult{}, errors.New("pluginhost: event is required")
 	}
 	if kind != EmitGate {
 		kind = EmitNone

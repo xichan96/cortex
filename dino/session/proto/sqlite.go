@@ -29,7 +29,7 @@ var _ Store = (*SQLite)(nil)
 func OpenSQLite(path string) (*SQLite, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return nil, fmt.Errorf("sessionproto: sqlite path is required")
+		return nil, errors.New("sessionproto: sqlite path is required")
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS protocol_seq (
 
 func (s *SQLite) Append(ctx context.Context, m *Message) error {
 	if m == nil || strings.TrimSpace(m.ConversationID) == "" {
-		return fmt.Errorf("sessionproto: conversation_id is required")
+		return errors.New("sessionproto: conversation_id is required")
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()

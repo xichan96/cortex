@@ -32,13 +32,13 @@ func (l *Log) Clone(path string) (*Log, error) {
 // ForkWithOptions implements Fork/Clone with header overrides.
 func (l *Log) ForkWithOptions(opts ForkOptions) (*Log, error) {
 	if opts.Path == "" {
-		return nil, fmt.Errorf("transcript: fork destination path is required")
+		return nil, errors.New("transcript: fork destination path is required")
 	}
 
 	l.mu.Lock()
 	if l.closed {
 		l.mu.Unlock()
-		return nil, fmt.Errorf("transcript: log is closed")
+		return nil, errors.New("transcript: log is closed")
 	}
 	path, err := l.pathToLocked(opts.EntryID)
 	if err != nil {

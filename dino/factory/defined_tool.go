@@ -419,10 +419,12 @@ func (s *ApprovalStore) RespondWithReason(requestID string, approved bool, reaso
 	if ch == nil {
 		return false // unknown / already cleaned up
 	}
+	timer := time.NewTimer(approvalRespondTimeout)
+	defer timer.Stop()
 	select {
 	case ch <- approvalReply{approved: approved, reason: reason}:
 		return true
-	case <-time.After(approvalRespondTimeout):
+	case <-timer.C:
 		logger.Warn("[ApprovalStore] approval response timed out",
 			slog.String("request_id", requestID),
 			slog.Bool("approved", approved))

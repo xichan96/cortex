@@ -143,14 +143,14 @@ func (t *SandboxedBashTool) Metadata() types.ToolMetadata { return wrapperMeta(t
 
 func (t *SandboxedBashTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	if t.sb == nil {
-		return nil, fmt.Errorf("sandboxed Bash: no sandbox backend")
+		return nil, errors.New("sandboxed Bash: no sandbox backend")
 	}
 	command, ok := input["command"].(string)
 	if !ok || strings.TrimSpace(command) == "" {
-		return nil, fmt.Errorf("invalid 'command' parameter: must be a non-empty string")
+		return nil, errors.New("invalid 'command' parameter: must be a non-empty string")
 	}
 	if background, _ := input["background"].(bool); background {
-		return nil, fmt.Errorf("background execution is not supported by the sandbox wrapper")
+		return nil, errors.New("background execution is not supported by the sandbox wrapper")
 	}
 
 	spec := ExecSpec{}
@@ -261,14 +261,14 @@ func (t *SandboxedReadFileTool) Metadata() types.ToolMetadata { return wrapperMe
 
 func (t *SandboxedReadFileTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	if t.sb == nil {
-		return nil, fmt.Errorf("sandboxed Read: no sandbox backend")
+		return nil, errors.New("sandboxed Read: no sandbox backend")
 	}
 	path, ok := input["file_path"].(string)
 	if !ok || path == "" {
 		path, ok = input["path"].(string)
 	}
 	if !ok || path == "" {
-		return nil, fmt.Errorf("file_path is required")
+		return nil, errors.New("file_path is required")
 	}
 
 	data, err := t.sb.ReadFile(ctx, path)
@@ -366,18 +366,18 @@ func (t *SandboxedWriteFileTool) Metadata() types.ToolMetadata { return wrapperM
 
 func (t *SandboxedWriteFileTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	if t.sb == nil {
-		return nil, fmt.Errorf("sandboxed Write: no sandbox backend")
+		return nil, errors.New("sandboxed Write: no sandbox backend")
 	}
 	path, ok := input["file_path"].(string)
 	if !ok || path == "" {
 		path, ok = input["path"].(string)
 	}
 	if !ok || path == "" {
-		return nil, fmt.Errorf("file_path is required")
+		return nil, errors.New("file_path is required")
 	}
 	content, ok := input["content"].(string)
 	if !ok {
-		return nil, fmt.Errorf("content is required")
+		return nil, errors.New("content is required")
 	}
 	existed := false
 	if _, statErr := t.sb.Stat(ctx, path); statErr == nil {
@@ -444,7 +444,7 @@ func stringSliceArg(v interface{}) ([]string, error) {
 		}
 		return out, nil
 	default:
-		return nil, fmt.Errorf("'args' must be an array of strings")
+		return nil, errors.New("'args' must be an array of strings")
 	}
 }
 
@@ -467,7 +467,7 @@ func stringMapArg(v interface{}) (map[string]string, error) {
 		}
 		return out, nil
 	default:
-		return nil, fmt.Errorf("'env' must be an object of strings")
+		return nil, errors.New("'env' must be an object of strings")
 	}
 }
 
@@ -477,10 +477,10 @@ func durationSecondsArg(v interface{}) (time.Duration, error) {
 	}
 	seconds, ok := numericArg(v)
 	if !ok {
-		return 0, fmt.Errorf("invalid 'timeout': must be a number of seconds")
+		return 0, errors.New("invalid 'timeout': must be a number of seconds")
 	}
 	if seconds < 0 {
-		return 0, fmt.Errorf("invalid 'timeout': must not be negative")
+		return 0, errors.New("invalid 'timeout': must not be negative")
 	}
 	return time.Duration(seconds * float64(time.Second)), nil
 }

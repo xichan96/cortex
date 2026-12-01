@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/xichan96/cortex/agent/types"
@@ -66,14 +67,14 @@ func marshalMessage(m types.Message) (json.RawMessage, error) {
 
 func unmarshalMessage(raw json.RawMessage) (types.Message, error) {
 	if len(raw) == 0 || string(raw) == "null" {
-		return types.Message{}, fmt.Errorf("transcript: message is missing")
+		return types.Message{}, errors.New("transcript: message is missing")
 	}
 	var w messageJSON
 	if err := json.Unmarshal(raw, &w); err != nil {
 		return types.Message{}, err
 	}
 	if w.Role == "" {
-		return types.Message{}, fmt.Errorf("transcript: message role is required")
+		return types.Message{}, errors.New("transcript: message role is required")
 	}
 
 	msg := types.Message{

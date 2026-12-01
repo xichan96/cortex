@@ -121,10 +121,10 @@ func edgeSearchPathArg(args map[string]any, workspace string) (rel string, provi
 		return ".", false, nil
 	}
 	if strings.IndexByte(raw, 0) >= 0 {
-		return "", false, fmt.Errorf("path 不能包含 NUL 字符")
+		return "", false, errors.New("path 不能包含 NUL 字符")
 	}
 	if strings.HasPrefix(raw, "~") {
-		return "", false, fmt.Errorf("设备搜索不支持 ~ 路径：请使用设备工作区内的相对路径或绝对路径")
+		return "", false, errors.New("设备搜索不支持 ~ 路径：请使用设备工作区内的相对路径或绝对路径")
 	}
 	if filepath.IsAbs(raw) {
 		if workspace == "" {
@@ -249,7 +249,7 @@ func edgeGlobPattern(pattern, workspace string) (string, error) {
 		return pattern, nil
 	}
 	if strings.IndexByte(pattern, 0) >= 0 {
-		return "", fmt.Errorf("pattern 不能包含 NUL 字符")
+		return "", errors.New("pattern 不能包含 NUL 字符")
 	}
 	if workspace == "" {
 		return "", fmt.Errorf(
@@ -275,7 +275,7 @@ func edgeGlobPattern(pattern, workspace string) (string, error) {
 func executeEdgeGlob(ctx context.Context, args map[string]any, backend execution.Backend, isNotFound func(error) bool) (any, error) {
 	pattern, _ := args["pattern"].(string)
 	if pattern == "" {
-		return nil, fmt.Errorf("pattern is required")
+		return nil, errors.New("pattern is required")
 	}
 	workspace := edgeWorkspace(backend)
 	pattern, err := edgeGlobPattern(pattern, workspace)
@@ -371,7 +371,7 @@ func executeEdgeGrepLimited(
 ) (any, error) {
 	pattern, _ := args["pattern"].(string)
 	if pattern == "" {
-		return nil, fmt.Errorf("pattern is required")
+		return nil, errors.New("pattern is required")
 	}
 	workspace := edgeWorkspace(backend)
 	relPath, provided, err := edgeSearchPathArg(args, workspace)

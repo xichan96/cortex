@@ -3,6 +3,7 @@ package redismemory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -220,7 +221,7 @@ func (p *RedisMemoryProvider) StoredMessageCount(ctx context.Context) (int, erro
 // CompressMemory compresses old messages into a summary (implements MemoryProvider interface)
 func (p *RedisMemoryProvider) CompressMemory(ctx context.Context, llm types.LLMProvider, maxMessages int) error {
 	if llm == nil {
-		return fmt.Errorf("LLM provider is required for memory compression")
+		return errors.New("LLM provider is required for memory compression")
 	}
 
 	p.compressMu.Lock()

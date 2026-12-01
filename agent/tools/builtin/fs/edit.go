@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -65,7 +66,7 @@ func (t *EditTool) Execute(ctx context.Context, input map[string]interface{}) (i
 	}
 	path := pathArg(input)
 	if path == "" {
-		return nil, fmt.Errorf("file_path is required")
+		return nil, errors.New("file_path is required")
 	}
 
 	replaceAll, _ := input["replace_all"].(bool)
@@ -99,7 +100,7 @@ func (t *EditTool) Execute(ctx context.Context, input map[string]interface{}) (i
 				h.New = h.NewLegacy
 			}
 			if h.Old == "" {
-				return nil, fmt.Errorf("hunk old_string is required")
+				return nil, errors.New("hunk old_string is required")
 			}
 			hunks = append(hunks, hunk{Old: h.Old, New: h.New})
 		}
@@ -110,14 +111,14 @@ func (t *EditTool) Execute(ctx context.Context, input map[string]interface{}) (i
 			oldStr, ok = input["old_str"].(string)
 		}
 		if !ok {
-			return nil, fmt.Errorf("old_string is required")
+			return nil, errors.New("old_string is required")
 		}
 		newStr, ok := input["new_string"].(string)
 		if !ok {
 			newStr, ok = input["new_str"].(string)
 		}
 		if !ok {
-			return nil, fmt.Errorf("new_string is required")
+			return nil, errors.New("new_string is required")
 		}
 		hunks = []hunk{{Old: oldStr, New: newStr}}
 	}
@@ -184,7 +185,7 @@ func (t *EditTool) Execute(ctx context.Context, input map[string]interface{}) (i
 // level that matches, so ambiguous edits fail with line numbers.
 func applyEdit(content, old, new string, replaceAll bool, path string) (string, error) {
 	if old == "" {
-		return "", fmt.Errorf("old_string must not be empty")
+		return "", errors.New("old_string must not be empty")
 	}
 	if count := strings.Count(content, old); count > 0 {
 		if replaceAll {
@@ -200,7 +201,7 @@ func applyEdit(content, old, new string, replaceAll bool, path string) (string, 
 	lines := splitLines(content)
 	oldLines := splitLines(old)
 	if len(oldLines) == 0 {
-		return "", fmt.Errorf("old_string must not be empty")
+		return "", errors.New("old_string must not be empty")
 	}
 	for level := 1; level <= 4; level++ {
 		starts := findLineRanges(lines, oldLines, level)

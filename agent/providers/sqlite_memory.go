@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -265,7 +266,7 @@ func (p *SQLiteMemoryProvider) StoredMessageCount(ctx context.Context) (int, err
 
 func (p *SQLiteMemoryProvider) CompressMemory(ctx context.Context, llm types.LLMProvider, maxMessages int) error {
 	if llm == nil {
-		return fmt.Errorf("LLM provider is required for memory compression")
+		return errors.New("LLM provider is required for memory compression")
 	}
 
 	p.compressMu.Lock()

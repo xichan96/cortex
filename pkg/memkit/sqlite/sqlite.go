@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/xichan96/cortex/pkg/middle/sql/sqlite"
@@ -39,7 +40,7 @@ func NewSQLiteStore(dbPath string) (*SQLiteStore, error) {
 
 func NewSQLiteStoreFromDB(db *sql.DB) (*SQLiteStore, error) {
 	if db == nil {
-		return nil, fmt.Errorf("db is nil")
+		return nil, errors.New("db is nil")
 	}
 	store := &SQLiteStore{db: db, sharedDB: true}
 	if err := store.migrate(); err != nil {

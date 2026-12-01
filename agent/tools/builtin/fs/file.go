@@ -3,6 +3,7 @@ package fs
 import (
 	"context"
 	_ "embed"
+	stderrors "errors"
 	"fmt"
 
 	"github.com/xichan96/cortex/agent/types"
@@ -53,11 +54,11 @@ func (t *FileTool) Execute(ctx context.Context, input map[string]interface{}) (i
 	}
 	operation, ok := input["operation"].(string)
 	if !ok {
-		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("invalid 'operation' parameter: must be a string"))
+		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(stderrors.New("invalid 'operation' parameter: must be a string"))
 	}
 	path, ok := input["path"].(string)
 	if !ok || path == "" {
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("'path' parameter is required"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("'path' parameter is required"))
 	}
 	safePath, err := SafePath(ctx, t.workspace, path)
 	if err != nil {
@@ -77,7 +78,7 @@ func (t *FileTool) Execute(ctx context.Context, input map[string]interface{}) (i
 	case "Write":
 		content, ok := input["content"].(string)
 		if !ok {
-			return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("'content' parameter is required for Write operation"))
+			return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("'content' parameter is required for Write operation"))
 		}
 		err := t.file.WriteFile(ctx, safePath, []byte(content))
 		if err != nil {
@@ -88,7 +89,7 @@ func (t *FileTool) Execute(ctx context.Context, input map[string]interface{}) (i
 	case "append_file":
 		content, ok := input["content"].(string)
 		if !ok {
-			return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("'content' parameter is required for append_file operation"))
+			return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("'content' parameter is required for append_file operation"))
 		}
 		err := t.file.AppendFile(ctx, safePath, []byte(content))
 		if err != nil {
@@ -140,7 +141,7 @@ func (t *FileTool) Execute(ctx context.Context, input map[string]interface{}) (i
 	case "copy":
 		targetPath, ok := input["target_path"].(string)
 		if !ok || targetPath == "" {
-			return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("'target_path' parameter is required for copy operation"))
+			return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("'target_path' parameter is required for copy operation"))
 		}
 		safeTarget, err := SafePath(ctx, t.workspace, targetPath)
 		if err != nil {
@@ -155,7 +156,7 @@ func (t *FileTool) Execute(ctx context.Context, input map[string]interface{}) (i
 	case "move":
 		targetPath, ok := input["target_path"].(string)
 		if !ok || targetPath == "" {
-			return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("'target_path' parameter is required for move operation"))
+			return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("'target_path' parameter is required for move operation"))
 		}
 		safeTarget, err := SafePath(ctx, t.workspace, targetPath)
 		if err != nil {

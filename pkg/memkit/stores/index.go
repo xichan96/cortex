@@ -2,6 +2,7 @@ package stores
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -33,10 +34,10 @@ func (s *InMemoryIndexStore) CreateIndex(ctx context.Context, userID, sourceID, 
 	defer s.mu.Unlock()
 
 	if userID == "" {
-		return nil, fmt.Errorf("user_id is required")
+		return nil, errors.New("user_id is required")
 	}
 	if sourceID == "" {
-		return nil, fmt.Errorf("source_id is required")
+		return nil, errors.New("source_id is required")
 	}
 
 	now := time.Now()
@@ -97,10 +98,10 @@ func (s *InMemoryIndexStore) UpdateIndex(ctx context.Context, tree *IndexTree) e
 	defer s.mu.Unlock()
 
 	if s.trees[tree.UserID] == nil {
-		return fmt.Errorf("index not found")
+		return errors.New("index not found")
 	}
 	if s.trees[tree.UserID][tree.SourceID] == nil {
-		return fmt.Errorf("index not found")
+		return errors.New("index not found")
 	}
 
 	tree.UpdatedAt = time.Now()
@@ -185,7 +186,7 @@ func (s *InMemoryIndexStore) AddNode(ctx context.Context, userID, sourceID strin
 	defer s.mu.Unlock()
 
 	if s.trees[userID] == nil || s.trees[userID][sourceID] == nil {
-		return fmt.Errorf("index not found")
+		return errors.New("index not found")
 	}
 
 	tree := s.trees[userID][sourceID]
@@ -214,13 +215,13 @@ func (s *InMemoryIndexStore) RemoveNode(ctx context.Context, userID, sourceID, n
 	defer s.mu.Unlock()
 
 	if s.trees[userID] == nil || s.trees[userID][sourceID] == nil {
-		return fmt.Errorf("index not found")
+		return errors.New("index not found")
 	}
 
 	tree := s.trees[userID][sourceID]
 	node := tree.Nodes[nodeID]
 	if node == nil {
-		return fmt.Errorf("node not found")
+		return errors.New("node not found")
 	}
 
 	if node.ParentID != "" && tree.Nodes[node.ParentID] != nil {
@@ -254,12 +255,12 @@ func (s *InMemoryIndexStore) UpdateNode(ctx context.Context, userID, sourceID st
 	defer s.mu.Unlock()
 
 	if s.trees[userID] == nil || s.trees[userID][sourceID] == nil {
-		return fmt.Errorf("index not found")
+		return errors.New("index not found")
 	}
 
 	tree := s.trees[userID][sourceID]
 	if tree.Nodes[node.ID] == nil {
-		return fmt.Errorf("node not found")
+		return errors.New("node not found")
 	}
 
 	node.UpdatedAt = time.Now()

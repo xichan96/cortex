@@ -3,6 +3,7 @@ package mem
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -252,12 +253,12 @@ func isExternalContextArg(in map[string]interface{}) bool {
 
 func (t *sqliteMemoryTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	if t.mgr == nil {
-		return nil, fmt.Errorf("memory manager unavailable")
+		return nil, errors.New("memory manager unavailable")
 	}
 	uid := t.uid()
 	act := strArg(input, "action")
 	if act == "" {
-		return nil, fmt.Errorf("action is required")
+		return nil, errors.New("action is required")
 	}
 
 	var (
@@ -268,7 +269,7 @@ func (t *sqliteMemoryTool) Execute(ctx context.Context, input map[string]interfa
 	switch act {
 	case "get_preference":
 		if strArg(input, "key") == "" {
-			return nil, fmt.Errorf("key is required")
+			return nil, errors.New("key is required")
 		}
 		var v string
 		v, err = t.mgr.GetUserPreference(ctx, uid, strArg(input, "category"), strArg(input, "key"))
@@ -297,7 +298,7 @@ func (t *sqliteMemoryTool) Execute(ctx context.Context, input map[string]interfa
 	case "forget_knowledge":
 		id := strings.TrimSpace(strArg(input, "id"))
 		if id == "" {
-			return nil, fmt.Errorf("id is required")
+			return nil, errors.New("id is required")
 		}
 		err = t.mgr.Knowledge().Delete(ctx, id)
 		out = map[string]any{"ok": true}
@@ -308,7 +309,7 @@ func (t *sqliteMemoryTool) Execute(ctx context.Context, input map[string]interfa
 		}
 		key := strings.TrimSpace(strArg(input, "key"))
 		if key == "" {
-			return nil, fmt.Errorf("key is required")
+			return nil, errors.New("key is required")
 		}
 		err = t.mgr.Preferences().Delete(ctx, uid, cat, key)
 		out = map[string]any{"ok": true}
@@ -320,10 +321,10 @@ func (t *sqliteMemoryTool) Execute(ctx context.Context, input map[string]interfa
 		key := strings.TrimSpace(strArg(input, "key"))
 		val := strArg(input, "value")
 		if key == "" {
-			return nil, fmt.Errorf("key is required")
+			return nil, errors.New("key is required")
 		}
 		if strings.TrimSpace(val) == "" {
-			return nil, fmt.Errorf("value is required")
+			return nil, errors.New("value is required")
 		}
 		key = clipRunes(key, maxPrefKeyRunes)
 		val = clipRunes(val, maxPrefValueRunes)
@@ -332,7 +333,7 @@ func (t *sqliteMemoryTool) Execute(ctx context.Context, input map[string]interfa
 	case "add_knowledge":
 		body := strings.TrimSpace(strArg(input, "content"))
 		if body == "" {
-			return nil, fmt.Errorf("content is required")
+			return nil, errors.New("content is required")
 		}
 		body = clipRunes(body, maxKnowledgeWriteRunes)
 		cat := normalizeKnowledgeCategory(strArg(input, "category"))

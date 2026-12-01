@@ -3,6 +3,7 @@ package home
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -176,6 +177,29 @@ func TestFileTrustStoreCorruptFile(t *testing.T) {
 	store := NewFileTrustStore(path)
 	if _, _, err := store.Lookup(ctx, "/repo"); err == nil {
 		t.Fatal("corrupt trust store should return an error")
+	}
+}
+
+// TestFileTrustStoreLookupHonorsCanceledContext pins the lock wait path: a
+// canceled context must abort the polling loop immediately instead of waiting
+// out the lock timeout.
+func TestFileTrustStoreLookupHonorsCanceledContext(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "trust.json")
+	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A held lock makes lookup() enter its polling loop.
+	if err := os.WriteFile(path+".lock", []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	store := NewFileTrustStore(path)
+	if _, _, err := store.Lookup(ctx, dir); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Lookup error = %v, want context.Canceled", err)
 	}
 }
 

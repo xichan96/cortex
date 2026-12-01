@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -150,12 +151,12 @@ func (t *LazySkillTool) execute(ctx context.Context, input map[string]interface{
 		return nil, err
 	}
 	if t.index == nil {
-		return nil, fmt.Errorf("skills are not available in this session")
+		return nil, errors.New("skills are not available in this session")
 	}
 
 	skillName := firstString(input, "skill_name", "skillName", "name")
 	if skillName == "" {
-		return nil, fmt.Errorf("skill_name is required")
+		return nil, errors.New("skill_name is required")
 	}
 	inv.Skill = skillName
 

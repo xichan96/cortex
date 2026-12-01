@@ -380,10 +380,12 @@ func (s *FileTrustStore) lock(ctx context.Context, create bool) (func(), error) 
 		if now().After(deadline) {
 			return nil, fmt.Errorf("home: trust store lock %s: timed out after %s", lockPath, timeout)
 		}
+		timer := time.NewTimer(10 * time.Millisecond)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return nil, ctx.Err()
-		case <-time.After(10 * time.Millisecond):
+		case <-timer.C:
 		}
 	}
 }

@@ -2,6 +2,7 @@ package parser
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -27,7 +28,7 @@ func (p *JSONSchemaParser) Parse(output string) (interface{}, error) {
 	// Try to extract JSON from output
 	jsonStr := extractJSON(output)
 	if jsonStr == "" {
-		return nil, fmt.Errorf("no JSON found in output")
+		return nil, errors.New("no JSON found in output")
 	}
 
 	var result map[string]interface{}
@@ -100,7 +101,7 @@ func NewToolCallParser(tools []types.Tool) *ToolCallParser {
 func (p *ToolCallParser) Parse(output string) (interface{}, error) {
 	// This parser is for extracting tool calls from free-text output
 	// It's a simple implementation - in practice, you'd want more sophisticated parsing
-	return nil, fmt.Errorf("ToolCallParser not yet implemented")
+	return nil, errors.New("ToolCallParser not yet implemented")
 }
 
 func (p *ToolCallParser) GetFormatInstructions() string {
@@ -139,7 +140,7 @@ func (p *StructuredOutputParser) Parse(output string) (interface{}, error) {
 			return result, nil
 		}
 	}
-	return nil, fmt.Errorf("failed to parse with any parser")
+	return nil, errors.New("failed to parse with any parser")
 }
 
 func (p *StructuredOutputParser) GetFormatInstructions() string {

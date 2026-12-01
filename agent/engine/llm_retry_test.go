@@ -95,6 +95,70 @@ func TestSafeTailBoundarySkipsOrphanToolResults(t *testing.T) {
 	}
 }
 
+// cancelRetryProvider always fails with a retryable error and carries a long
+// Retry-After hint, so the retry loop parks in its backoff select. ready is
+// closed before the first failure is returned, letting the test cancel only
+// after the loop has had time to enter that select.
+type cancelRetryProvider struct {
+	*MockLLMProvider
+	ready chan struct{}
+	once  sync.Once
+}
+
+func (p *cancelRetryProvider) signal() { p.once.Do(func() { close(p.ready) }) }
+
+func (p *cancelRetryProvider) ChatWithTools(context.Context, []types.Message, []types.Tool) (types.Message, error) {
+	p.signal()
+	return types.Message{}, errors.New("503 retry after 30s")
+}
+
+func (p *cancelRetryProvider) ChatWithToolsStream(context.Context, []types.Message, []types.Tool) (<-chan types.StreamMessage, error) {
+	p.signal()
+	return nil, errors.New("503 retry after 30s")
+}
+
+// TestRetryBackoffStopsOnContextCancel verifies both retry loops drop their
+// backoff timer and return ctx.Err() as soon as the context is canceled,
+// rather than sleeping out the (30s) Retry-After hint.
+func TestRetryBackoffStopsOnContextCancel(t *testing.T) {
+	cfg := types.NewAgentConfig()
+	cases := []struct {
+		name string
+		call func(eng *AgentEngine, ctx context.Context) error
+	}{
+		{"chatWithTools", func(eng *AgentEngine, ctx context.Context) error {
+			_, err := eng.chatWithToolsRetry(ctx, nil, nil)
+			return err
+		}},
+		{"chatWithToolsStream", func(eng *AgentEngine, ctx context.Context) error {
+			_, err := eng.openToolStreamRetry(ctx, nil, nil)
+			return err
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := &cancelRetryProvider{MockLLMProvider: NewMockLLMProvider(), ready: make(chan struct{})}
+			eng := NewAgentEngine(provider, cfg)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go func() {
+				<-provider.ready
+				time.Sleep(50 * time.Millisecond)
+				cancel()
+			}()
+
+			start := time.Now()
+			err := tc.call(eng, ctx)
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("err = %v, want context.Canceled", err)
+			}
+			if elapsed := time.Since(start); elapsed > 2*time.Second {
+				t.Fatalf("retry returned after %v, want a prompt return on cancel", elapsed)
+			}
+		})
+	}
+}
+
 func TestParseRetryAfter(t *testing.T) {
 	cases := []struct {
 		msg  string

@@ -2,7 +2,7 @@ package agent
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"log/slog"
 	"strconv"
 	"sync"
@@ -71,7 +71,7 @@ func (sm *SubagentManager) Spawn(
 
 	if opts.Model != "" {
 		// S3 仅支持继承父 provider（设计 §12 风险 9 / OPTIONAL-2：schema 不暴露 model）。
-		return nil, fmt.Errorf("spawn_agent model override not supported in this stage")
+		return nil, errors.New("spawn_agent model override not supported in this stage")
 	}
 
 	sm.mu.RLock()
@@ -410,7 +410,7 @@ func (t *SubagentTool) Execute(ctx context.Context, input map[string]interface{}
 	task, _ := input["task"].(string)
 
 	if agentName == "" || task == "" {
-		return nil, fmt.Errorf("agent and task are required")
+		return nil, errors.New("agent and task are required")
 	}
 
 	if t.manager.config != nil &&

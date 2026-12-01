@@ -10,6 +10,7 @@ package tool
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -198,12 +199,12 @@ func (t *Tool) Execute(ctx context.Context, input map[string]interface{}) (inter
 // run 完全复用底层同步 delegate：返回形态与底层工具一致（通常是结果信封）。
 func (t *Tool) run(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	if t.delegate == nil {
-		return nil, fmt.Errorf("子代理不可用")
+		return nil, errors.New("子代理不可用")
 	}
 	agent := strings.TrimSpace(strAny(input["agent"]))
 	task := strings.TrimSpace(strAny(input["task"]))
 	if task == "" {
-		return nil, fmt.Errorf("task is required for action=run")
+		return nil, errors.New("task is required for action=run")
 	}
 	if agent == "" {
 		agent = "general"
@@ -220,7 +221,7 @@ func (t *Tool) run(ctx context.Context, input map[string]interface{}) (interface
 
 func (t *Tool) spawn(input map[string]interface{}) (interface{}, error) {
 	if t.tasks == nil {
-		return nil, fmt.Errorf("后台子代理任务表不可用")
+		return nil, errors.New("后台子代理任务表不可用")
 	}
 	agent := strings.TrimSpace(strAny(input["agent"]))
 	task := strings.TrimSpace(strAny(input["task"]))
@@ -230,18 +231,18 @@ func (t *Tool) spawn(input map[string]interface{}) (interface{}, error) {
 
 func (t *Tool) wait(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	if t.tasks == nil {
-		return nil, fmt.Errorf("后台子代理任务表不可用")
+		return nil, errors.New("后台子代理任务表不可用")
 	}
 	taskID := strings.TrimSpace(strAny(input["task_id"]))
 	if taskID == "" {
-		return nil, fmt.Errorf("task_id is required for action=wait")
+		return nil, errors.New("task_id is required for action=wait")
 	}
 	return t.tasks.Wait(ctx, t.sessionID, taskID, t.WaitTimeout(input["timeout_ms"])), nil
 }
 
 func (t *Tool) list() (interface{}, error) {
 	if t.tasks == nil {
-		return nil, fmt.Errorf("后台子代理任务表不可用")
+		return nil, errors.New("后台子代理任务表不可用")
 	}
 	infos := t.tasks.List(t.sessionID)
 	if infos == nil {
@@ -252,11 +253,11 @@ func (t *Tool) list() (interface{}, error) {
 
 func (t *Tool) cancel(input map[string]interface{}) (interface{}, error) {
 	if t.tasks == nil {
-		return nil, fmt.Errorf("后台子代理任务表不可用")
+		return nil, errors.New("后台子代理任务表不可用")
 	}
 	taskID := strings.TrimSpace(strAny(input["task_id"]))
 	if taskID == "" {
-		return nil, fmt.Errorf("task_id is required for action=cancel")
+		return nil, errors.New("task_id is required for action=cancel")
 	}
 	return t.tasks.Cancel(t.sessionID, taskID), nil
 }

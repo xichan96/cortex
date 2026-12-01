@@ -3,7 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"fmt"
+	"errors"
 	"sort"
 	"time"
 
@@ -276,7 +276,7 @@ func (s *SQLiteIndexStore) UpdateIndex(ctx context.Context, tree *IndexTree) err
 func (s *SQLiteIndexStore) AddNode(ctx context.Context, userID, sourceID string, node *IndexNode, parentID string) error {
 	idx, err := s.GetIndex(ctx, userID, sourceID)
 	if err != nil || idx == nil {
-		return fmt.Errorf("index not found")
+		return errors.New("index not found")
 	}
 
 	node.ID = coalesceString(node.ID, utils.NewID())
@@ -303,7 +303,7 @@ func (s *SQLiteIndexStore) RemoveNode(ctx context.Context, userID, sourceID, nod
 		 WHERE i.user_id = ? AND i.source_id = ? AND n.id = ?`,
 		userID, sourceID, nodeID).Scan(&idxID)
 	if err == sql.ErrNoRows {
-		return fmt.Errorf("node not found")
+		return errors.New("node not found")
 	}
 	if err != nil {
 		return err
@@ -333,7 +333,7 @@ func (s *SQLiteIndexStore) UpdateNode(ctx context.Context, userID, sourceID stri
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return fmt.Errorf("node not found")
+		return errors.New("node not found")
 	}
 	return nil
 }

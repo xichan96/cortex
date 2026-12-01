@@ -3,6 +3,7 @@ package fs
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,11 +45,11 @@ func (t *WriteTool) Execute(ctx context.Context, input map[string]interface{}) (
 	}
 	path := pathArg(input)
 	if path == "" {
-		return nil, fmt.Errorf("file_path is required")
+		return nil, errors.New("file_path is required")
 	}
 	content, ok := input["content"].(string)
 	if !ok {
-		return nil, fmt.Errorf("content is required")
+		return nil, errors.New("content is required")
 	}
 	safePath, err := SafePath(ctx, t.workspace, path)
 	if err != nil {

@@ -42,7 +42,7 @@ func (f *dinoFactory) transcriptDir() string {
 // concurrent reader never sees a half-written transcript.
 func (f *dinoFactory) ExportSessionTranscript(ctx context.Context, sessionID string) (string, error) {
 	if strings.TrimSpace(sessionID) == "" {
-		return "", fmt.Errorf("export transcript: empty session id")
+		return "", errors.New("export transcript: empty session id")
 	}
 	s := f.GetSession(sessionID)
 	if s == nil {
@@ -132,7 +132,7 @@ func (f *dinoFactory) ExportSessionTranscript(ctx context.Context, sessionID str
 // transcript. It is read-only and does not attach the transcript to a session.
 func (f *dinoFactory) ImportSessionTranscript(ctx context.Context, path string) ([]types.Message, error) {
 	if strings.TrimSpace(path) == "" {
-		return nil, fmt.Errorf("import transcript: empty path")
+		return nil, errors.New("import transcript: empty path")
 	}
 	log, err := transcript.Open(path, transcript.OpenOptions{ReadOnly: true})
 	if err != nil {
@@ -489,7 +489,7 @@ func (p *transcriptMemoryProvider) Clear(context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.log == nil {
-		return fmt.Errorf("transcript memory: log is closed")
+		return errors.New("transcript memory: log is closed")
 	}
 	closeErr := p.log.Close()
 	p.log = nil
@@ -518,7 +518,7 @@ func (p *transcriptMemoryProvider) GetChatHistory(ctx context.Context) ([]types.
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.log == nil {
-		return nil, fmt.Errorf("transcript memory: log is closed")
+		return nil, errors.New("transcript memory: log is closed")
 	}
 	messages, _, err := p.log.BuildContext(ctx, transcript.DefaultBuildOptions())
 	if err != nil {
@@ -558,7 +558,7 @@ func (p *transcriptMemoryProvider) AddMessage(ctx context.Context, msg types.Mes
 		return err
 	}
 	if p.log == nil {
-		return fmt.Errorf("transcript memory: log is closed")
+		return errors.New("transcript memory: log is closed")
 	}
 	_, err := p.log.AppendMessage(msg)
 	return err

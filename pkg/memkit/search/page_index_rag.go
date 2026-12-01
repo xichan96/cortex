@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -18,7 +19,7 @@ func NewPageIndexRAG(store PageIndexStore, llm LLMProvider) *PageIndexRAG {
 
 func (r *PageIndexRAG) Retrieve(ctx context.Context, userID, query string, kinds []PageIndexKind) (*PageIndexRAGResult, error) {
 	if r.Store == nil {
-		return nil, fmt.Errorf("memory: page index store is nil")
+		return nil, errors.New("memory: page index store is nil")
 	}
 	limit := r.Limit
 	if limit <= 0 {

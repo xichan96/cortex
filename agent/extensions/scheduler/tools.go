@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -91,24 +92,24 @@ func (t *ScheduleJobTool) Schema() map[string]interface{} {
 func (t *ScheduleJobTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	name, ok := input["name"].(string)
 	if !ok || name == "" {
-		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("name is required"))
+		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(stderrors.New("name is required"))
 	}
 
 	jobType, ok := input["type"].(string)
 	if !ok || jobType == "" {
-		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("type is required"))
+		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(stderrors.New("type is required"))
 	}
 
 	sessionID, _ := input["session_id"].(string)
 
 	schedule, ok := input["schedule"].(string)
 	if !ok || schedule == "" {
-		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("schedule is required"))
+		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(stderrors.New("schedule is required"))
 	}
 
 	payload, ok := input["payload"]
 	if !ok || payload == nil {
-		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("payload is required"))
+		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(stderrors.New("payload is required"))
 	}
 
 	taskType, _ := input["task_type"].(string)
@@ -132,7 +133,7 @@ func (t *ScheduleJobTool) Execute(ctx context.Context, input map[string]interfac
 			if msg, ok := payloadMap["message"].(string); ok && msg != "" {
 				payloadMap["message"] = sanitizeMessage(schedule, msg)
 			} else {
-				return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("payload must include non-empty 'message' describing the specific action"))
+				return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(stderrors.New("payload must include non-empty 'message' describing the specific action"))
 			}
 			if maxIt, ok := payloadMap["max_iterations"]; ok && maxIt != nil {
 				n, err := parsePositiveInt(maxIt)
@@ -196,21 +197,21 @@ func (t *ScheduleJobTool) Execute(ctx context.Context, input map[string]interfac
 				switch v := toolsVal.(type) {
 				case []string:
 					if len(v) == 0 {
-						return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("tools must be a non-empty array of strings"))
+						return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(stderrors.New("tools must be a non-empty array of strings"))
 					}
 				case []interface{}:
 					if len(v) == 0 {
-						return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("tools must be a non-empty array of strings"))
+						return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(stderrors.New("tools must be a non-empty array of strings"))
 					}
 				default:
-					return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("tools must be an array of strings"))
+					return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(stderrors.New("tools must be an array of strings"))
 				}
 			}
 		}
 	}
 
 	if taskType != "" && taskType != string(xcron.TaskTypeAgent) {
-		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("only 'agent_task' is supported for scheduling"))
+		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(stderrors.New("only 'agent_task' is supported for scheduling"))
 	}
 
 	jobInput := ScheduleJobInput{
@@ -246,31 +247,31 @@ func parsePositiveInt(v interface{}) (int, error) {
 	switch x := v.(type) {
 	case float64:
 		if x <= 0 || x != float64(int(x)) {
-			return 0, fmt.Errorf("max_iterations must be a positive integer")
+			return 0, stderrors.New("max_iterations must be a positive integer")
 		}
 		return int(x), nil
 	case float32:
 		if x <= 0 || x != float32(int(x)) {
-			return 0, fmt.Errorf("max_iterations must be a positive integer")
+			return 0, stderrors.New("max_iterations must be a positive integer")
 		}
 		return int(x), nil
 	case int:
 		if x <= 0 {
-			return 0, fmt.Errorf("max_iterations must be a positive integer")
+			return 0, stderrors.New("max_iterations must be a positive integer")
 		}
 		return x, nil
 	case int64:
 		if x <= 0 {
-			return 0, fmt.Errorf("max_iterations must be a positive integer")
+			return 0, stderrors.New("max_iterations must be a positive integer")
 		}
 		return int(x), nil
 	case int32:
 		if x <= 0 {
-			return 0, fmt.Errorf("max_iterations must be a positive integer")
+			return 0, stderrors.New("max_iterations must be a positive integer")
 		}
 		return int(x), nil
 	default:
-		return 0, fmt.Errorf("max_iterations must be a positive integer")
+		return 0, stderrors.New("max_iterations must be a positive integer")
 	}
 }
 
@@ -428,7 +429,7 @@ func (t *DeleteJobTool) Schema() map[string]interface{} {
 func (t *DeleteJobTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	jobID, ok := input["job_id"].(string)
 	if !ok || jobID == "" {
-		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("job_id is required"))
+		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(stderrors.New("job_id is required"))
 	}
 
 	if err := t.service.DeleteJob(ctx, jobID); err != nil {
@@ -485,7 +486,7 @@ func (t *StopJobTool) Execute(ctx context.Context, input map[string]interface{})
 	name, _ := input["name"].(string)
 
 	if jobID == "" && name == "" {
-		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("either job_id or name must be provided"))
+		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(stderrors.New("either job_id or name must be provided"))
 	}
 
 	const maxJobsToSearchByName = 1000

@@ -182,7 +182,7 @@ func (cs *ClientSession) Send(ctx context.Context, input types.AgentInput) error
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-cs.doneChan:
-		return fmt.Errorf("session closed")
+		return errors.New("session closed")
 	}
 }
 
@@ -195,7 +195,7 @@ func (cs *ClientSession) SendAndWait(ctx context.Context, input types.AgentInput
 		select {
 		case event, ok := <-cs.outputChan:
 			if !ok {
-				return nil, fmt.Errorf("session closed")
+				return nil, errors.New("session closed")
 			}
 			if event.IsDone() || event.IsError() {
 				var err error
@@ -207,7 +207,7 @@ func (cs *ClientSession) SendAndWait(ctx context.Context, input types.AgentInput
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-cs.doneChan:
-			return nil, fmt.Errorf("session closed")
+			return nil, errors.New("session closed")
 		}
 	}
 }

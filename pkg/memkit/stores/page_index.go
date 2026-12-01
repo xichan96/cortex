@@ -2,7 +2,7 @@ package stores
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"sort"
 	"sync"
 	"time"
@@ -35,10 +35,10 @@ func NewInMemoryPageIndexStore() *InMemoryPageIndexStore {
 func (s *InMemoryPageIndexStore) Upsert(ctx context.Context, doc PageIndexDoc) error {
 	_ = ctx
 	if doc.UserID == "" {
-		return fmt.Errorf("memory: page_index user_id required")
+		return errors.New("memory: page_index user_id required")
 	}
 	if doc.Text == "" && doc.Title == "" {
-		return fmt.Errorf("memory: page_index title or text required")
+		return errors.New("memory: page_index title or text required")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -61,7 +61,7 @@ func (s *InMemoryPageIndexStore) Upsert(ctx context.Context, doc PageIndexDoc) e
 func (s *InMemoryPageIndexStore) Delete(ctx context.Context, userID, id string) error {
 	_ = ctx
 	if userID == "" {
-		return fmt.Errorf("memory: page_index user_id required")
+		return errors.New("memory: page_index user_id required")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

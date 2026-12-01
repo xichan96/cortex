@@ -1,7 +1,7 @@
 package config
 
 import (
-	"fmt"
+	stderrors "errors"
 	"strings"
 
 	"github.com/xichan96/cortex/agent/model"
@@ -23,7 +23,7 @@ func init() {
 // NewOpenAIModelProvider adapts openai.Provider to types.LLMProvider.
 func NewOpenAIModelProvider(cfg *Config) (types.LLMProvider, error) {
 	if cfg == nil {
-		return nil, fmt.Errorf("openai: config is required")
+		return nil, stderrors.New("openai: config is required")
 	}
 	apiKey := strings.TrimSpace(cfg.Provider.APIKey)
 	if apiKey == "" {
@@ -42,7 +42,7 @@ func NewOpenAIModelProvider(cfg *Config) (types.LLMProvider, error) {
 		model.ModalityText, model.ModalityImage,
 	})
 	if m == nil {
-		return nil, fmt.Errorf("openai: no model configured")
+		return nil, stderrors.New("openai: no model configured")
 	}
 
 	opts := model.EngineOptions{MaxTokens: cfg.MaxTokens}

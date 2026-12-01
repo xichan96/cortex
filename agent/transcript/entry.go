@@ -10,6 +10,7 @@ package transcript
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -339,10 +340,10 @@ func UnmarshalEntry(data []byte) (Entry, error) {
 // MarshalEntry encodes one entry, including its type discriminator.
 func MarshalEntry(e Entry) ([]byte, error) {
 	if e == nil {
-		return nil, fmt.Errorf("transcript: cannot marshal a nil entry")
+		return nil, errors.New("transcript: cannot marshal a nil entry")
 	}
 	if e.Base() == nil {
-		return nil, fmt.Errorf("transcript: entry has no base")
+		return nil, errors.New("transcript: entry has no base")
 	}
 	e.Base().Type = e.EntryType()
 	return json.Marshal(e)
@@ -351,13 +352,13 @@ func MarshalEntry(e Entry) ([]byte, error) {
 func finishEntry(e Entry) (Entry, error) {
 	base := e.Base()
 	if base == nil {
-		return nil, fmt.Errorf("transcript: entry has no base")
+		return nil, errors.New("transcript: entry has no base")
 	}
 	if base.ID == "" {
-		return nil, fmt.Errorf("transcript: entry id is required")
+		return nil, errors.New("transcript: entry id is required")
 	}
 	if base.ParentID != nil && *base.ParentID == "" {
-		return nil, fmt.Errorf("transcript: parentId must be null or a non-empty id")
+		return nil, errors.New("transcript: parentId must be null or a non-empty id")
 	}
 	base.Type = e.EntryType()
 	return e, nil

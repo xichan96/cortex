@@ -2,6 +2,7 @@ package home
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,7 +44,7 @@ func LoadContextFiles(ctx context.Context, p Paths) ([]ContextFile, []Diagnostic
 
 	cwd := strings.TrimSpace(p.CWD)
 	if cwd == "" {
-		return nil, nil, fmt.Errorf("home: context files: empty working directory")
+		return nil, nil, errors.New("home: context files: empty working directory")
 	}
 	if resolved, err := ExpandPath(cwd); err == nil {
 		cwd = resolved

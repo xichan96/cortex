@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/xichan96/cortex/pkg/logger"
 )
 
 const (
@@ -66,9 +68,11 @@ func ServeWS(conn *websocket.Conn, host WSHost, userID, version string) {
 	go w.writeLoop()
 	defer func() {
 		w.close()
+		timer := time.NewTimer(2 * time.Second)
+		defer timer.Stop()
 		select {
 		case <-w.writerDone:
-		case <-time.After(2 * time.Second):
+		case <-timer.C:
 		}
 		_ = conn.Close()
 	}()
@@ -179,14 +183,14 @@ func (w *wsConn) write(msg []byte) bool {
 func (w *wsConn) pushEnvelope(env AgentEnvelope) {
 	raw, err := json.Marshal(env)
 	if err != nil {
-		log.Printf("sessionproto ws: marshal %s: %v", env.Type, err)
+		logger.Warn("sessionproto ws: marshal failed", slog.String("type", env.Type), slog.Any("error", err))
 		return
 	}
 	select {
 	case <-w.done:
 	case w.out <- raw:
 	default:
-		log.Printf("sessionproto ws: outbound buffer full (user=%s)", w.userID)
+		logger.Warn("sessionproto ws: outbound buffer full", slog.String("user", w.userID))
 	}
 }
 
@@ -204,7 +208,7 @@ func (w *wsConn) subscribe(convID string) {
 
 	ch, cancel, err := w.host.Subscribe(context.Background(), w.userID, convID)
 	if err != nil {
-		log.Printf("sessionproto ws: subscribe %s: %v", convID, err)
+		logger.Warn("sessionproto ws: subscribe failed", slog.String("conv_id", convID), slog.Any("error", err))
 		w.mu.Lock()
 		delete(w.subs, convID)
 		w.mu.Unlock()

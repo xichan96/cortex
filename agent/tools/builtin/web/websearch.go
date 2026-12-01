@@ -6,6 +6,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -125,7 +126,7 @@ func (t *WebSearchTool) Schema() map[string]interface{} {
 func (t *WebSearchTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	query, ok := input["query"].(string)
 	if !ok || query == "" {
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("query is required"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("query is required"))
 	}
 
 	searchRequest := McpSearchRequest{

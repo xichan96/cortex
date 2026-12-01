@@ -2,12 +2,12 @@ package config
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 )
 
 func CloneConfig(cfg *Config) (*Config, error) {
 	if cfg == nil {
-		return nil, fmt.Errorf("nil dino config")
+		return nil, errors.New("nil dino config")
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {

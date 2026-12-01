@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	_ "embed"
+	stderrors "errors"
 	"fmt"
 	"sync"
 	"time"
@@ -77,7 +78,7 @@ func (t *MCPClientTool) Schema() map[string]interface{} {
 func (t *MCPClientTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	action, ok := input["action"].(string)
 	if !ok {
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("action is required"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("action is required"))
 	}
 
 	switch action {
@@ -104,7 +105,7 @@ func (t *MCPClientTool) connect(ctx context.Context, input map[string]interface{
 
 	serverURL, ok := input["server_url"].(string)
 	if !ok || serverURL == "" {
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("server_url is required for connect"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("server_url is required for connect"))
 	}
 
 	transport := "sse"
@@ -197,7 +198,7 @@ func (t *MCPClientTool) callTool(ctx context.Context, input map[string]interface
 
 	toolName, ok := input["tool_name"].(string)
 	if !ok || toolName == "" {
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("tool_name is required for call_tool"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("tool_name is required for call_tool"))
 	}
 
 	arguments, ok := input["arguments"].(map[string]interface{})

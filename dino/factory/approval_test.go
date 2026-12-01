@@ -577,6 +577,28 @@ func TestApprovalStoreRespondWithReason(t *testing.T) {
 	}
 }
 
+// TestApprovalStoreRespondTimesOutWhenChannelFull covers the bounded delivery
+// path: a duplicate response must not hang the caller when the pending channel
+// is already full.
+func TestApprovalStoreRespondTimesOutWhenChannelFull(t *testing.T) {
+	old := approvalRespondTimeout
+	approvalRespondTimeout = 20 * time.Millisecond
+	defer func() { approvalRespondTimeout = old }()
+
+	store := NewApprovalStore(0)
+	ch := make(chan approvalReply, 1)
+	ch <- approvalReply{approved: true}
+	store.pending["req-full"] = ch
+
+	start := time.Now()
+	if store.Respond("req-full", false) {
+		t.Fatal("Respond = true, want false when the channel is full")
+	}
+	if elapsed := time.Since(start); elapsed < 10*time.Millisecond {
+		t.Fatalf("Respond returned after %v, want it to wait for the timeout", elapsed)
+	}
+}
+
 // TestPipelineDenialReasonReachesModel pins the wire from the approval broker
 // to the blocked tool result: hosts can tell the model *why* it was denied.
 func TestPipelineDenialReasonReachesModel(t *testing.T) {

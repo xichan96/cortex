@@ -1,7 +1,7 @@
 package config
 
 import (
-	"fmt"
+	stderrors "errors"
 	"strings"
 
 	"github.com/xichan96/cortex/agent/model"
@@ -26,7 +26,7 @@ func init() {
 // gateways and custom auth headers keep working.
 func NewAnthropicModelProvider(cfg *Config) (types.LLMProvider, error) {
 	if cfg == nil {
-		return nil, fmt.Errorf("anthropic: config is required")
+		return nil, stderrors.New("anthropic: config is required")
 	}
 	apiKey := strings.TrimSpace(cfg.Provider.APIKey)
 	if apiKey == "" {
@@ -44,7 +44,7 @@ func NewAnthropicModelProvider(cfg *Config) (types.LLMProvider, error) {
 		model.ModalityText, model.ModalityImage,
 	})
 	if m == nil {
-		return nil, fmt.Errorf("anthropic: no model configured")
+		return nil, stderrors.New("anthropic: no model configured")
 	}
 
 	opts := model.EngineOptions{MaxTokens: cfg.MaxTokens}

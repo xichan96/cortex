@@ -2,6 +2,7 @@ package execution
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
@@ -162,7 +163,7 @@ func (b *EdgeBackend) Manifest(ctx context.Context) (Manifest, error) {
 			return cloneManifest(b.cached), nil
 		}
 		if err == nil {
-			err = fmt.Errorf("device returned no description")
+			err = errors.New("device returned no description")
 		}
 		return Manifest{}, fmt.Errorf("execution: describe edge device %s: %w", b.deviceID, err)
 	}

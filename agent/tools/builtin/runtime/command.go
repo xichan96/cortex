@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	_ "embed"
+	stderrors "errors"
 	"fmt"
 	"strings"
 	"time"
@@ -58,10 +59,10 @@ func (t *CommandTool) Schema() map[string]interface{} {
 func (t *CommandTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	command, ok := input["command"].(string)
 	if !ok {
-		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("invalid 'command' parameter: must be a string"))
+		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(stderrors.New("invalid 'command' parameter: must be a string"))
 	}
 	if command == "" {
-		return nil, errors.EC_PARAMETER_MISSING.Wrap(fmt.Errorf("'command' parameter cannot be empty"))
+		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("'command' parameter cannot be empty"))
 	}
 
 	wd := fs.EffectiveWorkingDir(t.workspace)

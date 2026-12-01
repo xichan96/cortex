@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -95,7 +96,7 @@ func (p *PlannerHelper) CreatePlan(ctx context.Context, input string) (*Plan, er
 	}
 
 	if len(planData.Plan.Steps) == 0 {
-		return nil, fmt.Errorf("no steps in plan")
+		return nil, errors.New("no steps in plan")
 	}
 
 	return &Plan{

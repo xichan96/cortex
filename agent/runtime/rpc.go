@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -87,7 +88,7 @@ func DecodeCommand(data []byte) (Command, error) {
 		return Command{}, err
 	}
 	if c.Name() == "" {
-		return Command{}, fmt.Errorf("rpc: command name is missing")
+		return Command{}, errors.New("rpc: command name is missing")
 	}
 	return c, nil
 }
@@ -114,7 +115,7 @@ func DecodeResponse(data []byte) (Response, error) {
 // rt.Close on shutdown.
 func Server(rt Runtime, in io.Reader, out io.Writer) error {
 	if rt == nil {
-		return fmt.Errorf("rpc: nil runtime")
+		return errors.New("rpc: nil runtime")
 	}
 	s := &server{rt: rt, out: out}
 	unsubscribe := rt.Subscribe(func(e Event) {
@@ -268,7 +269,7 @@ func (s *server) handle(line []byte) error {
 			entryID = payload.EntryID
 		}
 		if entryID == "" {
-			return s.respondError(cmd.ID, "fork", fmt.Errorf("rpc: fork requires entryId"))
+			return s.respondError(cmd.ID, "fork", errors.New("rpc: fork requires entryId"))
 		}
 		sessionID, err := controller.Fork(ctx, entryID)
 		if err != nil {
@@ -303,7 +304,7 @@ func (s *server) handle(line []byte) error {
 			sessionID = payload.SessionID
 		}
 		if sessionID == "" {
-			return s.respondError(cmd.ID, "switch_session", fmt.Errorf("rpc: switch_session requires sessionId"))
+			return s.respondError(cmd.ID, "switch_session", errors.New("rpc: switch_session requires sessionId"))
 		}
 		if err := controller.SwitchSession(ctx, sessionID); err != nil {
 			return s.respondError(cmd.ID, "switch_session", err)
@@ -488,7 +489,7 @@ func (c *Client) Prompt(ctx context.Context, in PromptInput) (Disposition, error
 		return "", fmt.Errorf("rpc: invalid prompt response: %w", err)
 	}
 	if payload.Disposition == "" {
-		return "", fmt.Errorf("rpc: prompt response is missing disposition")
+		return "", errors.New("rpc: prompt response is missing disposition")
 	}
 	return payload.Disposition, nil
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"log/slog"
@@ -774,7 +775,7 @@ func decodeHomeMCPServer(raw json.RawMessage) (MCPServerConfig, error) {
 	command := strings.TrimSpace(entry.Command)
 	url := strings.TrimSpace(entry.URL)
 	if command == "" && url == "" {
-		return MCPServerConfig{}, fmt.Errorf("server has neither command nor url")
+		return MCPServerConfig{}, errors.New("server has neither command nor url")
 	}
 
 	server := MCPServerConfig{

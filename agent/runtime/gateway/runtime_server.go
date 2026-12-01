@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -164,7 +165,7 @@ func dispatchRuntimeCommand(ctx context.Context, rt runtime.Runtime, req Runtime
 			"followUp": followUp,
 		}, nil
 	case "subscribe":
-		return nil, fmt.Errorf("use GET /events for subscriptions")
+		return nil, errors.New("use GET /events for subscriptions")
 	default:
 		return nil, fmt.Errorf("unknown command %q", req.Command)
 	}
@@ -219,7 +220,7 @@ func (s *RuntimeServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 func decode(raw json.RawMessage, v any) error {
 	if len(raw) == 0 || string(raw) == "null" {
-		return fmt.Errorf("missing data")
+		return errors.New("missing data")
 	}
 	return json.Unmarshal(raw, v)
 }

@@ -1,7 +1,7 @@
 package transcript
 
 import (
-	"fmt"
+	"errors"
 	"io"
 )
 
@@ -15,13 +15,13 @@ func (l *Log) ExportBranch(w io.Writer) error {
 // current leaf.
 func (l *Log) ExportBranchFrom(w io.Writer, entryID string) error {
 	if w == nil {
-		return fmt.Errorf("transcript: export writer is nil")
+		return errors.New("transcript: export writer is nil")
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	if l.closed {
-		return fmt.Errorf("transcript: log is closed")
+		return errors.New("transcript: log is closed")
 	}
 	path, err := l.pathToLocked(entryID)
 	if err != nil {

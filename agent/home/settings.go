@@ -3,6 +3,7 @@ package home
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -441,7 +442,7 @@ func yamlValueToRawMap(decoded any) (map[string]json.RawMessage, error) {
 		}
 		return raw, nil
 	default:
-		return nil, fmt.Errorf("settings must be a JSON/YAML object")
+		return nil, errors.New("settings must be a JSON/YAML object")
 	}
 }
 

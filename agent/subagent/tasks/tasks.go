@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -195,13 +196,13 @@ func (m *Manager) sessionLocked(sessionID string) *sessionTasks {
 // Spawn 后台启动一个只读子代理，立即返回 task_id。
 func (m *Manager) Spawn(sessionID, agent, task, taskName string) (map[string]interface{}, error) {
 	if m == nil || m.executor == nil {
-		return nil, fmt.Errorf("子代理不可用")
+		return nil, errors.New("子代理不可用")
 	}
 	if sessionID == "" {
-		return nil, fmt.Errorf("缺少会话标识，无法派发子代理")
+		return nil, errors.New("缺少会话标识，无法派发子代理")
 	}
 	if task == "" {
-		return nil, fmt.Errorf("task is required")
+		return nil, errors.New("task is required")
 	}
 	if agent == "" {
 		agent = "general"
@@ -211,7 +212,7 @@ func (m *Manager) Spawn(sessionID, agent, task, taskName string) (map[string]int
 	s := m.sessionLocked(sessionID)
 	if s.closed {
 		m.mu.Unlock()
-		return nil, fmt.Errorf("会话已关闭，无法派发子代理")
+		return nil, errors.New("会话已关闭，无法派发子代理")
 	}
 	select {
 	case s.sem <- struct{}{}:

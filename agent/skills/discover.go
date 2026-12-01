@@ -2,6 +2,7 @@ package skills
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -281,7 +282,7 @@ func (d *discoverer) warn(kind, path, message string) {
 func (d *discoverer) entryInfo(path string, entry os.DirEntry) (os.FileInfo, error) {
 	if entry.Type()&os.ModeSymlink != 0 {
 		if d.opts.NoFollowSymlinks {
-			return nil, fmt.Errorf("symlink skipped")
+			return nil, errors.New("symlink skipped")
 		}
 		return os.Stat(path)
 	}

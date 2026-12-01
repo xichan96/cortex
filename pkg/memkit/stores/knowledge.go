@@ -2,6 +2,7 @@ package stores
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -29,10 +30,10 @@ func (s *InMemoryKnowledgeStore) Add(ctx context.Context, entry KnowledgeEntry) 
 	defer s.mu.Unlock()
 
 	if entry.UserID == "" {
-		return fmt.Errorf("user_id is required")
+		return errors.New("user_id is required")
 	}
 	if entry.Content == "" {
-		return fmt.Errorf("content is required")
+		return errors.New("content is required")
 	}
 
 	// 去重检查：规范化后精确匹配
@@ -123,7 +124,7 @@ func (s *InMemoryKnowledgeStore) Update(ctx context.Context, entry KnowledgeEntr
 	defer s.mu.Unlock()
 
 	if entry.ID == "" {
-		return fmt.Errorf("id is required for update")
+		return errors.New("id is required for update")
 	}
 
 	existing, ok := s.entries[entry.ID]

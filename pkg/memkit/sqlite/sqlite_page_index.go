@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -21,10 +22,10 @@ func NewSQLitePageIndexStore(store *SQLiteStore) *SQLitePageIndexStore {
 
 func (s *SQLitePageIndexStore) Upsert(ctx context.Context, doc PageIndexDoc) error {
 	if doc.UserID == "" {
-		return fmt.Errorf("memory: page_index user_id required")
+		return errors.New("memory: page_index user_id required")
 	}
 	if doc.Text == "" && doc.Title == "" {
-		return fmt.Errorf("memory: page_index title or text required")
+		return errors.New("memory: page_index title or text required")
 	}
 	if doc.ID == "" {
 		doc.ID = utils.NewID()
@@ -52,7 +53,7 @@ func (s *SQLitePageIndexStore) Upsert(ctx context.Context, doc PageIndexDoc) err
 
 func (s *SQLitePageIndexStore) Delete(ctx context.Context, userID, id string) error {
 	if userID == "" {
-		return fmt.Errorf("memory: page_index user_id required")
+		return errors.New("memory: page_index user_id required")
 	}
 	_, err := s.db.ExecContext(ctx, "DELETE FROM page_index WHERE id = ? AND user_id = ?", id, userID)
 	return err

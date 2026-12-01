@@ -2,6 +2,7 @@ package openai
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -75,7 +76,7 @@ type wireFunctionEntry struct {
 func (p *Provider) buildRequestBody(req *model.Request) ([]byte, error) {
 	modelID := strings.TrimSpace(req.Model.ID)
 	if modelID == "" {
-		return nil, fmt.Errorf("openai: request model id is required")
+		return nil, errors.New("openai: request model id is required")
 	}
 
 	// System prompts are hoisted into a single leading system message. This

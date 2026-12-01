@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -605,7 +606,7 @@ func ValidateConfig(cfg *Config) error {
 	// 内置 provider 的 client 直接消费 cfg.DefaultModel，空值会静默走 client
 	// 默认模型，容易"以为配了实际走默认"——这里强制显式设置。
 	if _, builtin := builtinProviders[cfg.Provider.Type]; builtin && cfg.DefaultModel == "" {
-		return fmt.Errorf("config validation: default model is empty (set dino.Config.DefaultModel)")
+		return errors.New("config validation: default model is empty (set dino.Config.DefaultModel)")
 	}
 
 	return nil
