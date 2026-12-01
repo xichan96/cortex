@@ -41,8 +41,18 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
+	// Set explicit timeouts even in an example: copying a bare ListenAndServe
+	// into production leaves the server open to slow-header/connection abuse.
+	srv := &http.Server{
+		Addr:              "127.0.0.1:8080",
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
 	log.Println("agentapi example: http://127.0.0.1:8080/api  (POST /api/conversations)")
-	log.Fatal(http.ListenAndServe("127.0.0.1:8080", mux))
+	log.Fatal(srv.ListenAndServe())
 }
 
 // echoFactory creates one echo runtime per conversation. A real host returns a

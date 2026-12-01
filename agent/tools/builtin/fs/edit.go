@@ -86,11 +86,11 @@ func (t *EditTool) Execute(ctx context.Context, input map[string]interface{}) (i
 	if raw, ok := input["hunks"].([]interface{}); ok && len(raw) > 0 {
 		b, err := json.Marshal(raw)
 		if err != nil {
-			return nil, fmt.Errorf("invalid hunks: %v", err)
+			return nil, fmt.Errorf("invalid hunks: %w", err)
 		}
 		var rawHunks []rawHunk
 		if err := json.Unmarshal(b, &rawHunks); err != nil {
-			return nil, fmt.Errorf("invalid hunks: %v", err)
+			return nil, fmt.Errorf("invalid hunks: %w", err)
 		}
 		for _, h := range rawHunks {
 			if h.Old == "" {
