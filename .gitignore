@@ -6,3 +6,9 @@ dino/session/dino_sessions/
 .claude/
 .DS_Store
 **/.DS_Store
+
+# build/test artifacts
+/coverage.out
+/quickstart
+*.test
+sbom.json
