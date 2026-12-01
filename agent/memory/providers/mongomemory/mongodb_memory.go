@@ -34,10 +34,35 @@ type SummaryDocument struct {
 	UpdatedAt               time.Time          `bson:"updated_at"`
 }
 
+// mongoCollection is the subset of *mongodb.Client operations used by the
+// provider. Keeping it narrow lets tests substitute an in-memory fake without
+// pulling qmgo or a live MongoDB into the test binary.
+type mongoCollection interface {
+	FindOne(ctx context.Context, filters bson.M, queryResult interface{}) error
+	InsertOne(ctx context.Context, data interface{}) (id string, err error)
+	QueryByPaging(ctx context.Context, filters bson.M, sort []string, pageIndex int64, pageSize int64, queryResult interface{}) (totalCount int64, err error)
+	Update(ctx context.Context, filters bson.M, data bson.M) error
+	DeleteAll(ctx context.Context, data bson.M) error
+}
+
+// mongoDatabase is the collection factory used by the provider.
+type mongoDatabase interface {
+	Collection(name string) mongoCollection
+}
+
+// mongoClientAdapter adapts *mongodb.Client to mongoDatabase.
+type mongoClientAdapter struct {
+	client *mongodb.Client
+}
+
+func (a mongoClientAdapter) Collection(name string) mongoCollection {
+	return a.client.Collection(name)
+}
+
 type MongoDBMemoryProvider struct {
 	mu                 sync.RWMutex
 	compressMu         sync.RWMutex
-	client             *mongodb.Client
+	db                 mongoDatabase
 	sessionID          string
 	maxHistoryMessages int
 	collectionName     string
@@ -45,7 +70,7 @@ type MongoDBMemoryProvider struct {
 
 func NewMongoDBMemoryProvider(client *mongodb.Client, sessionID string) *MongoDBMemoryProvider {
 	return &MongoDBMemoryProvider{
-		client:             client,
+		db:                 mongoClientAdapter{client: client},
 		sessionID:          sessionID,
 		maxHistoryMessages: 100,
 		collectionName:     "chat_messages",
@@ -54,7 +79,7 @@ func NewMongoDBMemoryProvider(client *mongodb.Client, sessionID string) *MongoDB
 
 func NewMongoDBMemoryProviderWithLimit(client *mongodb.Client, sessionID string, maxHistoryMessages int) *MongoDBMemoryProvider {
 	return &MongoDBMemoryProvider{
-		client:             client,
+		db:                 mongoClientAdapter{client: client},
 		sessionID:          sessionID,
 		maxHistoryMessages: maxHistoryMessages,
 		collectionName:     "chat_messages",
@@ -73,11 +98,11 @@ func (p *MongoDBMemoryProvider) SetCollectionName(name string) {
 	p.collectionName = name
 }
 
-func (p *MongoDBMemoryProvider) getCollection() *mongodb.Client {
+func (p *MongoDBMemoryProvider) getCollection() mongoCollection {
 	p.mu.RLock()
 	collectionName := p.collectionName
 	p.mu.RUnlock()
-	return p.client.Collection(collectionName)
+	return p.db.Collection(collectionName)
 }
 
 func (p *MongoDBMemoryProvider) AddMessage(ctx context.Context, message types.Message) error {
@@ -116,7 +141,7 @@ func (p *MongoDBMemoryProvider) GetMessages(ctx context.Context, limit int) ([]t
 
 	// 1. Fetch summary
 	var summaryDoc SummaryDocument
-	summaryCollection := p.client.Collection("chat_summaries")
+	summaryCollection := p.db.Collection("chat_summaries")
 	err := summaryCollection.FindOne(ctx, bson.M{"session_id": sessionID}, &summaryDoc)
 	hasSummary := err == nil && summaryDoc.Content != ""
 
@@ -238,10 +263,13 @@ func (p *MongoDBMemoryProvider) CompressMemory(ctx context.Context, llm types.LL
 	p.mu.Lock()
 
 	sessionID := p.sessionID
+	// Resolve the collection directly: getCollection takes p.mu.RLock and would
+	// deadlock while p.mu is held for writing.
+	messagesCollection := p.db.Collection(p.collectionName)
 
 	// 1. Get current summary state
 	var summaryDoc SummaryDocument
-	summaryCollection := p.client.Collection("chat_summaries")
+	summaryCollection := p.db.Collection("chat_summaries")
 	err := summaryCollection.FindOne(ctx, bson.M{"session_id": sessionID}, &summaryDoc)
 
 	var currentSummary string
@@ -253,7 +281,7 @@ func (p *MongoDBMemoryProvider) CompressMemory(ctx context.Context, llm types.LL
 	var lastSummarizedTimestamp time.Time
 	if !summaryDoc.LastSummarizedMessageID.IsZero() {
 		var lastMsg MessageDocument
-		if err := p.getCollection().FindOne(ctx, bson.M{"_id": summaryDoc.LastSummarizedMessageID}, &lastMsg); err == nil {
+		if err := messagesCollection.FindOne(ctx, bson.M{"_id": summaryDoc.LastSummarizedMessageID}, &lastMsg); err == nil {
 			lastSummarizedTimestamp = lastMsg.CreatedAt
 		}
 	}
@@ -271,7 +299,7 @@ func (p *MongoDBMemoryProvider) CompressMemory(ctx context.Context, llm types.LL
 	sort := []string{"created_at"}
 	var unsummarizedDocs []MessageDocument
 	// Fetch all potential unsummarized messages
-	_, err = p.getCollection().QueryByPaging(ctx, filter, sort, 1, 10000, &unsummarizedDocs)
+	_, err = messagesCollection.QueryByPaging(ctx, filter, sort, 1, 10000, &unsummarizedDocs)
 	if err != nil {
 		p.mu.Unlock()
 		return err
