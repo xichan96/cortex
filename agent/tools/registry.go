@@ -184,6 +184,9 @@ func (r *Registry) Clear() {
 	defer r.mu.Unlock()
 
 	r.tools = make(map[string]types.Tool)
+	// Reset the type index too; otherwise GetByType would keep returning tools
+	// that Clear just removed.
+	r.toolsByType = make(map[string][]types.Tool)
 }
 
 // Size gets the number of tools
