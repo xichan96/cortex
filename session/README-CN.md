@@ -4,7 +4,7 @@
   <a href="README.md">English</a> | <strong>简体中文</strong>
 </p>
 
-会话栈（`session`）是 [Cortex](https://github.com/xichan96/cortex) 框架的高级编排层。它提供了企业级的会话管理、资源预算、循环检测和工具编排能力，用于构建生产级别的 AI 代理。**Dino** 是构建在该会话栈之上的助手产品。
+会话栈（`session`）是 [Cortex](https://github.com/xichan96/cortex) 框架的高级编排层。它提供了企业级的会话管理、资源预算、循环检测和工具编排能力，用于构建生产级别的 AI 代理。
 
 ---
 

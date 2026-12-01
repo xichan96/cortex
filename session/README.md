@@ -4,7 +4,7 @@
   <strong>English</strong> | <a href="README-CN.md">简体中文</a>
 </p>
 
-The session stack is the advanced orchestration layer of the [Cortex](https://github.com/xichan96/cortex) framework. It provides enterprise-grade session management, resource budgeting, loop detection, and tool orchestration capabilities for building production-ready AI agents. **Dino** is the assistant product built on top of this stack.
+The session stack is the advanced orchestration layer of the [Cortex](https://github.com/xichan96/cortex) framework. It provides enterprise-grade session management, resource budgeting, loop detection, and tool orchestration capabilities for building production-ready AI agents.
 
 ---
 
