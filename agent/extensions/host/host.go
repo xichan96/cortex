@@ -424,6 +424,10 @@ func (s *session) fail(err error) {
 		s.pending = make(map[uint32]*pendingCall)
 		s.mu.Unlock()
 
+		// Publish death before waking pending callers. A caller that receives
+		// ErrPluginExited may immediately retry; if deadCh were still open the
+		// host would reuse this dead session and fail with a broken pipe.
+		close(s.deadCh)
 		for _, p := range pending {
 			select {
 			case p.results <- callResult{err: fmt.Errorf("%w: %v", ErrPluginExited, err)}:
@@ -431,7 +435,6 @@ func (s *session) fail(err error) {
 			}
 			p.close()
 		}
-		close(s.deadCh)
 	})
 }
 

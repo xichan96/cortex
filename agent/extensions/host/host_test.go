@@ -219,6 +219,31 @@ func TestCallTimeout(t *testing.T) {
 	}
 }
 
+func TestSessionFailWakesPendingAndPublishesDeath(t *testing.T) {
+	s := &session{deadCh: make(chan struct{}), pending: make(map[uint32]*pendingCall)}
+	p := newPendingCall(1, nil)
+	s.pending[p.id] = p
+
+	s.fail(errors.New("boom"))
+
+	select {
+	case <-p.done:
+	default:
+		t.Fatal("pending call was not released")
+	}
+	if !s.isDead() {
+		t.Fatal("deadCh must be closed when a pending call observes ErrPluginExited")
+	}
+	select {
+	case res := <-p.results:
+		if !errors.Is(res.err, ErrPluginExited) {
+			t.Fatalf("pending result = %v, want ErrPluginExited", res.err)
+		}
+	default:
+		t.Fatal("pending call received no result")
+	}
+}
+
 func TestCrashRestart(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "crashed")
 	h := startHelper(t, "crash-once", Options{Timeout: 5 * time.Second, MaxRestarts: 2},
