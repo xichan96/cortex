@@ -33,6 +33,25 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # Enforce docs/design/package-layout.md: L1 pkg must not depend on L2
+      # agent, and L2 agent must not depend on L3 dino or L4 agentapi.
+      - name: Check layer boundaries
+        run: |
+          fail=0
+          if go list -deps ./agent/... | grep -q 'github.com/xichan96/cortex/dino'; then
+            echo "::error::agent (L2) must not import dino (L3)"
+            fail=1
+          fi
+          if go list -deps ./agent/... | grep -q 'github.com/xichan96/cortex/agentapi'; then
+            echo "::error::agent (L2) must not import agentapi (L4)"
+            fail=1
+          fi
+          if go list -deps ./pkg/... | grep -q 'github.com/xichan96/cortex/agent/'; then
+            echo "::error::pkg (L1) must not import agent (L2)"
+            fail=1
+          fi
+          exit $fail
+
       - name: Check gofmt
         run: |
           unformatted="$(gofmt -l . | grep -vE '^(\./)?(vendor|\.claude)/' || true)"
@@ -43,8 +62,12 @@ jobs:
           fi
           echo "All Go files are gofmt-formatted."
 
-      - name: Test (race, no cache)
-        run: go test -race ./... -count=1 -timeout=10m
+      - name: Test (race, no cache, coverage gate)
+        run: |
+          go test -race -covermode=atomic -coverprofile=coverage.out ./... -count=1 -timeout=10m
+          total="$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%')"
+          echo "total coverage: ${total}%"
+          awk -v c="$total" 'BEGIN { if (c + 0 < 55) { printf "::error::coverage %.1f%% is below the 55%% gate\n", c; exit 1 } }'
 
   lint:
     name: Lint
