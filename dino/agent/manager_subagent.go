@@ -277,7 +277,7 @@ func (sm *SubagentManager) Close() {
 }
 
 // CloseSession 释放指定 session 派生的所有子代理 cancel（评审 B2 BLOCKER）。
-// dino factory 的 CloseSession 必须调用它（见 dino/factory.go 接线），否则 spawn
+// dino factory 的 CloseSession 必须调用它（见 dino/factory/factory.go 接线），否则 spawn
 // 的子代理 goroutine 会脱离父 session 生命周期、只能靠 watchdog 收尸。
 // S1 阶段无 spawn（delegate 仍同步执行），此处只有分桶/释放接口，S3 落地填充。
 func (sm *SubagentManager) CloseSession(sessionID string) {

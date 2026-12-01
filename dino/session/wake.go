@@ -2,7 +2,7 @@ package session
 
 // B2 turn 唤醒（S4，subagent-s3s4 §7）。dino/session 不依赖 dino/agent（§1.4 包解耦）：
 // session 只见纯数据 WakePayload + WakeSource 接口，mailbox 的 DrainAll/Truncated 全在
-// dino/factory.go 的 sessionWakeSource 适配器完成。
+// dino/factory/factory.go 的 sessionWakeSource 适配器完成。
 //
 // 评审 BLOCKER-2 修正（实现偏差，记录）：设计 §7.2 原案让适配器在 SubscribeAll 回调里
 // DrainAll，与 wait_agent 的 Drain(taskID) 竞争同一 mailbox 条目。本实现改为：

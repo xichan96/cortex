@@ -57,6 +57,11 @@ cortex/
     autocompact.go          阈值自动压缩
     store.go                ConversationStore 接口
   dino/                     会话栈（L3）
+    facade.go               历史 API 的别名/转发（Config/Client/Factory 等）
+    config/                 Config、provider 注册与内置 provider
+    client/                 Client/ClientSession、Bus、runtime 适配、DinoFactory 契约
+    factory/                DinoFactory 实现与 home/skills/transcript/approval 等接线
+    policy/                 CommandPolicy（Bash 命令分类）
     session/                Session、proto、runtime、question registry
     agent/                  SubagentManager/定义
     tools/                  session 相关工具包装
@@ -65,7 +70,7 @@ cortex/
     mem/                    长期记忆
     task/                   轻量任务抽象
     trace/                  trace
-    sandbox/                sandbox
+    sandbox/                sandbox（含 sandbox 工具包装）
     queue/                  队列
     verify/                 验证器
   examples/
@@ -140,6 +145,11 @@ agent/
 
 ```text
 dino/
+  facade.go                 # 历史 API 别名（Config/DefaultConfig/Event/Client/...）
+  config/                   # Config、provider registry、内置 provider、CloneConfig
+  client/                   # Client/ClientSession、Bus、SessionRuntime、DinoFactory 契约
+  factory/                  # DinoFactory 实现：home/skills/transcript/approval/session 选项
+  policy/                   # CommandPolicy 与命令工具包装
   session/                  # Session + proto + runtime + question registry
   agent/                    # 子代理定义/调度
   tools/                    # session 工具包装
@@ -148,7 +158,7 @@ dino/
   mem/
   task/
   trace/
-  sandbox/
+  sandbox/                  # sandbox 实现 + Bash/Read/Write 工具包装
   queue/
   verify/
 ```
@@ -157,7 +167,9 @@ dino/
 
 - `dino/session/proto` 只放协议 DTO/帧/EventMapper/broker/store 抽象；
 - `dino/session/runtime` 只放轮次状态机/pump/watchdog；
-- 业务协议（HTTP/WS 路由、conversation CRUD）不放在 dino，放 `agentapi`。
+- 业务协议（HTTP/WS 路由、conversation CRUD）不放在 dino，放 `agentapi`；
+- `dino` 根只保留 `facade.go`：新代码直接 import 子包，历史调用点继续用根别名；
+- 依赖方向必须是 `facade → factory/client/config/policy → session/...`，子包不得 import 根 `dino`。
 
 ### 3.3 `agentapi/`（协议服务）
 
@@ -248,6 +260,12 @@ go list -deps ./agentapi/... | grep -E 'dojo|gorm'
 | `dino/session` | 7 | `session/core`、`session/compaction`、`session/question`，保留 proto/runtime 子包 |
 | `agent/extensions` | 5 | `extensions/registry`、`extensions/dispatch`、`extensions/events` |
 | `agent/utils` | 4 | `utils/budget`、`utils/loopdetect`、`utils/permission`，或并入 engine/policy |
+
+已完成（2026-12-01）：`dino/` 根从 30 个非测试文件降到 1 个 `facade.go`。
+按职责拆出 `dino/config`、`dino/client`、`dino/factory`、`dino/policy`，
+sandbox 工具包装并入 `dino/sandbox`；facade 用类型别名/函数转发保留历史 API，
+外部调用点无需改动。`dino/factory` 内部测试也按职责合并，避免把平铺问题
+从根目录搬到子目录。
 
 拆分原则：
 
