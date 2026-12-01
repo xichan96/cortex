@@ -17,7 +17,7 @@ func TestOnSubagentCompletionWithoutWake(t *testing.T) {
 func TestOnSubagentCompletionStoppedSession(t *testing.T) {
 	prov := &streamProvider{}
 	src := newFakeWakeSource()
-	s := NewSession(SessionOptions{
+	s := NewSession(Options{
 		ID:     "wake-stopped",
 		Agent:  newTestEngine(t, prov),
 		Ctx:    context.Background(),
@@ -46,7 +46,7 @@ func TestOnSubagentCompletionStoppedSession(t *testing.T) {
 func TestOnSubagentCompletionBudgetExhausted(t *testing.T) {
 	prov := &streamProvider{}
 	src := newFakeWakeSource()
-	s := NewSession(SessionOptions{
+	s := NewSession(Options{
 		ID:     "wake-budget",
 		Agent:  newTestEngine(t, prov),
 		Ctx:    context.Background(),

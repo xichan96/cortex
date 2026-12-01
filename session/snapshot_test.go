@@ -62,7 +62,7 @@ func TestFileSnapshotErrors(t *testing.T) {
 	}
 
 	badJSON := filepath.Join(dir, "bad.json")
-	if err := os.WriteFile(badJSON, []byte("{not json"), 0644); err != nil {
+	if err := os.WriteFile(badJSON, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadFileSnapshot(badJSON); err == nil {
@@ -70,7 +70,7 @@ func TestFileSnapshotErrors(t *testing.T) {
 	}
 
 	oldVersion := filepath.Join(dir, "old.json")
-	if err := os.WriteFile(oldVersion, []byte(`{"version":99}`), 0644); err != nil {
+	if err := os.WriteFile(oldVersion, []byte(`{"version":99}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadFileSnapshot(oldVersion); err == nil {
@@ -86,7 +86,7 @@ func TestBuildAndApplySnapshot(t *testing.T) {
 		{Role: "assistant", Content: "two"},
 	}
 	eng := mustEngine(t, nil, engine.Options{Memory: mem})
-	sess := NewSession(SessionOptions{ID: "snap", Agent: eng, Config: DefaultConfig()})
+	sess := NewSession(Options{ID: "snap", Agent: eng, Config: DefaultConfig()})
 	t.Cleanup(sess.Close)
 
 	snap, err := BuildSnapshotFromSession(ctx, sess)
@@ -99,7 +99,7 @@ func TestBuildAndApplySnapshot(t *testing.T) {
 
 	mem2 := &replayMemory{}
 	eng2 := mustEngine(t, nil, engine.Options{Memory: mem2})
-	sess2 := NewSession(SessionOptions{ID: "snap", Agent: eng2, Config: DefaultConfig()})
+	sess2 := NewSession(Options{ID: "snap", Agent: eng2, Config: DefaultConfig()})
 	t.Cleanup(sess2.Close)
 
 	if err := ApplySnapshotToSession(ctx, sess2, snap); err != nil {
@@ -112,7 +112,7 @@ func TestBuildAndApplySnapshot(t *testing.T) {
 
 func TestApplySnapshotWithoutMessages(t *testing.T) {
 	eng := mustEngine(t, nil, engine.Options{})
-	sess := NewSession(SessionOptions{ID: "snap-empty", Agent: eng, Config: DefaultConfig()})
+	sess := NewSession(Options{ID: "snap-empty", Agent: eng, Config: DefaultConfig()})
 	t.Cleanup(sess.Close)
 
 	snap := &FileSnapshot{Version: FileSnapshotVersion, SessionID: "snap-empty"}
@@ -131,7 +131,7 @@ func TestSnapshotErrors(t *testing.T) {
 	snap := &FileSnapshot{Version: FileSnapshotVersion, SessionID: "s"}
 
 	eng := mustEngine(t, nil, engine.Options{})
-	sess := NewSession(SessionOptions{ID: "s", Agent: eng, Config: DefaultConfig()})
+	sess := NewSession(Options{ID: "s", Agent: eng, Config: DefaultConfig()})
 	t.Cleanup(sess.Close)
 
 	if err := ApplySnapshotToSession(ctx, nil, snap); err == nil {
@@ -144,7 +144,7 @@ func TestSnapshotErrors(t *testing.T) {
 		t.Error("session id mismatch must fail")
 	}
 
-	noAgent := NewSession(SessionOptions{ID: "s", Config: DefaultConfig()})
+	noAgent := NewSession(Options{ID: "s", Config: DefaultConfig()})
 	t.Cleanup(noAgent.Close)
 	if err := ApplySnapshotToSession(ctx, noAgent, snap); err == nil {
 		t.Error("session without agent must fail")
@@ -158,7 +158,7 @@ func TestSnapshotErrors(t *testing.T) {
 
 	plainMem := &sessionFakeMemory{msgs: []types.Message{{Role: "user", Content: "x"}}}
 	plainEng := mustEngine(t, nil, engine.Options{Memory: plainMem})
-	plainSess := NewSession(SessionOptions{ID: "s", Agent: plainEng, Config: DefaultConfig()})
+	plainSess := NewSession(Options{ID: "s", Agent: plainEng, Config: DefaultConfig()})
 	t.Cleanup(plainSess.Close)
 	if err := ApplySnapshotToSession(ctx, plainSess, withMsgs); err == nil {
 		t.Error("memory without MemoryReplay must fail")
@@ -166,7 +166,7 @@ func TestSnapshotErrors(t *testing.T) {
 
 	brokenMem := &replayMemory{replayErr: errors.New("replay down")}
 	brokenEng := mustEngine(t, nil, engine.Options{Memory: brokenMem})
-	brokenSess := NewSession(SessionOptions{ID: "s", Agent: brokenEng, Config: DefaultConfig()})
+	brokenSess := NewSession(Options{ID: "s", Agent: brokenEng, Config: DefaultConfig()})
 	t.Cleanup(brokenSess.Close)
 	if err := ApplySnapshotToSession(ctx, brokenSess, withMsgs); err == nil {
 		t.Error("replay error must surface")

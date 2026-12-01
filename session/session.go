@@ -127,9 +127,9 @@ func WithQuestionBlocking(enabled bool, timeout time.Duration) Option {
 	}
 }
 
-// SessionFactory is the slice of factory state a session needs for loop and
+// Factory is the slice of factory state a session needs for loop and
 // token accounting.
-type SessionFactory interface {
+type Factory interface {
 	RecordLoop(sessionID string, action agentutils.LoopDetectAction)
 	RecordTokens(ctx context.Context, sessionID string, tokens int)
 	Detect(ctx context.Context, sessionID string, action agentutils.LoopDetectAction) *agentutils.LoopDetectResult
@@ -144,7 +144,7 @@ type Session struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	agent   *engine.AgentEngine
-	factory SessionFactory
+	factory Factory
 	mu      sync.RWMutex
 	running bool
 	queue   sessionQueue.Interface
@@ -176,7 +176,7 @@ type Session struct {
 	bgManager *shell.BackgroundShellManager
 }
 
-// SessionOptions is the construction input for NewSession. Every field is
+// Options is the construction input for NewSession. Every field is
 // optional; zero values get a safe default:
 //
 //   - Ctx defaults to context.Background().
@@ -185,10 +185,10 @@ type Session struct {
 //   - Agent/Factory/Planner/Budget default to "absent": the session still runs
 //     its loop and serves questions/queue, but turns report an error until an
 //     agent is supplied by the host.
-type SessionOptions struct {
+type Options struct {
 	ID      string
 	Agent   *engine.AgentEngine
-	Factory SessionFactory
+	Factory Factory
 	Ctx     context.Context
 	Config  *Config
 	Planner *PlannerHelper
@@ -197,8 +197,8 @@ type SessionOptions struct {
 }
 
 // NewSession builds a session from opts, applying safe defaults for nil/zero
-// fields (see SessionOptions).
-func NewSession(opts SessionOptions) *Session {
+// fields (see Options).
+func NewSession(opts Options) *Session {
 	ctx := opts.Ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -252,34 +252,41 @@ func NewSession(opts SessionOptions) *Session {
 	}
 }
 
+// ID returns the session identifier.
 func (s *Session) ID() string {
 	return s.id
 }
 
+// Input returns the channel for submitting user input.
 func (s *Session) Input() chan<- interface{} {
 	return s.input
 }
 
+// Output returns the channel of session events.
 func (s *Session) Output() <-chan *Event {
 	return s.output
 }
 
+// Context returns the session lifetime context.
 func (s *Session) Context() context.Context {
 	return s.ctx
 }
 
+// IsRunning reports whether a turn is currently executing.
 func (s *Session) IsRunning() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.running
 }
 
+// GetAgent returns the agent engine used by this session.
 func (s *Session) GetAgent() *engine.AgentEngine {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.agent
 }
 
+// GetMemory returns the session memory provider.
 func (s *Session) GetMemory() types.MemoryProvider {
 	if s.agent == nil {
 		return nil

@@ -20,7 +20,7 @@ import (
 // SessionRuntime touch in these unit tests.
 func newInertSession(t *testing.T, id string) *session.Session {
 	t.Helper()
-	return session.NewSession(session.SessionOptions{
+	return session.NewSession(session.Options{
 		ID:     id,
 		Ctx:    context.Background(),
 		Config: session.DefaultConfig(),
@@ -287,7 +287,7 @@ func TestSessionRuntimeEntriesFromMemory(t *testing.T) {
 	if err := mem.AddMessage(ctx, types.Message{Role: "assistant", Content: "two"}); err != nil {
 		t.Fatal(err)
 	}
-	sess := session.NewSession(session.SessionOptions{
+	sess := session.NewSession(session.Options{
 		ID:     "entries",
 		Agent:  eng,
 		Ctx:    ctx,

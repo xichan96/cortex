@@ -905,7 +905,7 @@ func TestNewAgentInput(t *testing.T) {
 	}
 }
 
-func TestSessionOptions(t *testing.T) {
+func TestOptions(t *testing.T) {
 	opts := []SessionOption{
 		WithInputBufferSize(20),
 		WithOutputBufferSize(30),

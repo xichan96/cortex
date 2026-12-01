@@ -145,10 +145,12 @@ func (b *BaseOpr) Join(table string, on any) func(db *gorm.DB) *gorm.DB {
 	return b.joins(JoinTypeInner, table, on)
 }
 
+// LeftJoin adds a LEFT JOIN using the comparison expression.
 func (b *BaseOpr) LeftJoin(table string, on any) func(db *gorm.DB) *gorm.DB {
 	return b.joins(JoinTypeLeft, table, on)
 }
 
+// RightJoin adds a RIGHT JOIN using the comparison expression.
 func (b *BaseOpr) RightJoin(table string, on any) func(db *gorm.DB) *gorm.DB {
 	return b.joins(JoinTypeRight, table, on)
 }

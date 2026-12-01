@@ -9,11 +9,11 @@ import (
 	"github.com/xichan96/cortex/agent/types"
 )
 
-// TestNewSessionDefaults pins the zero-value contract of SessionOptions: nil
+// TestNewSessionDefaults pins the zero-value contract of Options: nil
 // Ctx/Config/Wake are replaced with safe defaults so a host can build an inert
 // session with just an ID.
 func TestNewSessionDefaults(t *testing.T) {
-	s := NewSession(SessionOptions{ID: "defaults"})
+	s := NewSession(Options{ID: "defaults"})
 	t.Cleanup(s.Close)
 
 	if s.ID() != "defaults" {
@@ -56,7 +56,7 @@ func TestNewSessionDefaults(t *testing.T) {
 	}
 }
 
-// TestNewSessionHonorsOptions verifies every SessionOptions field reaches the
+// TestNewSessionHonorsOptions verifies every Options field reaches the
 // session unchanged.
 func TestNewSessionHonorsOptions(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -69,7 +69,7 @@ func TestNewSessionHonorsOptions(t *testing.T) {
 	wake := newFakeWakeSource()
 	agent := newTestEngine(t, &streamProvider{})
 
-	s := NewSession(SessionOptions{
+	s := NewSession(Options{
 		ID:      "opts",
 		Agent:   agent,
 		Factory: fakeFactory{},

@@ -27,6 +27,7 @@ func (s *Session) processInputWithAgentInput(agentInput types.AgentInput) *Execu
 	return s.executeWithInput(s.ctx, agentInput, agentInput.String())
 }
 
+// CancelCurrentTurn cancels the in-flight agent turn, if any.
 func (s *Session) CancelCurrentTurn() {
 	s.turnMu.Lock()
 	fn := s.cancelCurrentTurn

@@ -132,7 +132,7 @@ func (f *sessionFactory) CreateSession(ctx context.Context, sessionID string, op
 	bgManager := shell.NewBackgroundShellManager()
 	f.sessionBgManagers[sessionID] = bgManager
 
-	sess = session.NewSession(session.SessionOptions{
+	sess = session.NewSession(session.Options{
 		ID:      sessionID,
 		Agent:   agent,
 		Factory: f,

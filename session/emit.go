@@ -19,6 +19,7 @@ type Observer interface {
 // ObserverFunc adapts a function to the Observer interface.
 type ObserverFunc func(event *Event)
 
+// OnEvent implements Observer by calling f.
 func (f ObserverFunc) OnEvent(event *Event) {
 	f(event)
 }
@@ -28,6 +29,7 @@ func (f ObserverFunc) OnEvent(event *Event) {
 // ranging Session.Output() so slow consumers do not block emit.
 type OutputObserver = Observer
 
+// Subscribe registers an event observer and returns its id.
 func (s *Session) Subscribe(obs Observer) string {
 	id := generateUUID()
 	s.observersMu.Lock()
@@ -36,6 +38,7 @@ func (s *Session) Subscribe(obs Observer) string {
 	return id
 }
 
+// Unsubscribe removes a previously registered observer.
 func (s *Session) Unsubscribe(id string) {
 	s.observersMu.Lock()
 	delete(s.observers, id)

@@ -17,10 +17,12 @@ func (s *Session) EnqueueBatch(contents []string, priority sessionQueue.Priority
 	return s.queue.EnqueueBatch(s.ctx, contents, priority)
 }
 
+// QueueSize returns the number of queued, not-yet-dispatched items.
 func (s *Session) QueueSize() int {
 	return s.queue.Size()
 }
 
+// QueuePending returns the number of items currently being processed.
 func (s *Session) QueuePending() int {
 	return s.queue.Pending()
 }

@@ -15,7 +15,7 @@ import (
 	agentutils "github.com/xichan96/cortex/agent/utils"
 )
 
-// answerFactory 满足 SessionFactory 最小接口（复用 wake_test.go 的 fakeFactory 语义）。
+// answerFactory 满足 Factory 最小接口（复用 wake_test.go 的 fakeFactory 语义）。
 type answerFactory struct{}
 
 func (answerFactory) RecordLoop(sessionID string, action agentutils.LoopDetectAction) {}
@@ -73,7 +73,7 @@ func TestSession_AnswerQuestion(t *testing.T) {
 	cfg.MaxIterations = 2
 	eng := mustEngine(t, prov, engine.Options{Config: cfg})
 
-	s := NewSession(SessionOptions{ID: "q-answer", Agent: eng, Factory: answerFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: NoWakeSource()})
+	s := NewSession(Options{ID: "q-answer", Agent: eng, Factory: answerFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: NoWakeSource()})
 	s.Start()
 	defer s.Close()
 
@@ -113,7 +113,7 @@ func TestSession_AnswerQuestion(t *testing.T) {
 
 // TestAnswerQuestion_EmptyToolCallID 验证空 toolCallID 被拒绝。
 func TestAnswerQuestion_EmptyToolCallID(t *testing.T) {
-	s := NewSession(SessionOptions{ID: "q-empty", Agent: newTestEngine(t, &streamProvider{}), Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: NoWakeSource()})
+	s := NewSession(Options{ID: "q-empty", Agent: newTestEngine(t, &streamProvider{}), Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: NoWakeSource()})
 	s.Start()
 	defer s.Close()
 	if err := s.AnswerQuestion("", "answer"); err == nil {
@@ -181,7 +181,7 @@ func newQuestionOnlySession(t *testing.T, id string, mutate func(*Config)) *Sess
 	if mutate != nil {
 		mutate(cfg)
 	}
-	s := NewSession(SessionOptions{ID: id, Factory: fakeFactory{}, Ctx: context.Background(), Config: cfg, Wake: NoWakeSource()})
+	s := NewSession(Options{ID: id, Factory: fakeFactory{}, Ctx: context.Background(), Config: cfg, Wake: NoWakeSource()})
 	// The session starts a queue processor goroutine; close it before the
 	// package-wide goleak check runs.
 	t.Cleanup(s.Close)
@@ -531,7 +531,7 @@ func TestSession_QuestionBlocking_SameTurn(t *testing.T) {
 
 	sessCfg := DefaultConfig()
 	sessCfg.QuestionBlocking = true
-	s := NewSession(SessionOptions{ID: "q-e2e", Agent: eng, Factory: fakeFactory{}, Ctx: context.Background(), Config: sessCfg, Wake: NoWakeSource()})
+	s := NewSession(Options{ID: "q-e2e", Agent: eng, Factory: fakeFactory{}, Ctx: context.Background(), Config: sessCfg, Wake: NoWakeSource()})
 	s.Start()
 	defer s.Close()
 
@@ -597,7 +597,7 @@ func TestSession_QuestionLegacy_HaltsTurn(t *testing.T) {
 	eng := mustEngine(t, prov, engine.Options{Config: cfg})
 	eng.AddTools([]types.Tool{runtime.NewQuestionTool()})
 
-	s := NewSession(SessionOptions{ID: "q-legacy", Agent: eng, Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: NoWakeSource()})
+	s := NewSession(Options{ID: "q-legacy", Agent: eng, Factory: fakeFactory{}, Ctx: context.Background(), Config: DefaultConfig(), Wake: NoWakeSource()})
 	s.Start()
 	defer s.Close()
 

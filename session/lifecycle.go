@@ -20,6 +20,7 @@ const (
 	sessionBackgroundTimeout  = shell.DefaultBackgroundCloseTimeout
 )
 
+// Start begins the session run loop.
 func (s *Session) Start() {
 	s.wg.Add(1)
 	go s.run()
@@ -77,6 +78,7 @@ func (s *Session) run() {
 	}
 }
 
+// Stop stops the running turn and releases its cancellation.
 func (s *Session) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
