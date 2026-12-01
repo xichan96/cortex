@@ -1,3 +1,4 @@
+// Package sql provides GORM helpers, transactions and dialect adapters.
 package sql
 
 import (

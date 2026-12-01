@@ -32,7 +32,7 @@ func TestExportErrors(t *testing.T) {
 
 	// Dir cannot be created because it is a file.
 	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	broken := NewManager(Options{Dir: file})
@@ -104,7 +104,7 @@ func TestStartLiveGuards(t *testing.T) {
 
 func TestStartLiveInvalidDir(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	m := NewManager(Options{Enabled: true, Dir: file})
@@ -205,7 +205,7 @@ func TestProviderMisc(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer p.Close()
+	defer func() { _ = p.Close() }()
 	ctx := context.Background()
 
 	vars, err := p.LoadMemoryVariables(ctx)
@@ -252,7 +252,7 @@ func TestProviderMisc(t *testing.T) {
 
 func TestOpenProviderErrors(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := OpenProvider(file, "s", "", 0); err == nil {
@@ -261,7 +261,7 @@ func TestOpenProviderErrors(t *testing.T) {
 
 	dir := t.TempDir()
 	// The target transcript path exists as a directory, so opening fails.
-	if err := os.Mkdir(filepath.Join(dir, "corrupt.jsonl"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(dir, "corrupt.jsonl"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if p, err := OpenProvider(dir, "corrupt", "", 0); err == nil {

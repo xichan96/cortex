@@ -428,16 +428,22 @@ func TestHandlerWebSocket(t *testing.T) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(func() { srv.Close(); h.Close(context.Background()) })
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws?v=1"
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	conn, httpResp, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
+	}
+	if httpResp != nil {
+		_ = httpResp.Body.Close()
 	}
 	_ = conn.Close()
 
 	badURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws?v=2"
-	conn, _, err = websocket.DefaultDialer.Dial(badURL, nil)
+	conn, badResp, err := websocket.DefaultDialer.Dial(badURL, nil)
 	if err != nil {
 		t.Fatalf("dial bad version: %v", err)
+	}
+	if badResp != nil {
+		_ = badResp.Body.Close()
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, payload, err := conn.ReadMessage()
@@ -459,7 +465,10 @@ func TestHandlerWebSocket(t *testing.T) {
 
 	// A mismatched Origin is rejected by the default upgrader.
 	header := http.Header{"Origin": []string{"https://evil.example"}}
-	if conn, _, err := websocket.DefaultDialer.Dial(wsURL, header); err == nil {
+	if conn, crossResp, err := websocket.DefaultDialer.Dial(wsURL, header); err == nil {
+		if crossResp != nil {
+			_ = crossResp.Body.Close()
+		}
 		_ = conn.Close()
 		t.Fatal("cross-origin upgrade accepted")
 	}

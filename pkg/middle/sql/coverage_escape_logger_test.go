@@ -146,7 +146,7 @@ func TestGormLoggerMethodsAndTrace(t *testing.T) {
 	slow := &GormLogger{LogLevel: gormlogger.Warn, SlowThreshold: time.Second}
 	slow.Trace(ctx, time.Now().Add(-2*time.Second), fc, nil)
 
-	data, err := os.ReadFile(logPath)
+	data, err := os.ReadFile(logPath) //nolint:gosec // controlled test fixture path/permissions
 	if err != nil {
 		t.Fatalf("read log file: %v", err)
 	}

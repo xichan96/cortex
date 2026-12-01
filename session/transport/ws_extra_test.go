@@ -626,9 +626,12 @@ func newWebSocketPair(t *testing.T) (*websocket.Conn, *websocket.Conn) {
 		srvCh <- conn
 	}))
 	t.Cleanup(srv.Close)
-	client, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	client, httpResp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
+	}
+	if httpResp != nil {
+		_ = httpResp.Body.Close()
 	}
 	t.Cleanup(func() { _ = client.Close() })
 	select {

@@ -241,11 +241,11 @@ func TestApprovalToolWrapper(t *testing.T) {
 func TestCollectOutsideAbsPaths(t *testing.T) {
 	workspace := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "outside.txt")
-	if err := os.WriteFile(outside, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(outside, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	inside := filepath.Join(workspace, "inside.txt")
-	if err := os.WriteFile(inside, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(inside, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -290,7 +290,7 @@ func TestExternalPathApprovalToolVariants(t *testing.T) {
 	workspace := t.TempDir()
 	outsideDir := t.TempDir()
 	outsideFile := filepath.Join(outsideDir, "f.txt")
-	if err := os.WriteFile(outsideFile, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(outsideFile, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

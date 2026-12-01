@@ -223,7 +223,7 @@ func TestFindSettingsFileBranches(t *testing.T) {
 
 	// A directory named settings.json is not a regular file; the YAML wins.
 	dirNamedJSON := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dirNamedJSON, "settings.json"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(dirNamedJSON, "settings.json"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	ymlFallback := filepath.Join(dirNamedJSON, "settings.yml")
@@ -307,7 +307,7 @@ func TestReadSettingsFileDiagnostics(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings"+tt.ext)
-			if err := os.WriteFile(path, []byte(tt.content), 0o644); err != nil {
+			if err := os.WriteFile(path, []byte(tt.content), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			raw, diags, err := readSettingsFile(path, LayerUser)
@@ -335,10 +335,10 @@ func TestReadSettingsFilePermissionError(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "settings.json")
 	writeTestFile(t, path, `{"default_model":"x"}`)
-	if err := os.Chmod(path, 0o000); err != nil {
+	if err := os.Chmod(path, 0o000); err != nil { //nolint:gosec // controlled test fixture path/permissions
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+	t.Cleanup(func() { _ = os.Chmod(path, 0o600) }) //nolint:gosec // controlled test fixture path/permissions
 
 	raw, diags, err := readSettingsFile(path, LayerUser)
 	if err != nil {
@@ -612,7 +612,7 @@ func TestFileTrustStoreWriteErrors(t *testing.T) {
 	}
 
 	target := filepath.Join(t.TempDir(), "store-is-a-directory")
-	if err := os.Mkdir(target, 0o755); err != nil {
+	if err := os.Mkdir(target, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	store = NewFileTrustStore(target)
@@ -661,7 +661,7 @@ func TestFileTrustStoreStaleLockRecovered(t *testing.T) {
 	store := NewFileTrustStore(path)
 	store.StaleLockAfter = time.Millisecond
 	repo := filepath.Join(dir, "repo")
-	if err := os.Mkdir(repo, 0o755); err != nil {
+	if err := os.Mkdir(repo, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := store.Lookup(context.Background(), repo); err != nil {
@@ -681,10 +681,10 @@ func TestFileTrustStoreLockPermissionError(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(dir, 0o500); err != nil {
+	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // controlled test fixture path/permissions
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // controlled test fixture path/permissions
 
 	store := NewFileTrustStore(path)
 	_, _, err := store.Lookup(context.Background(), filepath.Join(dir, "repo"))
@@ -721,10 +721,10 @@ func TestFileTrustStoreLookupStatError(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(sub, 0o000); err != nil {
+	if err := os.Chmod(sub, 0o000); err != nil { //nolint:gosec // controlled test fixture path/permissions
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(sub, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(sub, 0o700) }) //nolint:gosec // controlled test fixture path/permissions
 
 	store := NewFileTrustStore(path)
 	_, _, err := store.Lookup(context.Background(), filepath.Join(dir, "repo"))

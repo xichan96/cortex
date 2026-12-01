@@ -119,7 +119,7 @@ func TestLoadSkillsFromDirsDedupesByRealpath(t *testing.T) {
 
 	rootB := t.TempDir()
 	linkDir := filepath.Join(rootB, "pdf")
-	if err := os.MkdirAll(linkDir, 0o755); err != nil {
+	if err := os.MkdirAll(linkDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(filepath.Join(rootA, "pdf", SkillFileName), filepath.Join(linkDir, SkillFileName)); err != nil {

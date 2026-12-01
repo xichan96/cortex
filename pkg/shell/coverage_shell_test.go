@@ -55,7 +55,7 @@ func TestShellWorkingDir(t *testing.T) {
 	}
 
 	sub := filepath.Join(dir, "sub")
-	if err := os.Mkdir(sub, 0o755); err != nil {
+	if err := os.Mkdir(sub, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	if err := sh.SetWorkingDir(sub); err != nil {

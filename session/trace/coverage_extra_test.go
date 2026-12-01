@@ -23,7 +23,7 @@ func writeTraceFile(t *testing.T, path string, events []TraceEvent) {
 	if err := WriteJSONL(&buf, events); err != nil {
 		t.Fatalf("WriteJSONL: %v", err)
 	}
-	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
 }
@@ -42,7 +42,7 @@ func TestLoadTracesReadsActiveAndRotatedWithoutDuplicates(t *testing.T) {
 	writeTraceFile(t, filepath.Join(dir, "trace-s1.1.jsonl"), rotated)
 	writeTraceFile(t, filepath.Join(dir, "trace-s2.jsonl"), []TraceEvent{{Seq: 1, TraceID: "t3", SessionID: "s2"}})
 	// A corrupt line must be skipped, not abort the load.
-	f, err := os.OpenFile(filepath.Join(dir, "trace-s1.jsonl"), os.O_APPEND|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(filepath.Join(dir, "trace-s1.jsonl"), os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // controlled test fixture path/permissions
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestApplyConfigDefaults(t *testing.T) {
 
 func TestNewRecorderErrors(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := NewRecorder(file, "s", DefaultConfig()); err == nil {
@@ -224,7 +224,7 @@ func TestNewRecorderErrors(t *testing.T) {
 
 	dir := t.TempDir()
 	// The trace file path exists as a directory, so opening it fails.
-	if err := os.Mkdir(filepath.Join(dir, "trace-s.jsonl"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(dir, "trace-s.jsonl"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := NewRecorder(dir, "s", DefaultConfig()); err == nil {

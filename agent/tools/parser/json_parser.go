@@ -1,3 +1,4 @@
+// Package parser provides JSON/schema and tool-call parsers.
 package parser
 
 import (

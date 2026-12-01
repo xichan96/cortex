@@ -24,7 +24,7 @@ func TestSQLiteBackendMethods(t *testing.T) {
 	if err != nil || chatDB == nil {
 		t.Fatalf("newIngestBackend: %v", err)
 	}
-	defer chatDB.Close()
+	defer func() { _ = chatDB.Close() }()
 	ctx := context.Background()
 
 	for _, row := range []struct{ sid, role, content string }{
@@ -73,7 +73,7 @@ func TestSQLiteBackendMethods(t *testing.T) {
 
 func TestNewIngestBackendError(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "not-a-dir")
-	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, db, err := newIngestBackend(file, "shared.db", nil); err == nil || db != nil {
@@ -607,7 +607,7 @@ func TestIngestStatsRecorderNilAndFields(t *testing.T) {
 
 func TestSharedSQLiteManagerErrorAndSingleton(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := SharedSQLiteManager(file, "shared.db"); err == nil {
@@ -633,7 +633,7 @@ func TestNewLongTermMemErrors(t *testing.T) {
 		t.Fatal("nil config must fail")
 	}
 	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := NewLongTermMem(context.Background(), testConfig(""), noopLLM{}, nil, file, "shared.db"); err == nil {
@@ -956,7 +956,7 @@ func TestMemoryToolsConstruction(t *testing.T) {
 	}
 
 	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	broken := MemoryTools(MemoryToolOptions{PersistDir: file, SQLiteFile: "shared.db"})

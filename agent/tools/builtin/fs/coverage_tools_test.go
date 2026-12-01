@@ -65,7 +65,7 @@ func TestFileToolCRUD(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("append_file: %v", err)
 	}
-	if got, _ := os.ReadFile(filepath.Join(ws, "a.txt")); string(got) != "hello world" {
+	if got, _ := os.ReadFile(filepath.Join(ws, "a.txt")); string(got) != "hello world" { //nolint:gosec // controlled test fixture path/permissions
 		t.Errorf("appended content = %q", got)
 	}
 
@@ -205,7 +205,7 @@ func TestContextWithApprovedPrefix(t *testing.T) {
 
 func TestIsUnderApprovedPrefix(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	ctx := ContextWithApprovedPrefix(context.Background(), root)
@@ -457,13 +457,13 @@ func TestReadDescriptionAndArgVariants(t *testing.T) {
 func TestReadRejectsOversizedFile(t *testing.T) {
 	ws := t.TempDir()
 	p := filepath.Join(ws, "big.bin")
-	f, err := os.Create(p)
+	f, err := os.Create(p) //nolint:gosec // controlled test fixture path
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Sparse file: no real 32MB of I/O, but Stat reports the full size.
 	if err := f.Truncate(maxReadFileBytes + 1); err != nil {
-		f.Close()
+		_ = f.Close()
 		t.Skipf("truncate unavailable: %v", err)
 	}
 	if err := f.Close(); err != nil {
@@ -483,10 +483,10 @@ func TestReadUnreadableFile(t *testing.T) {
 	if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(p, 0o000); err != nil {
+	if err := os.Chmod(p, 0o000); err != nil { //nolint:gosec // controlled test fixture path/permissions
 		t.Skipf("chmod unavailable: %v", err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(p, 0o600) })
+	t.Cleanup(func() { _ = os.Chmod(p, 0o600) }) //nolint:gosec // controlled test fixture path/permissions
 
 	tool := NewReadTool(ws)
 	_, err := tool.Execute(context.Background(), map[string]interface{}{"file_path": "secret.txt"})
@@ -519,7 +519,7 @@ func TestWriteDescriptionAndErrors(t *testing.T) {
 	if _, err := tool.Execute(context.Background(), map[string]interface{}{"file_path": "x"}); err == nil {
 		t.Fatal("missing content must error")
 	}
-	if err := os.Mkdir(filepath.Join(ws, "dir"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(ws, "dir"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tool.Execute(context.Background(), map[string]interface{}{"file_path": "dir", "content": "y"}); err == nil {
@@ -550,7 +550,7 @@ func TestWritePreservesFileModeAndLegacyPathKey(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v, want 0600", info.Mode().Perm())
 	}
-	if got, _ := os.ReadFile(p); string(got) != "new" {
+	if got, _ := os.ReadFile(p); string(got) != "new" { //nolint:gosec // controlled test fixture path/permissions
 		t.Errorf("content = %q", got)
 	}
 }
@@ -558,13 +558,13 @@ func TestWritePreservesFileModeAndLegacyPathKey(t *testing.T) {
 func TestWriteAtomicFailureInReadOnlyDir(t *testing.T) {
 	ws := t.TempDir()
 	p := filepath.Join(ws, "f.txt")
-	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(ws, 0o500); err != nil {
+	if err := os.Chmod(ws, 0o500); err != nil { //nolint:gosec // controlled test fixture path/permissions
 		t.Skipf("chmod unavailable: %v", err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(ws, 0o755) })
+	t.Cleanup(func() { _ = os.Chmod(ws, 0o750) }) //nolint:gosec // controlled test fixture path/permissions
 
 	tool := NewWriteTool(ws)
 	if _, err := tool.Execute(context.Background(), map[string]interface{}{
@@ -572,7 +572,7 @@ func TestWriteAtomicFailureInReadOnlyDir(t *testing.T) {
 	}); err == nil {
 		t.Skip("process can write to mode-0500 directories (likely root)")
 	}
-	if got, _ := os.ReadFile(p); string(got) != "old" {
+	if got, _ := os.ReadFile(p); string(got) != "old" { //nolint:gosec // controlled test fixture path/permissions
 		t.Errorf("failed write must not alter the file, got %q", got)
 	}
 }
@@ -614,7 +614,7 @@ func TestEditDescriptionAndArgErrors(t *testing.T) {
 		})
 	}
 
-	if err := os.Mkdir(filepath.Join(ws, "sub"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(ws, "sub"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	_, err := tool.Execute(context.Background(), map[string]interface{}{
@@ -687,17 +687,17 @@ func TestEditToleranceAmbiguousReportsLineNumbers(t *testing.T) {
 func TestEditAtomicFailureInReadOnlyDir(t *testing.T) {
 	ws := t.TempDir()
 	sub := filepath.Join(ws, "ro")
-	if err := os.Mkdir(sub, 0o755); err != nil {
+	if err := os.Mkdir(sub, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	p := filepath.Join(sub, "f.txt")
-	if err := os.WriteFile(p, []byte("old\n"), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte("old\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(sub, 0o500); err != nil {
+	if err := os.Chmod(sub, 0o500); err != nil { //nolint:gosec // controlled test fixture path/permissions
 		t.Skipf("chmod unavailable: %v", err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(sub, 0o755) })
+	t.Cleanup(func() { _ = os.Chmod(sub, 0o750) }) //nolint:gosec // controlled test fixture path/permissions
 
 	tool := NewEditTool(ws)
 	if _, err := tool.Execute(context.Background(), map[string]interface{}{
@@ -705,7 +705,7 @@ func TestEditAtomicFailureInReadOnlyDir(t *testing.T) {
 	}); err == nil {
 		t.Skip("process can write to mode-0500 directories (likely root)")
 	}
-	if got, _ := os.ReadFile(p); string(got) != "old\n" {
+	if got, _ := os.ReadFile(p); string(got) != "old\n" { //nolint:gosec // controlled test fixture path/permissions
 		t.Errorf("failed edit must not alter the file, got %q", got)
 	}
 }

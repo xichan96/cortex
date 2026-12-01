@@ -458,7 +458,7 @@ func TestExtraDirectStreamHelpers(t *testing.T) {
 	}
 
 	s := newBare()
-	s.transportError(errors.New("dial"))
+	_ = s.transportError(errors.New("dial"))
 	if s.ctx.Err() != nil {
 		t.Fatal("context should be live")
 	}

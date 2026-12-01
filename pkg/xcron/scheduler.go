@@ -1,3 +1,4 @@
+// Package xcron provides the in-process cron scheduler.
 package xcron
 
 import (
