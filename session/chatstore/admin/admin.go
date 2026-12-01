@@ -210,17 +210,18 @@ func readLegacySQLiteChatHistory(ctx context.Context, dbPath string) ([]ChatHist
 	}
 	defer db.Close()
 
-	q := "SELECT role, content, tool_calls FROM messages ORDER BY timestamp ASC"
-	rows, err := db.QueryContext(ctx, q)
-	threeCol := true
+	columns, err := legacyMessageColumns(ctx, db)
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "no such column") {
-			rows, err = db.QueryContext(ctx, "SELECT role, content FROM messages ORDER BY timestamp ASC")
-			threeCol = false
-		}
-		if err != nil {
-			return nil, err
-		}
+		return nil, err
+	}
+	threeCol := columns["tool_calls"]
+	query := "SELECT role, content FROM messages ORDER BY timestamp ASC"
+	if threeCol {
+		query = "SELECT role, content, tool_calls FROM messages ORDER BY timestamp ASC"
+	}
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -245,6 +246,36 @@ func readLegacySQLiteChatHistory(ctx context.Context, dbPath string) ([]ChatHist
 		out = append(out, ChatHistoryEntry{Role: role, Content: StripHostRuntimeFromHistoryContent(role, content)})
 	}
 	return out, rows.Err()
+}
+
+// legacyMessageColumns reports which columns exist on the legacy messages
+// table. Older databases predate tool_calls, so the reader selects the
+// two-column shape instead of parsing driver error strings.
+func legacyMessageColumns(ctx context.Context, db *sql.DB) (map[string]bool, error) {
+	rows, err := db.QueryContext(ctx, "PRAGMA table_info(messages)")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	columns := make(map[string]bool)
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			columnTyp string
+			notNull   int
+			defaultV  sql.NullString
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &columnTyp, &notNull, &defaultV, &pk); err != nil {
+			return nil, err
+		}
+		columns[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return columns, nil
 }
 
 func ListPersistedSessions(dir, sharedSQLiteFile string) ([]PersistedSessionInfo, error) {

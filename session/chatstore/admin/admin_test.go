@@ -237,6 +237,44 @@ func TestReadLegacySQLiteChatHistory(t *testing.T) {
 	}
 }
 
+func TestLegacyMessageColumns(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		withToolCalls bool
+	}{
+		{name: "three columns", withToolCalls: true},
+		{name: "two columns", withToolCalls: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := writeLegacyDB(t, dir, "s1", tc.withToolCalls, nil)
+			db, err := sql.Open("sqlite", path+"?_pragma=query_only(1)")
+			if err != nil {
+				t.Fatalf("open: %v", err)
+			}
+			columns, err := legacyMessageColumns(context.Background(), db)
+			if err != nil {
+				db.Close()
+				t.Fatalf("legacyMessageColumns: %v", err)
+			}
+			if !columns["role"] || !columns["content"] {
+				db.Close()
+				t.Fatalf("columns = %v, want role/content", columns)
+			}
+			if got := columns["tool_calls"]; got != tc.withToolCalls {
+				db.Close()
+				t.Fatalf("tool_calls = %v, want %v", got, tc.withToolCalls)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatalf("close: %v", err)
+			}
+			if _, err := legacyMessageColumns(context.Background(), db); err == nil {
+				t.Fatal("closed database should return an error")
+			}
+		})
+	}
+}
+
 func TestListPersistedSessionsSharedAndLegacy(t *testing.T) {
 	dir := t.TempDir()
 	db, err := chatstore.OpenSharedChatStore(dir, "shared.db")
