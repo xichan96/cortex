@@ -56,6 +56,13 @@ func (m SqlTX) Execute(ctx context.Context, fun func(ctx context.Context) error)
 		db = defaultDB()
 	}
 
+	if db == nil {
+		// A configured DefaultDB factory may return nil (for example before
+		// the host finished wiring its pool). Fail closed instead of letting
+		// Begin panic on a nil *gorm.DB.
+		return DefaultDBError
+	}
+
 	if txVal != nil {
 		return fun(ctx)
 	}
