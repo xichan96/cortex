@@ -5,30 +5,28 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	proto "github.com/xichan96/cortex/dino/session/proto"
 )
 
-func sampleExport() (ExportConversation, []proto.AgentMessage) {
+func sampleExport() (ExportConversation, []Message) {
 	conv := ExportConversation{
 		ID: "c1", Title: "排查/日志", Model: "m1",
 		CreatedAt: time.Date(2026, 11, 30, 10, 0, 0, 0, time.Local),
 		UpdatedAt: time.Date(2026, 11, 30, 10, 5, 0, 0, time.Local),
 	}
-	msgs := []proto.AgentMessage{
+	msgs := []Message{
 		{
-			ID: "m1", Seq: 1, Sender: proto.AgentPrincipal{Type: proto.AgentPrincipalUser, ID: "u"},
-			Parts: []proto.AgentMessagePart{{Idx: 0, Type: proto.AgentPartTypeText, Content: "hello"}},
-			State: proto.AgentMessageStateFinal, CreatedAt: conv.CreatedAt.UnixMilli(),
+			ID: "m1", Seq: 1, Sender: Principal{Type: PrincipalUser, ID: "u"},
+			Parts: []MessagePart{{Idx: 0, Type: PartTypeText, Content: "hello"}},
+			State: MessageStateFinal, CreatedAt: conv.CreatedAt.UnixMilli(),
 		},
 		{
-			ID: "m2", Seq: 2, Sender: proto.AgentPrincipal{Type: proto.AgentPrincipalAgent, ID: "agent"},
-			Parts: []proto.AgentMessagePart{
-				{Idx: 0, Type: proto.AgentPartTypeText, Content: "working"},
-				{Idx: 1, Type: proto.AgentPartTypeToolCall, Content: "Bash", Status: strPtrExport("completed"), Args: strPtrExport("{\"command\":\"ls\n-la\"}")},
-				{Idx: 2, Type: proto.AgentPartTypeImage, Content: "data:image/png;base64,xx"},
+			ID: "m2", Seq: 2, Sender: Principal{Type: PrincipalAgent, ID: "agent"},
+			Parts: []MessagePart{
+				{Idx: 0, Type: PartTypeText, Content: "working"},
+				{Idx: 1, Type: PartTypeToolCall, Content: "Bash", Status: strPtrExport("completed"), Args: strPtrExport("{\"command\":\"ls\n-la\"}")},
+				{Idx: 2, Type: PartTypeImage, Content: "data:image/png;base64,xx"},
 			},
-			State: proto.AgentMessageStateCancelled, CreatedAt: conv.UpdatedAt.UnixMilli(),
+			State: MessageStateCancelled, CreatedAt: conv.UpdatedAt.UnixMilli(),
 		},
 	}
 	return conv, msgs
@@ -64,7 +62,7 @@ func TestRenderJSON(t *testing.T) {
 			ID           string `json:"id"`
 			MessageCount int    `json:"message_count"`
 		} `json:"conversation"`
-		Messages []proto.AgentMessage `json:"messages"`
+		Messages []Message `json:"messages"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
 		t.Fatal(err)

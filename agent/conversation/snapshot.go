@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	proto "github.com/xichan96/cortex/dino/session/proto"
 )
 
 // 上下文快照（P1 前置）：只读聚合，不新增数据库表/迁移。
@@ -88,13 +86,14 @@ func skillCommandName(text string) string {
 	return strings.TrimSpace(rest)
 }
 
-// ContextSnapshotMessage 纯聚合函数的输入：只依赖协议消息里与快照相关的
-// 字段，测试可以直接构造，不需要数据库。
+// ContextSnapshotMessage 纯聚合函数的输入：只依赖中性消息视图里与快照相关
+// 的字段（dino/conversation 负责从协议消息转换），测试可以直接构造，不需要
+// 数据库。
 type ContextSnapshotMessage struct {
 	ID        string
 	Role      string
 	CreatedAt int64 // 毫秒
-	Parts     []proto.AgentMessagePart
+	Parts     []MessagePart
 }
 
 // ContextSnapshotInput BuildContextSnapshot 的入参。
@@ -147,15 +146,15 @@ func BuildContextSnapshot(in ContextSnapshotInput) AgentContextSnapshot {
 	var explicitSkills []string
 	for _, msg := range in.TurnMessages {
 		for idx, part := range msg.Parts {
-			if msg.Role == "user" && part.Type == proto.AgentPartTypeText {
+			if msg.Role == "user" && part.Type == PartTypeText {
 				if name := skillCommandName(part.Content); name != "" {
 					explicitSkills = append(explicitSkills, name)
 				}
 			}
 			switch part.Type {
-			case proto.AgentPartTypeToolCall:
+			case PartTypeToolCall:
 				toolParts = append(toolParts, contextToolPart{message: msg, idx: idx, part: part})
-			case proto.AgentPartTypeImage:
+			case PartTypeImage:
 				// 引用列表天然按「最近在前」展示，后面倒序后再截断。
 				snap.References = append(snap.References, AgentContextReference{
 					Type:      "image",
@@ -315,10 +314,10 @@ func BuildContextSnapshot(in ContextSnapshotInput) AgentContextSnapshot {
 type contextToolPart struct {
 	message ContextSnapshotMessage
 	idx     int
-	part    proto.AgentMessagePart
+	part    MessagePart
 }
 
-func partIdx(part proto.AgentMessagePart, fallback int) int {
+func partIdx(part MessagePart, fallback int) int {
 	if part.Idx > 0 || fallback == 0 {
 		return part.Idx
 	}
@@ -333,7 +332,7 @@ func reverseReferences(items []AgentContextReference) {
 
 // ---------- 工具参数/结果解析 ----------
 
-func DecodeToolArgs(part proto.AgentMessagePart) map[string]any {
+func DecodeToolArgs(part MessagePart) map[string]any {
 	if part.Args == nil || strings.TrimSpace(*part.Args) == "" {
 		return nil
 	}
@@ -362,7 +361,7 @@ func FirstArgString(args map[string]any, keys ...string) string {
 //   - skill 等返回字符串的工具 → 原文。
 //
 // 兼容被 JSON 字符串再包一层的形态（部分 pipeline 会重新编码）。
-func decodeToolResult(part proto.AgentMessagePart) (map[string]any, string) {
+func decodeToolResult(part MessagePart) (map[string]any, string) {
 	if part.Result == nil {
 		return nil, ""
 	}
@@ -408,7 +407,7 @@ func resultString(obj map[string]any, keys ...string) string {
 }
 
 // skillFromResult skill 工具输出以 `Skill: <name>` 开头；args 缺失时兜底。
-func skillFromResult(part proto.AgentMessagePart) string {
+func skillFromResult(part MessagePart) string {
 	_, text := decodeToolResult(part)
 	const prefix = "Skill:"
 	line := strings.TrimSpace(strings.SplitN(text, "\n", 2)[0])
@@ -422,7 +421,7 @@ func skillFromResult(part proto.AgentMessagePart) string {
 
 var urlPattern = regexp.MustCompile(`https?://[^\s<>"')\]]+`)
 
-func buildResearchEntry(tool string, args map[string]any, part proto.AgentMessagePart) (AgentContextResearch, bool) {
+func buildResearchEntry(tool string, args map[string]any, part MessagePart) (AgentContextResearch, bool) {
 	obj, text := decodeToolResult(part)
 	output := resultString(obj, "output", "content", "text")
 	if output == "" {
@@ -558,7 +557,7 @@ func mergeAgentEntry(prev, next AgentContextAgent, action string) AgentContextAg
 // buildAgentEntry 由单个工具分片生成卡片；ok=false 表示这张分片不该建卡。
 func buildAgentEntry(
 	action, tool string, msg ContextSnapshotMessage, idx int,
-	part proto.AgentMessagePart, args map[string]any,
+	part MessagePart, args map[string]any,
 ) (AgentContextAgent, bool) {
 	obj, _ := decodeToolResult(part)
 	// spawn 的 task_id 在结果里；历史/半截分片可能只在参数里。
@@ -591,7 +590,7 @@ func buildAgentEntry(
 	}, true
 }
 
-func agentStatus(part proto.AgentMessagePart, obj map[string]any) string {
+func agentStatus(part MessagePart, obj map[string]any) string {
 	// 优先看工具结果里的终态（delegate_to_agent 的 DelegateResult 信封）。
 	switch strings.ToLower(resultString(obj, "status")) {
 	case "completed", "done", "success":
@@ -631,11 +630,11 @@ func estimateContextTokens(messages []ContextSnapshotMessage) int64 {
 	for _, msg := range messages {
 		for _, part := range msg.Parts {
 			switch part.Type {
-			case proto.AgentPartTypeText:
+			case PartTypeText:
 				c := countTextChars(part.Content)
 				ascii += c.ascii
 				nonASCII += c.nonASCII
-			case proto.AgentPartTypeToolCall:
+			case PartTypeToolCall:
 				c := countTextChars(part.Content)
 				ascii += c.ascii
 				nonASCII += c.nonASCII
@@ -649,7 +648,7 @@ func estimateContextTokens(messages []ContextSnapshotMessage) int64 {
 					ascii += c.ascii
 					nonASCII += c.nonASCII
 				}
-			case proto.AgentPartTypeImage:
+			case PartTypeImage:
 				images++
 			}
 		}

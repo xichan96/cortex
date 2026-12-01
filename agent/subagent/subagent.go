@@ -2,8 +2,9 @@
 //
 // 典型用法：
 //
+//	backend, _ := dinoagent.NewReadonlyBackend(hostFactory, []string{"Read", "Grep"}, 0)
 //	sa, err := subagent.New(subagent.Config{
-//	    Factory:                    hostFactory, // 需额外实现 manager.Capabilities
+//	    Backend:                    backend,
 //	    ReadonlyTools:              []string{"Read", "Grep"},
 //	    MaxConcurrentPerSession:    3,
 //	    SessionContext:             runtime.ContextForSession,
@@ -23,19 +24,18 @@ import (
 	"github.com/xichan96/cortex/agent/subagent/manager"
 	"github.com/xichan96/cortex/agent/subagent/tasks"
 	"github.com/xichan96/cortex/agent/subagent/tool"
+	agenttools "github.com/xichan96/cortex/agent/tools"
 	"github.com/xichan96/cortex/agent/types"
-	dinotools "github.com/xichan96/cortex/dino/tools"
 )
 
 // Config 组装只读子代理所需的宿主能力与策略。
 type Config struct {
-	// Factory 宿主工厂；必须额外实现 manager.Capabilities
-	// （GetAgent + GetParentRuleset），否则 New 返回 ErrMissingCapabilities。
-	Factory manager.Factory
+	// Backend 子代理执行后端（必填）。L3 用 dino/agent.NewReadonlyBackend
+	// 构造；测试可注入内存实现。缺失时 New 返回 manager.ErrNilBackend。
+	Backend manager.Backend
 	// ReadonlyTools 子代理可见的工具白名单；空值使用 manager.DefaultReadonlyTools。
+	// 执行后端应用同一份白名单构造，保证描述与实际可见工具一致。
 	ReadonlyTools []string
-	// MaxHistoryMessages 子代理历史窗口；0 使用 manager.DefaultMaxHistoryMessages。
-	MaxHistoryMessages int
 	// MaxConcurrentPerSession 每会话并行上限；0 使用 tasks.DefaultMaxConcurrentPerSession。
 	MaxConcurrentPerSession int
 	// TaskTimeout 单任务墙钟上限；0 使用 tasks.DefaultTaskTimeout。
@@ -60,9 +60,8 @@ type Subagent struct {
 // New 构造只读子代理 facade。构造失败时调用方应降级为「没有子代理工具」，
 // 不影响父会话。
 func New(cfg Config) (*Subagent, error) {
-	mgr, err := manager.New(cfg.Factory, manager.Config{
-		ReadonlyTools:      cfg.ReadonlyTools,
-		MaxHistoryMessages: cfg.MaxHistoryMessages,
+	mgr, err := manager.New(cfg.Backend, manager.Config{
+		ReadonlyTools: cfg.ReadonlyTools,
 	})
 	if err != nil {
 		return nil, err
@@ -111,7 +110,7 @@ func (s *Subagent) Tool(sessionID string) types.Tool {
 		ReadonlyTools: s.readonlyTools,
 		ExtraHint:     s.extraHint,
 	})
-	return dinotools.WrapNonFatalTool(dinotools.WrapToolResultLimiter(raw, 0, 0))
+	return agenttools.WrapNonFatalTool(agenttools.WrapToolResultLimiter(raw, 0, 0))
 }
 
 // CancelSession 父轮次停止：取消该会话所有在途子代理，保留任务记录。
