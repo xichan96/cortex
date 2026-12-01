@@ -46,11 +46,15 @@ func NewLazyMap[K comparable, V any](load func() map[K]V) *Map[K, V] {
 	return m
 }
 
-// Reset replaces the inner map with the new one.
+// Reset replaces the inner map with a copy of input. Copying prevents the
+// caller from mutating the map without holding its lock.
 func (m *Map[K, V]) Reset(input map[K]V) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.inner = input
+	m.inner = maps.Clone(input)
+	if m.inner == nil {
+		m.inner = make(map[K]V)
+	}
 }
 
 // Set sets the value for the specified key in the map.

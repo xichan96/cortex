@@ -48,13 +48,21 @@ func (b *BaseOpr) DB(ctx context.Context) *gorm.DB {
 		}
 		return nil
 	}
-	return val.(*gorm.DB)
+	// A malformed context value must not panic the caller; treat it like an
+	// unavailable database so callers can surface their own error.
+	db, ok := val.(*gorm.DB)
+	if !ok {
+		return nil
+	}
+	return db
 }
 
 func (b *BaseOpr) SilentDB(ctx context.Context) *gorm.DB {
 	db := b.DB(ctx)
-	db = db.Session(&gorm.Session{Logger: SilentLogger})
-	return db
+	if db == nil {
+		return nil
+	}
+	return db.Session(&gorm.Session{Logger: SilentLogger})
 }
 
 func (b *BaseOpr) Opr(ctx context.Context) *BaseOpr {

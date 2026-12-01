@@ -84,6 +84,9 @@ func (m SqlTX) Execute(ctx context.Context, fun func(ctx context.Context) error)
 	}
 
 	tx := db.Begin()
+	if tx.Error != nil {
+		return tx.Error
+	}
 	defer tx.Rollback()
 
 	newCtx := context.WithValue(ctx, dbKey, tx)
