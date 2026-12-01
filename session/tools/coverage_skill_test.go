@@ -14,12 +14,12 @@ import (
 func writeRawSkill(t *testing.T, root, name, frontmatter, body string) string {
 	t.Helper()
 	dir := filepath.Join(root, name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	doc := "---\nname: " + name + "\n" + frontmatter + "---\n\n" + body
 	path := filepath.Join(dir, skills.SkillFileName)
-	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -314,12 +314,12 @@ func TestLazySkillLoadFailure(t *testing.T) {
 func writeToolSkillAt(t *testing.T, root, name, body string) string {
 	t.Helper()
 	dir := filepath.Join(root, name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	doc := "---\nname: " + name + "\ndescription: test skill\nallowed-tools: [Bash, Read]\n---\n\n" + body
 	path := filepath.Join(dir, skills.SkillFileName)
-	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return path

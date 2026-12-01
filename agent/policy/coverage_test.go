@@ -34,7 +34,7 @@ func quoteJSON(s string) string {
 
 func TestNormalizeMode(t *testing.T) {
 	cases := map[string]Mode{
-		"allow": Allow, " ALLOW ": Allow,
+		"allow": Allow, " ALLOW ": Allow, //nolint:gocritic // intentional whitespace case
 		"deny": Deny, "DENY": Deny,
 		"auto": Auto, "": Auto, "bogus": Auto,
 	}
@@ -623,7 +623,7 @@ func TestDecideWriteSymlinkEscape(t *testing.T) {
 	}
 	// A symlink that stays inside the workspace is fine.
 	insideDir := filepath.Join(root, "inside")
-	if err := os.MkdirAll(insideDir, 0o755); err != nil {
+	if err := os.MkdirAll(insideDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(insideDir, filepath.Join(root, "inside-link")); err != nil {

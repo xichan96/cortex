@@ -406,10 +406,10 @@ func TestCrossLayerCompleteTurn(t *testing.T) {
 		Data agentapi.Conversation `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		t.Fatalf("decode conversation: %v", err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if created.Code != 0 || created.Data.ID == "" {
 		t.Fatalf("create conversation = %+v", created)
 	}

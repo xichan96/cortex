@@ -57,7 +57,8 @@ func TestRandomString(t *testing.T) {
 		}
 	}
 
-	if RandomString(32) == RandomString(32) {
+	a, b := RandomString(32), RandomString(32)
+	if a == b {
 		t.Fatal("RandomString returned the same value twice")
 	}
 }

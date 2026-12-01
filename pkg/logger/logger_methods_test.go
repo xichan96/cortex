@@ -18,7 +18,7 @@ func newFileLogger(t *testing.T) (*Logger, string) {
 
 func readFile(t *testing.T, path string) string {
 	t.Helper()
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // test fixture path is controlled
 	if err != nil {
 		t.Fatalf("read log file: %v", err)
 	}

@@ -359,7 +359,7 @@ func TestTrimHelpers(t *testing.T) {
 func TestTruncateToolResultWriteFailureFallsBack(t *testing.T) {
 	dir := t.TempDir()
 	blocker := filepath.Join(dir, "not-a-dir")
-	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	content := strings.Repeat("q", 100000)
@@ -438,7 +438,7 @@ func TestWriteToolResultAndBuildSavedPathDirect(t *testing.T) {
 	if !ok {
 		t.Fatal("write should succeed")
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // test fixture path is controlled
 	if err != nil || string(data) != "payload" {
 		t.Fatalf("read back = %q, %v", data, err)
 	}

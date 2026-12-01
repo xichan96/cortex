@@ -18,10 +18,10 @@ var errDenied = errors.New("denied")
 
 func mustWrite(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -309,7 +309,7 @@ func TestListEdges(t *testing.T) {
 
 func TestReadEdges(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	mustWrite(t, filepath.Join(root, "text.txt"), "hello world")
@@ -351,7 +351,7 @@ func TestReadEdges(t *testing.T) {
 
 func TestOpenDownload(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	mustWrite(t, filepath.Join(root, "dl.txt"), "download-body")
@@ -362,7 +362,7 @@ func TestOpenDownload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenDownload: %v", err)
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	data, _ := io.ReadAll(rc)
 	if name != "dl.txt" || size != int64(len("download-body")) || string(data) != "download-body" {
 		t.Fatalf("name=%q size=%d data=%q", name, size, data)
@@ -383,7 +383,7 @@ func TestOpenDownload(t *testing.T) {
 
 func TestSaveEdges(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	mustWrite(t, filepath.Join(root, "s.txt"), "old")
@@ -513,7 +513,7 @@ func TestMoveEdges(t *testing.T) {
 		t.Fatalf("into self err = %v", err)
 	}
 	// Moving a directory into its own child.
-	if err := os.MkdirAll(filepath.Join(root, "dest", "dir", "inner"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "dest", "dir", "inner"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Move(ctx, "u", "c", "dest/dir", "dest/dir/inner"); !errors.Is(err, ErrInvalid) {

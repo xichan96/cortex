@@ -19,7 +19,7 @@ func ExampleHostSandbox_Run() {
 		fmt.Println("error:", err)
 		return
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 
 	sb, err := sandbox.NewHostSandbox(sandbox.HostOptions{Root: dir})
 	if err != nil {
@@ -47,7 +47,7 @@ func ExampleHostSandbox_timeout() {
 		fmt.Println("error:", err)
 		return
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 
 	sb, err := sandbox.NewHostSandbox(sandbox.HostOptions{Root: dir})
 	if err != nil {

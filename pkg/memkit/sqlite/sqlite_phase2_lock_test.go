@@ -101,7 +101,9 @@ func TestIngestMetaDefaults(t *testing.T) {
 	if n, err := IngestGetCursor(ctx, db, "unknown"); err != nil || n != 0 {
 		t.Fatalf("IngestGetCursor(unknown) = %d, %v", n, err)
 	}
-	IngestSetCursor(ctx, db, "s", 3)
+	if err := IngestSetCursor(ctx, db, "s", 3); err != nil {
+		t.Fatalf("IngestSetCursor: %v", err)
+	}
 	if n, err := IngestGetCursor(ctx, db, "s"); err != nil || n != 3 {
 		t.Fatalf("IngestGetCursor = %d, %v", n, err)
 	}

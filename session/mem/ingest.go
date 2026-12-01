@@ -1,3 +1,4 @@
+// Package mem implements long-term memory ingestion and recall for sessions.
 package mem
 
 import (
