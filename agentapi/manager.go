@@ -11,7 +11,6 @@ import (
 	cortexsession "github.com/xichan96/cortex/dino/session"
 	"github.com/xichan96/cortex/dino/session/proto"
 	"github.com/xichan96/cortex/dino/session/runtime"
-	"github.com/xichan96/cortex/dino/session/transport"
 )
 
 // Manager is the generic conversation runtime used by the server package. It
@@ -781,4 +780,4 @@ func protocolMessage(row *sessionproto.Message, userID string) sessionproto.Agen
 	return msg
 }
 
-var _ transport.WSHost = (*Manager)(nil)
+var _ sessionproto.WSHost = (*Manager)(nil)

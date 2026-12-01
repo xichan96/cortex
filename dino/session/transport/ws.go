@@ -32,27 +32,10 @@ const (
 )
 
 // WSHost is the narrow host surface required by the generic WebSocket
-// connection. Authentication, conversation persistence, runtime and approval
-// policy stay in the host; this package only owns framing and connection
-// lifecycle.
-type WSHost interface {
-	ConversationIDs(ctx context.Context, userID string) ([]string, error)
-	Subscribe(ctx context.Context, userID, convID string) (<-chan sessionproto.AgentEnvelope, func(), error)
-	SnapshotAll(ctx context.Context, userID string) []sessionproto.AgentEnvelope
-
-	SendMessage(ctx context.Context, userID, convID string, req *sessionproto.MessageSendData) (*sessionproto.AckData, error)
-	MarkRead(ctx context.Context, userID, convID string, seq int64) error
-	CancelTurn(ctx context.Context, userID, convID string) error
-	Regenerate(ctx context.Context, userID, convID, messageID string) error
-	RecallMessage(ctx context.Context, userID, convID, messageID string) error
-	RespondApproval(requestID string, approved bool) bool
-	RespondQuestion(ctx context.Context, userID, convID string, req *sessionproto.QuestionRespondData) error
-	ListMessagesPage(ctx context.Context, userID, convID string, sinceSeq, beforeSeq *int64, limit int) (*sessionproto.AgentMessagesPage, error)
-
-	// ErrorFrame maps a host error to an error envelope (host owns business
-	// error codes and user-facing text).
-	ErrorFrame(convID *string, err error, ref *string) sessionproto.AgentEnvelope
-}
+// connection. The interface is defined in the protocol package so hosts and
+// agents do not have to import this transport implementation; the alias keeps
+// transport.WSHost source-compatible for existing users.
+type WSHost = sessionproto.WSHost
 
 // ServeWS runs one protocol WebSocket connection. The caller upgrades the HTTP
 // request, authenticates the user and passes the resolved userID/version. It

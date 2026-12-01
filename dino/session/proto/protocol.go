@@ -7,7 +7,10 @@
 // types instead of maintaining a second definition.
 package sessionproto
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
 
 // ---------- 信封与数据结构（protocol §2/§4） ----------
 
@@ -395,3 +398,28 @@ const (
 
 // AgentProtocolVersion 与 `?v=` / 信封 `v` 对应。
 const AgentProtocolVersion = 1
+
+// WSHost is the host surface required by the generic WebSocket connection.
+//
+// It lives in the protocol package (not transport) so agents and hosts can
+// reference the same interface type without importing the transport
+// implementation. Authentication, persistence, runtime and approval policy
+// stay in the host.
+type WSHost interface {
+	ConversationIDs(ctx context.Context, userID string) ([]string, error)
+	Subscribe(ctx context.Context, userID, convID string) (<-chan AgentEnvelope, func(), error)
+	SnapshotAll(ctx context.Context, userID string) []AgentEnvelope
+
+	SendMessage(ctx context.Context, userID, convID string, req *MessageSendData) (*AckData, error)
+	MarkRead(ctx context.Context, userID, convID string, seq int64) error
+	CancelTurn(ctx context.Context, userID, convID string) error
+	Regenerate(ctx context.Context, userID, convID, messageID string) error
+	RecallMessage(ctx context.Context, userID, convID, messageID string) error
+	RespondApproval(requestID string, approved bool) bool
+	RespondQuestion(ctx context.Context, userID, convID string, req *QuestionRespondData) error
+	ListMessagesPage(ctx context.Context, userID, convID string, sinceSeq, beforeSeq *int64, limit int) (*AgentMessagesPage, error)
+
+	// ErrorFrame maps a host error to an error envelope (host owns business
+	// error codes and user-facing text).
+	ErrorFrame(convID *string, err error, ref *string) AgentEnvelope
+}

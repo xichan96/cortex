@@ -10,7 +10,6 @@ import (
 	"github.com/xichan96/cortex/agent/types"
 	cortexsession "github.com/xichan96/cortex/dino/session"
 	"github.com/xichan96/cortex/dino/session/proto"
-	"github.com/xichan96/cortex/dino/session/transport"
 )
 
 // Authorizer resolves the caller identity from an HTTP request. Hosts with
@@ -103,7 +102,7 @@ type Options struct {
 	SystemPrompt SystemPromptFunc
 	Extensions   Extensions
 	// WSHost enables GET /ws?v=1. A nil host returns 501 for that route.
-	WSHost     transport.WSHost
+	WSHost     sessionproto.WSHost
 	WSUpgrader *websocket.Upgrader
 	// RoundIdleTimeout finalizes a live round that produced no events for this
 	// long. Zero uses 12 minutes.
