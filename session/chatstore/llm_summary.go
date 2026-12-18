@@ -99,6 +99,11 @@ func (a *LLMSummaryAdapter) GenerateSummary(ctx context.Context, messages []Mess
 	if a == nil || a.llm == nil {
 		return "", nil
 	}
+	if len(messages) == 0 {
+		// 没有对话内容可摘要：不要发一个只有系统提示的请求（模型/网关可能
+		// 返回无关内容，曾经污染过会话 summary）。
+		return "", nil
+	}
 
 	// R2：独立短超时。摘要调用在主压缩 goroutine 里，compressCtx 超时窗口太宽
 	// （默认 10min）；这里给 90s 兜底，超时即回退 DeterministicCompact。

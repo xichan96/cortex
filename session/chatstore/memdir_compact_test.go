@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	agenttypes "github.com/xichan96/cortex/agent/types"
 )
 
 func TestMemDirCRUD(t *testing.T) {
@@ -207,5 +209,29 @@ func TestExtractHelpers(t *testing.T) {
 	}
 	if got := truncateLine("0123456789", 4); got != "0123..." {
 		t.Fatalf("truncateLine = %q", got)
+	}
+}
+
+func TestSplitTailUserMessages_SingleLongToolTurn(t *testing.T) {
+	// 单轮长任务：一条 user + assistant(tool_calls) + 大量 tool 结果。
+	// tail 至少保留最近 keepRecent 条，但不能因为唯一的 user 在第 0 条就把
+	// 所有工具结果都吸进 tail（否则 older 为空，摘要调用没有输入）。
+	msgs := []Message{{Role: "user", Content: "review the project"}}
+	msgs = append(msgs, Message{Role: "assistant", Content: "", ToolCalls: []agenttypes.ToolCall{{ID: "tc1"}}})
+	for i := 0; i < 30; i++ {
+		msgs = append(msgs, Message{Role: "tool", Content: strings.Repeat("x", 4000), ToolCallID: "tc1"})
+	}
+	tail, older := splitTailUserMessages(msgs, 10, 20000)
+	if len(older) == 0 {
+		t.Fatalf("expected non-empty older for single long turn, tail=%d", len(tail))
+	}
+	if older[0].Role != "user" {
+		t.Fatalf("older should start with the user request, got %q", older[0].Role)
+	}
+	if len(tail) != 10 {
+		t.Fatalf("tail should be last 10 messages, got %d", len(tail))
+	}
+	if len(tail)+len(older) != len(msgs) {
+		t.Fatalf("tail+older mismatch: %d+%d != %d", len(tail), len(older), len(msgs))
 	}
 }

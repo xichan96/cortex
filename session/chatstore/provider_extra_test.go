@@ -223,7 +223,13 @@ func TestHybridCompressErrors(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.EnableMemoryCompress = false
 	cfg.KeepRecentCount = 1
-	msgs := []Message{{Role: "user", Content: "a"}, {Role: "assistant", Content: "b"}, {Role: "user", Content: "c"}}
+	// 让尾部预算装不下前面的历史，确保 older 非空、Compress 会真正执行 Clear/Save。
+	cfg.MaxRecentTailTokens = 5
+	msgs := []Message{
+		{Role: "user", Content: strings.Repeat("a", 40)},
+		{Role: "assistant", Content: strings.Repeat("b", 40)},
+		{Role: "user", Content: "c"},
+	}
 
 	t.Run("get messages", func(t *testing.T) {
 		want := errors.New("get failed")

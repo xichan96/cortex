@@ -409,6 +409,12 @@ func (m *Hybrid) Compress(ctx context.Context) error {
 		tailBudget = MaxRecentTailTokens
 	}
 	tailUser, older := splitTailUserMessages(messages, m.config.KeepRecentCount, tailBudget)
+	if len(older) == 0 {
+		// 全部历史都能放进尾部预算，没有需要摘要的旧消息：
+		// 不要清空/改写存储（清空后再 trim 工具结果会误伤保留的历史），
+		// 也不要发起无输入内容的摘要 LLM 调用。
+		return nil
+	}
 	tailUser = trimTailToolResults(tailUser, maxKeptToolResults)
 
 	// B) 前次摘要前置到 older，送 LLM 生成新摘要。

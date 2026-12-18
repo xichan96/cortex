@@ -94,17 +94,22 @@ func splitTailUserMessages(messages []Message, keepRecent int, maxTailTokens int
 	budget := maxTailTokens
 
 	// 从 split 处继续向前吸收 user 消息原文，直到 token 预算耗尽或到达第 1 条。
+	// 注意：把切割点从 split 前移到 i 会把 messages[i:split] 整段纳入 tail，
+	// 所以预算必须按整段（含 assistant/tool 消息）计算；否则单轮长对话里
+	// 唯一的 user 消息会把全部工具调用都吸进 tail，导致 older 为空、
+	// 摘要变成无输入的 LLM 调用。
 	for i := split - 1; i >= 0; i-- {
-		msg := messages[i]
-		if !strings.EqualFold(msg.Role, "user") {
+		if !strings.EqualFold(messages[i].Role, "user") {
 			continue
 		}
-		tok := EstimateTokens(msg.Content)
-		if tok > budget {
-			// 单条消息超预算：仍保留该条（切割点不能落在消息中间），不再往前。
+		blockTokens := 0
+		for j := i; j < split; j++ {
+			blockTokens += EstimateTokens(messages[j].Content)
+		}
+		if blockTokens > budget {
 			break
 		}
-		budget -= tok
+		budget -= blockTokens
 		split = i
 	}
 
