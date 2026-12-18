@@ -93,7 +93,7 @@ import (
 )
 
 func main() {
-	// 1. 初始化 LLM Provider（OpenAI-compatible 协议）
+	// 1. Initialize LLM Provider (OpenAI-compatible protocol)
 	key := os.Getenv("OPENAI_API_KEY")
 	provider := openai.New(openai.Config{APIKey: key})
 	m := model.ModelFor(provider, "gpt-4o-mini", model.APIOpenAICompletions, []model.Modality{
@@ -104,19 +104,19 @@ func main() {
 		panic(err)
 	}
 
-	// 2. 配置 Agent
+	// 2. Configure Agent
 	agentConfig := types.NewAgentConfig()
 	agentConfig.SystemMessage = "You are a helpful AI assistant."
 	agentConfig.Timeout = 30 * time.Second
 
-	// 3. 创建引擎
+	// 3. Create Engine
 	agentEngine, err := engine.NewAgentEngine(llmProvider, engine.Options{Config: agentConfig})
 	if err != nil {
 		fmt.Printf("Engine creation failed: %v\n", err)
 		return
 	}
 
-	// 4. 执行
+	// 4. Execute
 	result, err := agentEngine.Execute(context.Background(), types.NewAgentInput("What is the weather in New York?"), nil)
 	if err != nil {
 		fmt.Printf("Execution failed: %v\n", err)
