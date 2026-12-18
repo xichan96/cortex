@@ -14,6 +14,32 @@ See [VERSIONING.md](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.75.4] - 2026-12-18
+
+### Added
+
+- `agent/engine` mid-turn automatic context compaction (`AutoCompact` /
+  `AutoCompactTriggerTokens`), configured via `session/config.MemoryConfig`.
+- `types.Usage.LastPromptTokens` records the final LLM request prompt size of a
+  turn (distinct from the cumulative `PromptTokens` sum across iterations).
+
+### Fixed
+
+- `session/chatstore`: `splitTailUserMessages` now charges the whole range of
+  messages pulled into the tail (including assistant/tool messages) against
+  the tail token budget. Single-turn long tool sessions no longer absorb the
+  entire history into the tail and leave `older` empty.
+- `Hybrid.Compress` returns early when there is no older history to summarize,
+  so it no longer clears stored messages / replaces tool results with
+  placeholders and runs a summary call on empty input.
+- `LLMSummaryAdapter.GenerateSummary` skips summary LLM calls for empty
+  conversation input.
+- Background memory compression preserves turn context values (e.g. the host
+  session id) while retaining engine-lifetime cancellation.
+- CI: synced README quickstart snippets with `examples/quickstart/main.go`,
+  bumped CI Go toolchain to 1.26.12, and upgraded `golang.org/x/net` (and
+  transitive x/* modules) to clear govulncheck findings.
+
 ## [1.75.0] - 2026-12-01 (breaking cleanup)
 
 ### Added
