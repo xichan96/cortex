@@ -291,6 +291,8 @@ func (f *sessionFactory) configureSessionAgent(agentConfig *types.AgentConfig, s
 	agentConfig.MaxCompletionTokens = f.config.MaxTokens
 	agentConfig.TopP = f.config.TopP
 	agentConfig.MaxBudgetTokens = f.config.Memory.MaxBudgetTokens
+	agentConfig.AutoCompact = f.config.Memory.AutoCompact
+	agentConfig.AutoCompactTriggerTokens = f.config.Memory.CompactTriggerTokens
 	agentConfig.CompactAfterTurns = f.config.Memory.CompactAfterTurns
 	agentConfig.CompactionPrefix = f.config.Memory.CompactionPrefix
 	agentConfig.CacheAnchorTokens = f.config.Memory.CacheAnchorTokens

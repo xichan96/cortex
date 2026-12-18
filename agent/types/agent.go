@@ -96,10 +96,18 @@ type AgentConfig struct {
 	// 十几二十个（实测有 22 个，含大量瞎猜的接口）。并发跑完再一次性看结果，
 	// 正是「一次性查询了所有工具」的坏体验；逐个「查完判断再决定」才是对的。
 	// 0 = 不限制（保持旧行为）。
-	MaxToolCallsPerRound     int                                                               `json:"maxToolCallsPerRound,omitempty"`
-	EnableToolRetry          bool                                                              `json:"enableToolRetry"`
-	MaxHistoryMessages       int                                                               `json:"maxHistoryMessages"`
-	MaxBudgetTokens          int                                                               `json:"maxBudgetTokens"`
+	MaxToolCallsPerRound int  `json:"maxToolCallsPerRound,omitempty"`
+	EnableToolRetry      bool `json:"enableToolRetry"`
+	MaxHistoryMessages   int  `json:"maxHistoryMessages"`
+	MaxBudgetTokens      int  `json:"maxBudgetTokens"`
+	// AutoCompact enables mid-turn context compaction when the estimated prompt
+	// tokens exceed AutoCompactTriggerTokens. The conversation is trimmed back
+	// to MaxBudgetTokens (keeping the head anchor and recent tail, replacing the
+	// middle with a summary) between tool iterations.
+	AutoCompact bool `json:"autoCompact,omitempty"`
+	// AutoCompactTriggerTokens is the estimated prompt token count that triggers
+	// mid-turn compaction. 0 falls back to MaxBudgetTokens; both 0 disables it.
+	AutoCompactTriggerTokens int                                                               `json:"autoCompactTriggerTokens,omitempty"`
 	RemainPromptTokens       func() int                                                        `json:"-"`
 	EnableMemoryCompress     bool                                                              `json:"enableMemoryCompress"`
 	MemoryCompressThreshold  int                                                               `json:"memoryCompressThreshold"` // message count incl. each assistant + tool row from tool rounds

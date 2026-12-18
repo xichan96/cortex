@@ -235,7 +235,7 @@ func (ae *AgentEngine) saveToMemoryAndMaybeCompress(ctx context.Context, inputMa
 		// Derive from the engine parent context: it outlives the turn (like the
 		// old context.Background) but Close cancels it so a provider aborts
 		// promptly instead of being waited out on shutdown.
-		compressCtx, cancel := context.WithTimeout(baseCtx, dt)
+		compressCtx, cancel := context.WithTimeout(contextWithValuesFrom(baseCtx, ctx), dt)
 		defer cancel()
 		if err := mem.CompressMemory(compressCtx, llm, keepWindow); err != nil {
 			logger.LogError("saveToMemoryAndMaybeCompress", err, slog.String("phase", "compress_memory_async"))
@@ -313,6 +313,7 @@ func (ae *AgentEngine) Execute(ctx context.Context, input types.AgentInput, prev
 
 		logger.LogExecution("Execute", iteration, fmt.Sprintf("Starting iteration %d/%d", iteration+1, maxIterations))
 
+		messages = ae.maybeAutoCompactMessages(ctx, messages, iteration)
 		result, continueIterating, err := ae.executeIteration(ctx, messages, iteration)
 		if err != nil {
 			logger.LogError("Execute", err, slog.Int("iteration", iteration+1))
@@ -325,6 +326,7 @@ func (ae *AgentEngine) Execute(ctx context.Context, input types.AgentInput, prev
 		totalUsage.CachedTokens += result.Usage.CachedTokens
 		totalUsage.CacheCreationTokens += result.Usage.CacheCreationTokens
 		totalUsage.ReasoningTokens += result.Usage.ReasoningTokens
+		totalUsage.LastPromptTokens = result.Usage.PromptTokens
 		finalResult = result
 		finalResult.Usage = totalUsage
 		allIntermediateSteps = append(allIntermediateSteps, result.IntermediateSteps...)
@@ -737,6 +739,7 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 		logger.LogExecution("executeStreamWithIterations", iteration,
 			fmt.Sprintf("Starting streaming iteration %d/%d", iteration+1, maxIterations))
 
+		messages = ae.maybeAutoCompactMessages(ctx, messages, iteration)
 		iterationResult, hasMore, err := ae.executeStreamIteration(ctx, messages, resultChan, iteration)
 		if err != nil && !overflowRetried && isContextOverflowError(err) {
 			overflowRetried = true
@@ -769,6 +772,9 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 		finalResult.Usage.TotalTokens += iterationResult.Usage.TotalTokens
 		finalResult.Usage.CachedTokens += iterationResult.Usage.CachedTokens
 		finalResult.Usage.CacheCreationTokens += iterationResult.Usage.CacheCreationTokens
+		if iterationResult.Usage.PromptTokens > 0 {
+			finalResult.Usage.LastPromptTokens = iterationResult.Usage.PromptTokens
+		}
 		toolCalls = append(toolCalls, iterationResult.ToolCalls...)
 		intermediateSteps = append(intermediateSteps, iterationResult.IntermediateSteps...)
 

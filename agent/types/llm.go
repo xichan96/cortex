@@ -49,6 +49,10 @@ type Usage struct {
 	ReasoningTokens     int `json:"reasoning_tokens,omitempty"`      // Thinking tokens (o1, o3 series etc.)
 	CachedTokens        int `json:"cached_tokens,omitempty"`         // Cache read tokens (0.1x price)
 	CacheCreationTokens int `json:"cache_creation_tokens,omitempty"` // Cache write tokens (1.25x price)
+	// LastPromptTokens is the prompt token count of the final LLM request in
+	// this turn (the actual context size at the end of the turn), as opposed to
+	// PromptTokens which is the sum across all tool iterations in the turn.
+	LastPromptTokens int `json:"last_prompt_tokens,omitempty"`
 }
 
 // MessagePart message part interface

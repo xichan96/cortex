@@ -195,17 +195,21 @@ type TraceConfig struct {
 }
 
 type MemoryConfig struct {
-	EnableCompress     bool   `yaml:"enable_compress"`
-	EnableLLMCompress  bool   `yaml:"enable_llm_compress"` // 压缩是否走 LLM 摘要（Hybrid 包裹）；false 退回 DeterministicCompact。与 EnableCompress（是否压缩）语义正交
-	MaxHistoryMessages int    `yaml:"max_history_messages"`
-	MaxBudgetTokens    int    `yaml:"max_budget_tokens"`
-	CompactAfterTurns  int    `yaml:"compact_after_turns"`
-	CompressThreshold  int    `yaml:"compress_threshold"` // message-count gate for async compress; if <=0, CreateSession uses budget.max_tool_calls/2 then agent default
-	KeepRecentCount    int    `yaml:"keep_recent_count"`
-	PersistDirectory   string `yaml:"persist_directory"`
-	PersistFileName    string `yaml:"persist_file_name"`
-	PersistEnabled     bool   `yaml:"persist_enabled"`
-	Type               string `yaml:"type"` // "memory" or "sqlite"
+	EnableCompress     bool `yaml:"enable_compress"`
+	EnableLLMCompress  bool `yaml:"enable_llm_compress"` // 压缩是否走 LLM 摘要（Hybrid 包裹）；false 退回 DeterministicCompact。与 EnableCompress（是否压缩）语义正交
+	MaxHistoryMessages int  `yaml:"max_history_messages"`
+	MaxBudgetTokens    int  `yaml:"max_budget_tokens"`
+	// AutoCompact enables mid-turn context compaction between tool iterations
+	// once the estimated prompt tokens reach CompactTriggerTokens.
+	AutoCompact          bool   `yaml:"auto_compact"`
+	CompactTriggerTokens int    `yaml:"compact_trigger_tokens"`
+	CompactAfterTurns    int    `yaml:"compact_after_turns"`
+	CompressThreshold    int    `yaml:"compress_threshold"` // message-count gate for async compress; if <=0, CreateSession uses budget.max_tool_calls/2 then agent default
+	KeepRecentCount      int    `yaml:"keep_recent_count"`
+	PersistDirectory     string `yaml:"persist_directory"`
+	PersistFileName      string `yaml:"persist_file_name"`
+	PersistEnabled       bool   `yaml:"persist_enabled"`
+	Type                 string `yaml:"type"` // "memory" or "sqlite"
 	// CompactionPrefix enables prefix-preserving compaction (P3.1 · prompt
 	// caching Step 4): trimHistoryToTokenBudget keeps a head cache anchor and
 	// preserves the recent tail verbatim, replacing the middle with a summary,
