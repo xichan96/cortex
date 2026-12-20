@@ -52,7 +52,7 @@ func (t *ReadTool) Description() string {
 
 func (t *ReadTool) Schema() map[string]interface{} {
 	return schemaObject(map[string]interface{}{
-		"file_path": map[string]interface{}{"type": "string", "description": "The absolute path to the file to read"},
+		"file_path": map[string]interface{}{"type": "string", "description": "The path to the file to read (workspace-relative paths are preferred)"},
 		"offset": map[string]interface{}{
 			"type":        "integer",
 			"description": "1-based line number to start reading from. Only provide when the file is too large to read at once.",

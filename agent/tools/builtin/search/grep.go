@@ -83,9 +83,14 @@ func (t *GrepTool) Schema() map[string]interface{} {
 				"type":        "string",
 				"description": "File or directory to search in (defaults to the workspace root).",
 			},
-			"Glob": map[string]interface{}{
+			"glob": map[string]interface{}{
 				"type":        "string",
 				"description": "Glob pattern to filter files, e.g. \"*.go\" or \"src/**/*.ts\".",
+			},
+			// Legacy capitalization kept for compatibility with earlier prompts.
+			"Glob": map[string]interface{}{
+				"type":        "string",
+				"description": "Alias for glob.",
 			},
 			"output_mode": map[string]interface{}{
 				"type":        "string",
@@ -161,7 +166,10 @@ func (t *GrepTool) Execute(ctx context.Context, input map[string]interface{}) (i
 		return nil, errors.EC_TOOL_PARAMETER_INVALID.Wrap(fmt.Errorf("invalid output_mode %q", outputMode))
 	}
 
-	includeGlob := inputString(input, "Glob")
+	includeGlob := inputString(input, "glob")
+	if includeGlob == "" {
+		includeGlob = inputString(input, "Glob")
+	}
 	typeName := inputString(input, "type")
 	var typeExts map[string]struct{}
 	if typeName != "" {

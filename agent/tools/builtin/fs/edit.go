@@ -37,7 +37,7 @@ func (t *EditTool) Description() string {
 
 func (t *EditTool) Schema() map[string]interface{} {
 	return schemaObject(map[string]interface{}{
-		"file_path":   map[string]interface{}{"type": "string", "description": "The absolute path to the file to modify"},
+		"file_path":   map[string]interface{}{"type": "string", "description": "The path to the file to modify (workspace-relative paths are preferred)"},
 		"old_string":  map[string]interface{}{"type": "string", "description": "The exact text to replace. Must be unique in the file unless replace_all is true."},
 		"new_string":  map[string]interface{}{"type": "string", "description": "The text to replace it with"},
 		"replace_all": map[string]interface{}{"type": "boolean", "description": "Replace every occurrence of old_string (default false)"},

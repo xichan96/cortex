@@ -6,4 +6,5 @@
 Usage notes:
   - `pattern` is required.
   - `path` optionally sets the directory to search in (defaults to the workspace root).
-  - Use Glob to list directory entries; Read only reads files.
+  - Use one well-chosen pattern: avoid repeated or contained Glob calls in the same turn; stop once you have the paths you need.
+  - Use Glob to list files; Read only reads files.
