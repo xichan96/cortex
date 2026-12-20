@@ -34,7 +34,7 @@ func (t *WriteTool) Description() string {
 
 func (t *WriteTool) Schema() map[string]interface{} {
 	return schemaObject(map[string]interface{}{
-		"file_path": map[string]interface{}{"type": "string", "description": "The absolute path to the file to write"},
+		"file_path": map[string]interface{}{"type": "string", "description": "The path to the file to write (workspace-relative paths are preferred)"},
 		"content":   map[string]interface{}{"type": "string", "description": "The content to write to the file"},
 	}, []string{"file_path", "content"})
 }

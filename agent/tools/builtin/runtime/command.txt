@@ -1,4 +1,6 @@
 - Executes a shell command on the local machine.
+- Use Bash only for build, test, git, running programs and other commands that truly need a shell; combine related commands into one invocation.
+- Do not use Bash for cat/sed/head/tail/grep/find when Read/Grep/Glob tools can do the same, and do not use exploratory ls/git status to locate files.
 - Can be run in the foreground (blocking) or background (non-blocking).
 
 Usage notes:
@@ -6,3 +8,4 @@ Usage notes:
   - For background execution (`"background": true`), it immediately returns a `shell_id`.
   - Use `job_output` to get the output of a background command and `job_kill` to terminate it.
   - A `timeout` in seconds can be specified for foreground commands (default: 30s).
+  - After a test failure, read the failing package's test and implementation files directly instead of re-running broad discovery commands.

@@ -14,6 +14,26 @@ See [VERSIONING.md](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.75.5] - 2026-12-20
+
+### Changed
+
+- Builtin tool descriptions and guidance are now concise, pi/Codex-style
+  per-tool rules: parallel independent Reads, merging same-file replacements
+  into one Edit call (including `hunks`), issuing multi-file Edit calls in one
+  response, using `output_mode=files_with_matches|count`/`head_limit` for broad
+  Grep searches, avoiding repeated/contained Glob calls, and reserving Bash
+  for build/test/git/run commands instead of file reading/searching/exploration.
+- Read/Edit/Write schemas prefer workspace-relative paths and Grep documents
+  its lowercase `glob` filter.
+
+### Fixed
+
+- Read tool guidance no longer claims directory paths return listings; Read
+  rejects directories and points to Glob/Grep.
+- Grep accepts the lowercase `glob` filter key described by its schema/prompt
+  while keeping the legacy `Glob` key as an alias.
+
 ## [1.75.4] - 2026-12-18
 
 ### Added

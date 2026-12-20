@@ -141,6 +141,15 @@ func TestGrep_GlobFilter(t *testing.T) {
 	}
 }
 
+func TestGrep_LowercaseGlobAlias(t *testing.T) {
+	dir, tool := newGrepFixture(t)
+	writeFixture(t, dir, "pkg/a.go", "alpha in go\n")
+	out := runGrep(t, tool, map[string]interface{}{"pattern": "alpha", "glob": "*.go"})
+	if strings.Contains(out, "sample.txt") || !strings.Contains(out, "pkg/a.go") {
+		t.Fatalf("lowercase glob filter failed; got:\n%s", out)
+	}
+}
+
 func TestGrep_TypeFilter(t *testing.T) {
 	dir, tool := newGrepFixture(t)
 	writeFixture(t, dir, "pkg/a.go", "alpha in go\n")
