@@ -304,6 +304,11 @@ func (ae *AgentEngine) Execute(ctx context.Context, input types.AgentInput, prev
 	var allIntermediateSteps []types.ToolCallData
 	var hitDoomBlock bool
 	var maxIterStop bool
+	lengthRetried := false
+	desiredMaxOutput := 0
+	if config != nil {
+		desiredMaxOutput = config.EffectiveMaxCompletionTokens()
+	}
 	for iteration < maxIterations {
 		select {
 		case <-ctx.Done():
@@ -318,6 +323,14 @@ func (ae *AgentEngine) Execute(ctx context.Context, input types.AgentInput, prev
 		if err != nil {
 			logger.LogError("Execute", err, slog.Int("iteration", iteration+1))
 			return nil, errors.NewError(errors.EC_ITERATION_FAILED.Code, fmt.Sprintf("iteration %d failed", iteration+1)).Wrap(err)
+		}
+		if result.StopCause == types.AgentStopCauseLength {
+			if !lengthRetried && isRecoverableLength(result, desiredMaxOutput) {
+				lengthRetried = true
+				messages = ae.recoverFromLength(ctx, messages)
+				continue
+			}
+			result.ToolCalls, result.IntermediateSteps = ae.failTruncatedToolCalls(iteration, result.ToolCalls)
 		}
 
 		totalUsage.PromptTokens += result.Usage.PromptTokens
@@ -645,8 +658,9 @@ func (ae *AgentEngine) executeIteration(ctx context.Context, messages []types.Me
 	})
 
 	result := &types.AgentResult{
-		Output: response.Content,
-		Usage:  response.Usage,
+		Output:    response.Content,
+		Usage:     response.Usage,
+		StopCause: response.StopCause,
 	}
 
 	// Handle tool calls
@@ -654,6 +668,14 @@ func (ae *AgentEngine) executeIteration(ctx context.Context, messages []types.Me
 		logger.Info("LLM requested tool calls",
 			slog.Int("tool_count", len(response.ToolCalls)),
 			slog.Int("iteration", iteration+1))
+
+		if response.StopCause == types.AgentStopCauseLength {
+			// Response was cut off at the output token limit; tool arguments
+			// may be incomplete. Return the requests without executing them so
+			// the caller can retry or fail them explicitly.
+			result.ToolCalls = toolCallRequests
+			return result, false, nil
+		}
 
 		if iteration+1 >= maxIterations {
 			logger.Info("Reached maximum iterations, skipping tool execution",
@@ -713,6 +735,11 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 	var hitDoom bool
 	var lastHasMore bool
 	overflowRetried := false
+	lengthRetried := false
+	desiredMaxOutput := 0
+	if config != nil {
+		desiredMaxOutput = config.EffectiveMaxCompletionTokens()
+	}
 
 	// Get hooks
 	hookRunner := hooks.NewRunnerWithContext(ctx, ae.getHooks(), "", "")
@@ -764,9 +791,19 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 			})
 			return
 		}
+		if iterationResult.StopCause == types.AgentStopCauseLength {
+			if !lengthRetried && isRecoverableLength(iterationResult, desiredMaxOutput) {
+				lengthRetried = true
+				messages = ae.recoverFromLength(ctx, messages)
+				iteration-- // retry the same iteration once
+				continue
+			}
+			iterationResult.ToolCalls, iterationResult.IntermediateSteps = ae.failTruncatedToolCalls(iteration, iterationResult.ToolCalls)
+		}
 		lastHasMore = hasMore
 
 		finalResult.Output = iterationResult.Output
+		finalResult.StopCause = iterationResult.StopCause
 		finalResult.Usage.PromptTokens += iterationResult.Usage.PromptTokens
 		finalResult.Usage.CompletionTokens += iterationResult.Usage.CompletionTokens
 		finalResult.Usage.TotalTokens += iterationResult.Usage.TotalTokens

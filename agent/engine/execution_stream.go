@@ -105,6 +105,12 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 		if !flushText() {
 			return nil, false, ctx.Err()
 		}
+		if result.StopCause == types.AgentStopCauseLength {
+			// Output hit the token limit while emitting tool calls; their
+			// arguments may be truncated. Do not execute them — the caller
+			// either retries after compaction or fails them explicitly.
+			return result, false, nil
+		}
 		return result, ae.executeStreamToolCalls(ctx, result, iteration, maxIterations, toolExecutionTimeout), nil
 	}
 
@@ -204,6 +210,10 @@ func (ae *AgentEngine) consumeStream(ctx context.Context, msgStream <-chan types
 					ToolCallID: tc.ID,
 					Type:       tc.Type,
 				})
+			}
+		case "end":
+			if msg.StopCause != types.AgentStopCauseNone {
+				result.StopCause = msg.StopCause
 			}
 		case "error":
 			err := errors.NewError(errors.EC_STREAM_ERROR.Code, "stream error occurred").Wrap(fmt.Errorf("%s", msg.Error))

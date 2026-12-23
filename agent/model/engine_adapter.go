@@ -113,6 +113,7 @@ func (e *EngineProvider) ChatWithTools(ctx context.Context, messages []types.Mes
 	var text, reasoning string
 	var toolCalls []types.ToolCall
 	var usage types.Usage
+	var stopCause types.AgentStopCause
 	for ev := range stream {
 		switch ev.Type {
 		case "chunk":
@@ -125,6 +126,7 @@ func (e *EngineProvider) ChatWithTools(ctx context.Context, messages []types.Mes
 			if ev.Usage != nil {
 				usage = *ev.Usage
 			}
+			stopCause = ev.StopCause
 		case "error":
 			return types.Message{}, fmt.Errorf("model: %s", ev.Error)
 		}
@@ -134,6 +136,7 @@ func (e *EngineProvider) ChatWithTools(ctx context.Context, messages []types.Mes
 		Content:   text,
 		ToolCalls: toolCalls,
 		Usage:     usage,
+		StopCause: stopCause,
 	}, nil
 }
 
@@ -209,7 +212,15 @@ func (e *EngineProvider) ChatWithToolsStream(ctx context.Context, messages []typ
 					}
 				}
 				usage := usageFromEvent(ev)
-				if !send(ctx, out, types.StreamMessage{Type: "end", Usage: &usage}) {
+				stopReason := ev.StopReason
+				if stopReason == "" && ev.Message != nil {
+					stopReason = ev.Message.StopReason
+				}
+				if !send(ctx, out, types.StreamMessage{
+					Type:      "end",
+					Usage:     &usage,
+					StopCause: stopCauseFromStopReason(stopReason),
+				}) {
 					return
 				}
 				return
@@ -235,6 +246,16 @@ func send(ctx context.Context, ch chan<- types.StreamMessage, msg types.StreamMe
 	case <-ctx.Done():
 		return false
 	}
+}
+
+// stopCauseFromStopReason maps provider-neutral terminal stop reasons onto the
+// engine's AgentStopCause. Only "length" (output token limit truncated) needs
+// to travel to callers; normal completions keep the zero value.
+func stopCauseFromStopReason(reason StopReason) types.AgentStopCause {
+	if reason == StopReasonLength {
+		return types.AgentStopCauseLength
+	}
+	return types.AgentStopCauseNone
 }
 
 // GetModelName implements types.LLMProvider.

@@ -35,6 +35,8 @@ type Message struct {
 	ToolCallID string        `json:"tool_call_id,omitempty"`
 	Parts      []MessagePart `json:"parts,omitempty"` // Multi-modal content support
 	Usage      Usage         `json:"usage,omitempty"` // Token usage information
+	// StopCause 仅在模型响应因长度上限被截断时为 AgentStopCauseLength；普通完成为空。
+	StopCause AgentStopCause `json:"stop_cause,omitempty"`
 }
 
 // Usage token usage information
@@ -110,6 +112,8 @@ type StreamMessage struct {
 	// 「整块弹出」；有了增量就能边收边渲染（Claude Code 的体验）。
 	ToolCallID string `json:"tool_call_id,omitempty"`
 	ToolName   string `json:"tool_name,omitempty"`
+	// StopCause 随 "end" 消息携带模型的终止原因（目前只映射 length 截断）。
+	StopCause AgentStopCause `json:"stop_cause,omitempty"`
 }
 
 // ReasoningMessage represents a message with reasoning/thinking content

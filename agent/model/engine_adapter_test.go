@@ -219,3 +219,47 @@ func (t *adapterFakeTool) Execute(context.Context, map[string]interface{}) (inte
 	return "", nil
 }
 func (t *adapterFakeTool) Metadata() types.ToolMetadata { return types.ToolMetadata{} }
+
+func TestEngineProviderPropagatesLengthStopCause(t *testing.T) {
+	m := testModel()
+	events := []StreamEvent{
+		{Type: StreamTextDelta, Delta: "partial"},
+		{Type: StreamDone, Message: &AssistantMessage{
+			Content:    []ContentBlock{{Type: ContentText, Text: "partial"}},
+			Usage:      Usage{Input: 5, Output: 100, TotalTokens: 105},
+			StopReason: StopReasonLength,
+		}},
+	}
+	provider := &fakeProvider{id: "fake", models: []Model{m}, stream: &fakeStream{events: events}}
+	ep, err := NewEngineProvider(provider, &m, EngineOptions{MaxTokens: 100})
+	if err != nil {
+		t.Fatalf("NewEngineProvider: %v", err)
+	}
+
+	stream, err := ep.ChatWithToolsStream(context.Background(), []types.Message{{Role: "user", Content: "hi"}}, nil)
+	if err != nil {
+		t.Fatalf("ChatWithToolsStream: %v", err)
+	}
+	var endCause types.AgentStopCause
+	sawEnd := false
+	for ev := range stream {
+		if ev.Type == "end" {
+			sawEnd = true
+			endCause = ev.StopCause
+		}
+	}
+	if !sawEnd || endCause != types.AgentStopCauseLength {
+		t.Fatalf("end message present=%v stop cause=%q, want %q", sawEnd, endCause, types.AgentStopCauseLength)
+	}
+
+	msg, err := ep.ChatWithTools(context.Background(), []types.Message{{Role: "user", Content: "hi"}}, nil)
+	if err != nil {
+		t.Fatalf("ChatWithTools: %v", err)
+	}
+	if msg.StopCause != types.AgentStopCauseLength {
+		t.Fatalf("ChatWithTools stop cause = %q, want %q", msg.StopCause, types.AgentStopCauseLength)
+	}
+	if msg.Content != "partial" {
+		t.Fatalf("ChatWithTools content = %q", msg.Content)
+	}
+}

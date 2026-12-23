@@ -14,6 +14,28 @@ See [VERSIONING.md](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.75.6] - 2026-12-24
+
+### Added
+
+- The model/engine layer now propagates `stop_reason=length` as
+  `AgentStopCauseLength` through `StreamMessage`/`Message`, `AgentResult.StopCause`,
+  and the session `done` event's `StopCause` (`"length"`), so hosts can report
+  output-limit truncation accurately instead of treating a truncated reply
+  without text as an empty response.
+
+### Fixed
+
+- When a streaming or non-streaming response stops at the output token limit
+  (`stop_reason=length`), tool calls in that response are no longer executed
+  with possibly truncated arguments; they are failed with an explicit
+  `tool_error` event and matching intermediate-step observation.
+- A length stop that ended below the requested output budget
+  (`usage.output < max_tokens`) now compacts memory and retries the same
+  iteration once before surfacing truncation.
+- The model adapter also reads `StopReason` from the terminal `done` message
+  when the stream event itself omits it.
+
 ## [1.75.5] - 2026-12-20
 
 ### Changed
