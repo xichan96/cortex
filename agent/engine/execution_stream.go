@@ -36,7 +36,6 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 		toolExecutionTimeout = ae.config.ToolExecutionTimeout
 	}
 	ae.mu.RUnlock()
-	maxIterations := ae.getMaxIterations()
 	ctx, cancel := ae.enrichContextWithConfig(ctx)
 	defer cancel()
 
@@ -116,7 +115,7 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 			// either retries after compaction or fails them explicitly.
 			return result, false, nil
 		}
-		return result, ae.executeStreamToolCalls(ctx, result, iteration, maxIterations, toolExecutionTimeout), nil
+		return result, ae.executeStreamToolCalls(ctx, result, iteration, toolExecutionTimeout), nil
 	}
 
 	logger.LogExecution("executeStreamIteration", iteration, "No tool calls in this iteration")
@@ -257,7 +256,14 @@ func (ae *AgentEngine) recordStreamLLMCallEnd(result *types.AgentResult, outputL
 
 // executeStreamToolCalls runs the iteration's tool calls and reports whether
 // another iteration is needed.
-func (ae *AgentEngine) executeStreamToolCalls(ctx context.Context, result *types.AgentResult, iteration, maxIterations int, toolExecutionTimeout time.Duration) bool {
+//
+// Tools are always executed, including on the final allowed iteration: the
+// caller decides whether another model call may follow, and if the iteration
+// budget is exhausted the outer loop records StopCause=max_iterations so the
+// host can tell the turn was cut short instead of seeing a silent stop. This
+// matches pi's durable turn_limit semantics (the round that reaches the limit
+// still runs its tools).
+func (ae *AgentEngine) executeStreamToolCalls(ctx context.Context, result *types.AgentResult, iteration int, toolExecutionTimeout time.Duration) bool {
 	logger.LogExecution("executeStreamIteration", iteration, "Processing tool calls",
 		slog.Int("tool_count", len(result.ToolCalls)))
 
@@ -270,11 +276,6 @@ func (ae *AgentEngine) executeStreamToolCalls(ctx context.Context, result *types
 		logger.LogExecution("executeStreamIteration", iteration,
 			"Tool calls exceed concurrency limit; executing all with bounded parallelism",
 			slog.Int("tool_count", len(result.ToolCalls)), slog.Int("parallelism", limit))
-	}
-
-	if iteration+1 >= maxIterations {
-		logger.LogExecution("executeStreamIteration", iteration, "Reached maximum iterations, skipping tool execution")
-		return false
 	}
 
 	// Convert ToolCallRequest to ToolCall for sorting

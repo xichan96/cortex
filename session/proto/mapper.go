@@ -717,9 +717,9 @@ func (m *EventMapper) mapDone(ev *session.Event, emit func(AgentEnvelope)) {
 		m.Finalize(emit, AgentMessageStateCancelled, "")
 		return
 	}
-	// 撞迭代上限 / 死循环：session 会在 Done 上带 StopCause。此时最后一轮的
-	// 工具调用被跳过、正文也常常是空的，用户只看到「停下来了」而不知为何。
-	// 显式落成 failed 并给出可读原因，UI 会显示「重试」。
+	// 撞迭代上限 / 死循环：session 会在 Done 上带 StopCause。达到上限的那一轮
+	// 工具调用仍会执行，但正文可能还没写完；显式落成 failed 并给出可读原因，
+	// UI 会显示「重试」，避免看起来像正常答完。
 	if ev.StopCause == string(types.AgentStopCauseMaxIterations) ||
 		ev.StopCause == string(types.AgentStopCauseDoomLoop) {
 		m.NoteStopCause(ev.StopCause)

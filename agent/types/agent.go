@@ -59,6 +59,9 @@ const (
 
 // AgentConfig agent configuration
 type AgentConfig struct {
+	// MaxIterations is the maximum number of model calls in one turn.
+	// <= 0 means unlimited (the turn ends when the model stops calling tools
+	// or a guard such as context compaction/loop detection stops it).
 	MaxIterations int    `json:"maxIterations"`
 	SystemMessage string `json:"systemMessage"`
 	// SystemPromptProvider, when non-nil, supplies a dynamic suffix appended to

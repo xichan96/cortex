@@ -14,6 +14,28 @@ See [VERSIONING.md](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.75.8] - 2026-12-24
+
+### Added
+
+- Unlimited per-turn iterations: `AgentConfig.MaxIterations` and
+  `session/config.Config.MaxIterations` now treat `<= 0` as unlimited in both
+  the streaming and non-streaming engine loops. The default remains 10 via
+  `DefaultConfig`/`NewAgentConfig`; set 0 (or clear the cap) to let a turn end
+  only when the model stops calling tools or a guard (context compaction, loop
+  detection) stops it.
+
+### Fixed
+
+- Reaching `MaxIterations` no longer skips the final round's tool calls and no
+  longer drops `StopCause=max_iterations`. Both streaming and non-streaming
+  loops now execute the tools of the last allowed round and report
+  `StopCause=max_iterations` on the result / `done` stream event, so hosts can
+  surface the cut-off instead of seeing a silent normal completion.
+- The streaming loop no longer preallocates `maxIterations * 3` tool-call slots
+  directly, avoiding a negative or overflowing capacity when iterations are
+  unlimited.
+
 ## [1.75.7] - 2026-12-24
 
 ### Added

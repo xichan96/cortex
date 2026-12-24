@@ -30,7 +30,9 @@ type Config struct {
 	TopP          float32       `yaml:"top_p"`
 	Timeout       time.Duration `yaml:"timeout"`
 	SystemPrompt  string        `yaml:"system_prompt"`
-	MaxIterations int           `yaml:"max_iterations"`
+	// MaxIterations is the maximum number of model calls in one turn.
+	// <= 0 means unlimited; the default (10) comes from DefaultConfig.
+	MaxIterations int `yaml:"max_iterations"`
 	// MaxToolCallsPerRound 单轮并发工具上限（0=不限）。见 types.AgentConfig 的说明。
 	MaxToolCallsPerRound int `yaml:"max_tool_calls_per_round"`
 	// ApprovalTimeout 人工审批的等待上限。0 = 永不超时（手动审批模式的正确

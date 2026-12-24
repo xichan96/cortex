@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/xichan96/cortex/agent/engine/internal/stream"
@@ -66,6 +67,18 @@ func (ae *AgentEngine) getMaxIterations() int {
 		return c.MaxIterations
 	}
 	return 10
+}
+
+// unlimitedIterations reports whether MaxIterations disables the per-turn cap.
+// MaxIterations <= 0 means unlimited.
+func unlimitedIterations(maxIterations int) bool { return maxIterations <= 0 }
+
+// maxIterationsLabel formats the iteration budget for logs; <= 0 is "unlimited".
+func maxIterationsLabel(maxIterations int) string {
+	if maxIterations <= 0 {
+		return "unlimited"
+	}
+	return strconv.Itoa(maxIterations)
 }
 
 func (ae *AgentEngine) waitRateLimit(ctx context.Context) error {
@@ -309,14 +322,14 @@ func (ae *AgentEngine) Execute(ctx context.Context, input types.AgentInput, prev
 	if config != nil {
 		desiredMaxOutput = config.EffectiveMaxCompletionTokens()
 	}
-	for iteration < maxIterations {
+	for unlimitedIterations(maxIterations) || iteration < maxIterations {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		default:
 		}
 
-		logger.LogExecution("Execute", iteration, fmt.Sprintf("Starting iteration %d/%d", iteration+1, maxIterations))
+		logger.LogExecution("Execute", iteration, fmt.Sprintf("Starting iteration %d/%s", iteration+1, maxIterationsLabel(maxIterations)))
 
 		messages = ae.maybeAutoCompactMessages(ctx, messages, iteration)
 		result, continueIterating, err := ae.executeIteration(ctx, messages, iteration)
@@ -357,7 +370,7 @@ func (ae *AgentEngine) Execute(ctx context.Context, input types.AgentInput, prev
 		}
 
 		messages = ae.buildNextMessages(messages, result)
-		if iteration+1 >= maxIterations {
+		if maxIterations > 0 && iteration+1 >= maxIterations {
 			maxIterStop = true
 		}
 		iteration++
@@ -366,7 +379,7 @@ func (ae *AgentEngine) Execute(ctx context.Context, input types.AgentInput, prev
 		// 这段等待没有可观测收益，只是把几十轮工具往返的墙钟时间白白拉长。
 		// 现在由 AgentConfig.IterationDelay 决定：0 = 不等待（默认），
 		// 负值保留旧的 100ms 行为以兼容需要节流的调用方。
-		if iteration < maxIterations {
+		if unlimitedIterations(maxIterations) || iteration < maxIterations {
 			logger.LogExecution("Execute", iteration, "Preparing next iteration")
 			if d := ae.iterationDelay(); d > 0 {
 				time.Sleep(d)
@@ -376,7 +389,7 @@ func (ae *AgentEngine) Execute(ctx context.Context, input types.AgentInput, prev
 		}
 	}
 
-	if iteration >= maxIterations {
+	if maxIterations > 0 && iteration >= maxIterations {
 		logger.LogExecution("Execute", iteration, fmt.Sprintf("Reached maximum iteration limit: %d", maxIterations))
 	}
 
@@ -595,7 +608,7 @@ func (ae *AgentEngine) executeIteration(ctx context.Context, messages []types.Me
 	ctx, cancel := ae.enrichContextWithConfig(ctx)
 	defer cancel()
 	startTime := time.Now()
-	logger.LogExecution("executeIteration", iteration, fmt.Sprintf("Starting iteration %d/%d", iteration+1, maxIterations))
+	logger.LogExecution("executeIteration", iteration, fmt.Sprintf("Starting iteration %d/%s", iteration+1, maxIterationsLabel(maxIterations)))
 
 	if ae.model == nil {
 		return nil, false, errors.NewError(errors.EC_LLM_CALL_FAILED.Code, "LLM model provider is nil")
@@ -677,13 +690,6 @@ func (ae *AgentEngine) executeIteration(ctx context.Context, messages []types.Me
 			return result, false, nil
 		}
 
-		if iteration+1 >= maxIterations {
-			logger.Info("Reached maximum iterations, skipping tool execution",
-				slog.Int("iteration", iteration+1),
-				slog.Int("max_iterations", maxIterations))
-			return result, false, nil
-		}
-
 		sortedToolCalls, _ := ae.prepareToolCalls(response.ToolCalls)
 		exists, results := ae.runToolCallsByLayerIter(ctx, sortedToolCalls, toolExecutionTimeout, iteration)
 		cfg := ae.getConfig()
@@ -720,7 +726,13 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 	finalResult := &types.AgentResult{}
 	turnStartTime := time.Now()
 	maxIterations := ae.getMaxIterations()
-	estimatedToolCalls := maxIterations * 3
+	// Preallocate a bounded capacity: maxIterations may be unlimited (<= 0), so
+	// multiplying it directly could be negative or overflow.
+	const defaultToolCallCapacity = 32
+	estimatedToolCalls := defaultToolCallCapacity
+	if maxIterations > 0 && maxIterations*3 < estimatedToolCalls {
+		estimatedToolCalls = maxIterations * 3
+	}
 	toolCalls := make([]types.ToolCallRequest, 0, estimatedToolCalls)
 	intermediateSteps := make([]types.ToolCallData, 0, estimatedToolCalls)
 	config := ae.getConfig()
@@ -744,7 +756,7 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 	// Get hooks
 	hookRunner := hooks.NewRunnerWithContext(ctx, ae.getHooks(), "", "")
 
-	for iteration = 0; iteration < maxIterations; iteration++ {
+	for iteration = 0; unlimitedIterations(maxIterations) || iteration < maxIterations; iteration++ {
 		// Call OnBeforeIteration hook
 		if err := hookRunner.BeforeIteration(iteration); err != nil {
 			logger.LogError("executeStreamWithIterations", err, slog.Int("iteration", iteration+1), slog.String("phase", "on_before_iteration"))
@@ -764,7 +776,7 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 
 		iterationStartTime := time.Now()
 		logger.LogExecution("executeStreamWithIterations", iteration,
-			fmt.Sprintf("Starting streaming iteration %d/%d", iteration+1, maxIterations))
+			fmt.Sprintf("Starting streaming iteration %d/%s", iteration+1, maxIterationsLabel(maxIterations)))
 
 		messages = ae.maybeAutoCompactMessages(ctx, messages, iteration)
 		iterationResult, hasMore, err := ae.executeStreamIteration(ctx, messages, resultChan, iteration)
@@ -833,7 +845,7 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 			break
 		}
 
-		if iteration+1 < maxIterations {
+		if unlimitedIterations(maxIterations) || iteration+1 < maxIterations {
 			logger.LogExecution("executeStreamWithIterations", iteration, "Preparing next iteration messages")
 			messages = ae.buildNextMessages(messages, iterationResult)
 		} else {
