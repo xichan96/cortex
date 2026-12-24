@@ -19,14 +19,18 @@ import (
 )
 
 type Config struct {
-	DefaultModel    string        `yaml:"default_model"`
-	DefaultProvider string        `yaml:"default_provider"`
-	Temperature     float32       `yaml:"temperature"`
-	MaxTokens       int           `yaml:"max_tokens"`
-	TopP            float32       `yaml:"top_p"`
-	Timeout         time.Duration `yaml:"timeout"`
-	SystemPrompt    string        `yaml:"system_prompt"`
-	MaxIterations   int           `yaml:"max_iterations"`
+	DefaultModel    string  `yaml:"default_model"`
+	DefaultProvider string  `yaml:"default_provider"`
+	Temperature     float32 `yaml:"temperature"`
+	MaxTokens       int     `yaml:"max_tokens"`
+	// ThinkingLevel enables provider-side reasoning effort (off/minimal/low/
+	// medium/high/xhigh/max). Empty (default) keeps the request unchanged;
+	// a non-off level opts custom/gateway models into reasoning parameters.
+	ThinkingLevel string        `yaml:"thinking_level"`
+	TopP          float32       `yaml:"top_p"`
+	Timeout       time.Duration `yaml:"timeout"`
+	SystemPrompt  string        `yaml:"system_prompt"`
+	MaxIterations int           `yaml:"max_iterations"`
 	// MaxToolCallsPerRound 单轮并发工具上限（0=不限）。见 types.AgentConfig 的说明。
 	MaxToolCallsPerRound int `yaml:"max_tool_calls_per_round"`
 	// ApprovalTimeout 人工审批的等待上限。0 = 永不超时（手动审批模式的正确

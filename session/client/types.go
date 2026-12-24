@@ -61,6 +61,7 @@ const (
 	EventTypeToolResult = session.EventTypeToolResult
 	EventTypeToolStart  = session.EventTypeToolStart
 	EventTypeTokenUsage = session.EventTypeTokenUsage
+	EventTypeLLMUsage   = session.EventTypeLLMUsage
 	EventTypeError      = session.EventTypeError
 	EventTypeDone       = session.EventTypeDone
 	EventTypeApproved   = session.EventTypeApproved

@@ -46,6 +46,15 @@ func NewOpenAIModelProvider(cfg *Config) (types.LLMProvider, error) {
 	}
 
 	opts := model.EngineOptions{MaxTokens: cfg.MaxTokens}
+	if lvl := model.ThinkingLevel(strings.ToLower(strings.TrimSpace(cfg.ThinkingLevel))); lvl != "" && lvl != model.ThinkingOff && lvl.IsValid() {
+		opts.Thinking = lvl
+		// Gateway/custom model IDs are not in the catalog and default to
+		// Reasoning=false; an explicit thinking level is an opt-in signal
+		// that the endpoint accepts reasoning parameters.
+		if !m.Reasoning {
+			m.Reasoning = true
+		}
+	}
 	if cfg.Temperature > 0 {
 		temperature := float64(cfg.Temperature)
 		opts.Temperature = &temperature

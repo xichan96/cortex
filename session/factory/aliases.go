@@ -196,6 +196,7 @@ const (
 	EventTypeToolResult = client.EventTypeToolResult
 	EventTypeToolStart  = client.EventTypeToolStart
 	EventTypeTokenUsage = client.EventTypeTokenUsage
+	EventTypeLLMUsage   = client.EventTypeLLMUsage
 	EventTypeError      = client.EventTypeError
 	EventTypeDone       = client.EventTypeDone
 	EventTypeApproved   = client.EventTypeApproved

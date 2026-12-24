@@ -23,12 +23,16 @@ const (
 	// 不必等到参数解析完才显示工具卡片。
 	EventTypeToolInputDelta EventType = "tool_input_delta"
 	EventTypeTokenUsage     EventType = "token_usage"
-	EventTypeError          EventType = "error"
-	EventTypeDone           EventType = "done"
-	EventTypeApproved       EventType = "approved"
-	EventTypeApproval       EventType = "approval"
-	EventTypePlan           EventType = "plan"
-	EventTypePlanStep       EventType = "plan_step"
+	// EventTypeLLMUsage 单次模型请求（一轮迭代）的用量明细，在该次响应流
+	// 结束、工具执行之前发出，供宿主把 token 归因到具体 LLM span。
+	// 整轮累计用量仍通过 EventTypeTokenUsage 在 turn 结束时发出。
+	EventTypeLLMUsage EventType = "llm_usage"
+	EventTypeError    EventType = "error"
+	EventTypeDone     EventType = "done"
+	EventTypeApproved EventType = "approved"
+	EventTypeApproval EventType = "approval"
+	EventTypePlan     EventType = "plan"
+	EventTypePlanStep EventType = "plan_step"
 	// EventTypeCompaction 自动压缩完成（threshold / compact_after_turns）。
 	// 宿主据此展示“上下文已压缩”提示；手动 /compact 通过 Compact 返回值。
 	EventTypeCompaction EventType = "compaction"

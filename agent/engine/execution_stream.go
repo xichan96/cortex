@@ -97,6 +97,11 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 	hookRunner.AfterLLMCall(&types.Message{Content: outputBuilder.String()})
 	result.Output = outputBuilder.String()
 
+	// Emit per-request usage right after the model stream finishes (before
+	// any tool events) so hosts can attribute tokens to this LLM span.
+	usage := result.Usage
+	ae.send(ctx, resultChan, types.StreamResult{Type: "llm_usage", Usage: &usage})
+
 	if len(result.ToolCalls) > 0 {
 		// Flush buffered text BEFORE tool execution: tool events are emitted by
 		// runToolCallsByLayer and must arrive strictly after the assistant text

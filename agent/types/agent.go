@@ -342,6 +342,8 @@ type StreamResult struct {
 	Content string
 	Result  *AgentResult
 	Error   error
+	// Usage 携带单次 LLM 迭代的用量（Type == "llm_usage" 时）。
+	Usage *Usage
 	// Tool event fields
 	ToolEvent *ToolEvent
 	// StopCause classifies Error (e.g. context_window) for harness consumers.

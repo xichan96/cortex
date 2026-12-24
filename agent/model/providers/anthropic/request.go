@@ -142,8 +142,11 @@ func (p *Provider) buildRequestBody(req *model.Request) ([]byte, error) {
 
 	if budget := thinkingBudget(req.Thinking); budget > 0 && req.Model.Reasoning {
 		// Anthropic requires budget_tokens < max_tokens and at least 1024.
-		if budget >= maxTokens {
-			budget = maxTokens - 1
+		// Reserve answer room (pi-style MIN_ANSWER_TOKENS): an uncapped
+		// thinking budget can consume the whole response and leave no text.
+		const minAnswerTokens = 1024
+		if maxBudget := maxTokens - minAnswerTokens; budget > maxBudget {
+			budget = maxBudget
 		}
 		if budget >= 1024 {
 			body.Thinking = &wireThinking{Type: "enabled", BudgetTokens: budget}

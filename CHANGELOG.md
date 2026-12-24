@@ -14,6 +14,27 @@ See [VERSIONING.md](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.75.7] - 2026-12-24
+
+### Added
+
+- Streaming execution now emits a per-iteration `llm_usage` stream result and
+  session `EventTypeLLMUsage` event carrying that model request's token usage
+  right after the response stream ends (before tool events), so hosts can
+  attribute prompt/completion/cached tokens to individual LLM spans. The
+  cumulative turn-level `token_usage` event is unchanged.
+- `session/config.Config` gains `ThinkingLevel` (`off`/`minimal`/`low`/`medium`/
+  `high`/`xhigh`/`max`), wired into `model.EngineOptions.Thinking` by both the
+  Anthropic and OpenAI-compatible provider factories. A non-off level also
+  opts custom/gateway model IDs (not in the built-in catalog) into reasoning
+  request parameters.
+
+### Fixed
+
+- Anthropic extended-thinking requests now reserve at least 1024 tokens for
+  the final answer when clamping `thinking.budget_tokens`, preventing a huge
+  thinking budget from consuming the entire `max_tokens` response.
+
 ## [1.75.6] - 2026-12-24
 
 ### Added

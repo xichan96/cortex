@@ -2,7 +2,11 @@ package config
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 	"time"
@@ -525,3 +529,39 @@ func containsString(list []string, want string) bool {
 }
 
 func intPtr(v int) *int { return &v }
+
+func TestProviderThinkingLevelOptsGatewayModelIn(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &gotBody)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"end_of_test\",\"message\":\"stop\"}}\n\n")
+	}))
+	defer srv.Close()
+
+	cfg := DefaultConfig()
+	cfg.DefaultModel = "custom-gateway-model"
+	cfg.MaxTokens = 20000
+	cfg.ThinkingLevel = "high"
+	cfg.Provider.APIKey = "test-key"
+	cfg.Provider.BaseURL = srv.URL
+
+	provider, err := NewAnthropicModelProvider(cfg)
+	if err != nil {
+		t.Fatalf("NewAnthropicModelProvider: %v", err)
+	}
+	stream, err := provider.ChatWithToolsStream(context.Background(), []types.Message{{Role: "user", Content: "hi"}}, nil)
+	if err != nil {
+		t.Fatalf("ChatWithToolsStream: %v", err)
+	}
+	for range stream {
+	}
+	thinking, ok := gotBody["thinking"].(map[string]any)
+	if !ok {
+		t.Fatalf("thinking parameter missing for custom gateway model: %+v", gotBody)
+	}
+	if thinking["budget_tokens"] != float64(16384) {
+		t.Fatalf("thinking budget = %v, want 16384", thinking["budget_tokens"])
+	}
+}

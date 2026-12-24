@@ -206,17 +206,18 @@ func TestExtraRequestDefaultMaxTokensAndThinkingClamp(t *testing.T) {
 	m := sonnetModel(t)
 	m.MaxTokens = 0
 	stream, err := provider.Stream(context.Background(), &model.Request{
-		Model: m, Thinking: model.ThinkingMax, MaxTokens: 2000,
+		Model: m, Thinking: model.ThinkingMax, MaxTokens: 3000,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	collectEvents(t, stream)
-	if body["max_tokens"] != float64(2000) {
+	if body["max_tokens"] != float64(3000) {
 		t.Fatalf("max_tokens = %v", body["max_tokens"])
 	}
+	// Reserve 1024 tokens for the answer: 3000 - 1024 = 1976.
 	thinking := body["thinking"].(map[string]any)
-	if thinking["budget_tokens"] != float64(1999) {
+	if thinking["budget_tokens"] != float64(1976) {
 		t.Fatalf("thinking = %+v", thinking)
 	}
 }

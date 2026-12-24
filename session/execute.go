@@ -270,6 +270,11 @@ func (s *Session) forwardStreamResult(result types.StreamResult, streamed *strin
 				Content:    deltaString(result.ToolEvent.Input["delta"]),
 			})
 		}
+	case "llm_usage":
+		if result.Usage != nil {
+			usage := *result.Usage
+			s.emit(&Event{Type: EventTypeLLMUsage, Usage: &usage})
+		}
 	case "tool_event":
 		s.forwardToolEvent(result.ToolEvent)
 	}
