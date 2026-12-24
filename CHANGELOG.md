@@ -14,6 +14,20 @@ See [VERSIONING.md](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.75.9] - 2026-12-25
+
+### Added
+
+- Mid-turn steering: `AgentEngine.Steer` queues a user message that is appended
+  to the conversation before the model's next iteration, and `Session.Steer` /
+  `Session.TrySteer` expose it to hosts. A steered message continues the turn
+  when the model was about to stop without cancelling in-flight model calls or
+  tool execution; it emits a `steer` stream result / `EventTypeSteer` session
+  event, earns one extra iteration when the iteration budget is exhausted, and
+  is persisted in order around its injection point.
+  `SessionRuntime.Steer` now injects into the active turn instead of enqueueing
+  a high-priority follow-up turn.
+
 ## [1.75.8] - 2026-12-24
 
 ### Added

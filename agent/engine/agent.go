@@ -113,6 +113,15 @@ type AgentEngine struct {
 	// async tracks fire-and-forget work (memory compression) that must be
 	// drained before the engine's memory provider is closed. See lifecycle.go.
 	async asyncTracker
+
+	// steerInbox holds user messages injected mid-turn (see Steer). steerOpen
+	// is true while ExecuteStream is running; it is closed when the turn
+	// reaches its final stop decision so later Steer calls report
+	// ErrSteerInactive and the caller submits a new turn instead. Guarded by
+	// steerMu.
+	steerMu    sync.Mutex
+	steerInbox []types.AgentInput
+	steerOpen  bool
 }
 
 // ResultSender is a function type for sending stream results

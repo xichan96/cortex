@@ -455,6 +455,7 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 	if !ae.isRunning.CompareAndSwap(false, true) {
 		return nil, errors.EC_AGENT_BUSY
 	}
+	ae.openSteer()
 
 	resultChan := make(chan types.StreamResult, ae.getStreamBufferSize())
 
@@ -513,6 +514,7 @@ func (ae *AgentEngine) ExecuteStream(ctx context.Context, input types.AgentInput
 			// Consumers treat the closed channel as "turn finished" and may
 			// start the next turn immediately; clearing afterwards makes
 			// back-to-back turns intermittently fail with EC_AGENT_BUSY.
+			ae.closeSteer()
 			ae.isRunning.Store(false)
 			close(resultChan)
 		}()
@@ -743,6 +745,7 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 		onDoomLoop = config.OnDoomLoop
 	}
 	var doomState doomLoopState
+	var steers []steerSegment
 	var iteration int
 	var hitDoom bool
 	var lastHasMore bool
@@ -830,25 +833,65 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 		// Call OnAfterIteration hook
 		hookRunner.AfterIteration(iteration, iterationResult)
 
-		if !hasMore {
-			logger.LogExecution("executeStreamWithIterations", iteration,
-				"Streaming execution completed",
-				slog.Int("total_iterations", iteration+1),
-				slog.Duration("iteration_duration", time.Since(iterationStartTime)))
-			break
+		if hasMore {
+			doomState.appendSteps(iterationResult.IntermediateSteps)
+			if doomState.shouldStop(doomThreshold, onDoomLoop) {
+				logger.LogExecution("executeStreamWithIterations", iteration, "Doom loop detected, stopping")
+				hitDoom = true
+				break
+			}
 		}
 
-		doomState.appendSteps(iterationResult.IntermediateSteps)
-		if doomState.shouldStop(doomThreshold, onDoomLoop) {
-			logger.LogExecution("executeStreamWithIterations", iteration, "Doom loop detected, stopping")
-			hitDoom = true
-			break
+		// Mid-turn steering: a user message injected while the turn is running
+		// joins the conversation before the next LLM iteration. It also keeps
+		// the turn alive when the model was about to stop or the iteration
+		// budget is exhausted.
+		if pending := ae.drainSteerOrClose(false); len(pending) > 0 {
+			messages = ae.appendSteerMessages(messages, iterationResult, pending)
+			for _, m := range pending {
+				steers = append(steers, steerSegment{msg: m, stepsBefore: len(intermediateSteps)})
+			}
+			ae.emitSteerMessages(ctx, resultChan, pending)
+			maxIterations = ae.extendIterationsForSteer(maxIterations, iteration)
+			continue
+		}
+
+		if !hasMore {
+			// Stop decision and inbox close happen under the same lock: a
+			// Steer that raced in before this point still continues the turn,
+			// while a later one gets ErrSteerInactive and starts a new turn.
+			pending := ae.drainSteerOrClose(true)
+			if len(pending) == 0 {
+				logger.LogExecution("executeStreamWithIterations", iteration,
+					"Streaming execution completed",
+					slog.Int("total_iterations", iteration+1),
+					slog.Duration("iteration_duration", time.Since(iterationStartTime)))
+				break
+			}
+			messages = ae.appendSteerMessages(messages, iterationResult, pending)
+			for _, m := range pending {
+				steers = append(steers, steerSegment{msg: m, stepsBefore: len(intermediateSteps)})
+			}
+			ae.emitSteerMessages(ctx, resultChan, pending)
+			maxIterations = ae.extendIterationsForSteer(maxIterations, iteration)
+			continue
 		}
 
 		if unlimitedIterations(maxIterations) || iteration+1 < maxIterations {
 			logger.LogExecution("executeStreamWithIterations", iteration, "Preparing next iteration messages")
 			messages = ae.buildNextMessages(messages, iterationResult)
 		} else {
+			// Last allowed iteration: close the inbox atomically with the stop
+			// decision so a racing steer still gets a continuation iteration.
+			if pending := ae.drainSteerOrClose(true); len(pending) > 0 {
+				messages = ae.appendSteerMessages(messages, iterationResult, pending)
+				for _, m := range pending {
+					steers = append(steers, steerSegment{msg: m, stepsBefore: len(intermediateSteps)})
+				}
+				ae.emitSteerMessages(ctx, resultChan, pending)
+				maxIterations = ae.extendIterationsForSteer(maxIterations, iteration)
+				continue
+			}
 			logger.LogExecution("executeStreamWithIterations", iteration, "Reached maximum iterations")
 		}
 	}
@@ -870,9 +913,13 @@ func (ae *AgentEngine) executeStreamWithIterations(ctx context.Context, initialM
 			chatRole = c.ChatMessageRole
 		}
 		lastMsg := initialMessages[len(initialMessages)-1]
-		ae.saveToMemoryAndMaybeCompress(ctx, map[string]interface{}{
-			"input": lastMsg.Content, "role": chatRole, "parts": lastMsg.Parts,
-		}, memoryOutputMap(finalResult, intermediateSteps))
+		if len(steers) > 0 {
+			ae.saveSteeredMemory(ctx, chatRole, lastMsg, finalResult, intermediateSteps, steers)
+		} else {
+			ae.saveToMemoryAndMaybeCompress(ctx, map[string]interface{}{
+				"input": lastMsg.Content, "role": chatRole, "parts": lastMsg.Parts,
+			}, memoryOutputMap(finalResult, intermediateSteps))
+		}
 	}
 
 	// Update total usage

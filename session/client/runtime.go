@@ -257,11 +257,11 @@ func imagesToParts(images []sessionruntime.Image) []types.MessagePart {
 	return parts
 }
 
-// Steer implements sessionruntime.Runtime. session delivers queued messages between
-// turns; true mid-turn steering is not exposed by ClientSession.
+// Steer implements sessionruntime.Runtime: the message is injected into the
+// running turn before the model's next iteration (or submitted as a new turn
+// when the session is idle), without cancelling in-flight work.
 func (a *SessionRuntime) Steer(_ context.Context, m sessionruntime.Message) error {
-	_, err := a.cs.Enqueue(m.Text, sessionQueue.PriorityHigh)
-	return err
+	return a.cs.Steer(types.NewAgentInput(m.Text))
 }
 
 // FollowUp implements sessionruntime.Runtime.

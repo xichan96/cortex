@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/xichan96/cortex/agent/engine"
 	"github.com/xichan96/cortex/agent/question"
 	"github.com/xichan96/cortex/agent/tools/builtin/runtime"
 	"github.com/xichan96/cortex/agent/types"
@@ -34,6 +35,37 @@ func (s *Session) CancelCurrentTurn() {
 	s.turnMu.Unlock()
 	if fn != nil {
 		fn()
+	}
+}
+
+// TrySteer injects a user message into the turn that is currently running. The
+// message is appended to the conversation before the model's next iteration
+// (or continues the turn when the model was about to stop), without cancelling
+// in-flight model calls or tool execution. An EventTypeSteer event is emitted
+// when the running turn absorbs the message. When no turn is active it returns
+// engine.ErrSteerInactive so the caller can decide how to submit a new turn.
+func (s *Session) TrySteer(input types.AgentInput) error {
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	if s.agent == nil {
+		return engine.ErrSteerInactive
+	}
+	return s.agent.Steer(input)
+}
+
+// Steer injects a user message into the turn that is currently running, or
+// submits it as a new turn when the session is idle.
+func (s *Session) Steer(input types.AgentInput) error {
+	err := s.TrySteer(input)
+	if !errors.Is(err, engine.ErrSteerInactive) {
+		return err
+	}
+	select {
+	case s.input <- input:
+		return nil
+	case <-s.ctx.Done():
+		return s.ctx.Err()
 	}
 }
 
@@ -277,6 +309,8 @@ func (s *Session) forwardStreamResult(result types.StreamResult, streamed *strin
 		}
 	case "tool_event":
 		s.forwardToolEvent(result.ToolEvent)
+	case "steer":
+		s.emit(&Event{Type: EventTypeSteer, Content: result.Content, Source: EventSourceUser})
 	}
 }
 
