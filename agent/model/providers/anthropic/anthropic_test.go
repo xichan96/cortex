@@ -385,6 +385,50 @@ func TestRequestConversionImagesToolResultsThinkingAndCache(t *testing.T) {
 	}
 }
 
+func TestRequestBodyThinkingOffSendsDisabled(t *testing.T) {
+	provider := New(Config{})
+	temperature := 0.7
+	cases := []struct {
+		name  string
+		model *model.Model
+	}{
+		{name: "builtin reasoning model", model: sonnetModel(t)},
+		{name: "custom gateway model", model: &model.Model{ID: "custom-gateway-model"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := provider.buildRequestBody(&model.Request{
+				Model:       tc.model,
+				Messages:    []model.Message{{Role: model.RoleUser, Content: []model.ContentBlock{{Type: model.ContentText, Text: "hi"}}}},
+				Thinking:    model.ThinkingOff,
+				MaxTokens:   20000,
+				Temperature: &temperature,
+			})
+			if err != nil {
+				t.Fatalf("buildRequestBody: %v", err)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(raw, &body); err != nil {
+				t.Fatalf("decode body: %v", err)
+			}
+			thinking, ok := body["thinking"].(map[string]any)
+			if !ok {
+				t.Fatalf("thinking field missing: %+v", body)
+			}
+			if thinking["type"] != "disabled" {
+				t.Fatalf("thinking type = %v, want disabled", thinking["type"])
+			}
+			if _, ok := thinking["budget_tokens"]; ok {
+				t.Fatalf("disabled thinking must not carry budget_tokens: %+v", thinking)
+			}
+			// Disabled thinking does not require dropping temperature.
+			if body["temperature"] != 0.7 {
+				t.Fatalf("temperature = %v, want 0.7", body["temperature"])
+			}
+		})
+	}
+}
+
 func TestConfigAndRequestHeaders(t *testing.T) {
 	var gotHeader http.Header
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

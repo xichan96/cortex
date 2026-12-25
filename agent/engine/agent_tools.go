@@ -52,13 +52,6 @@ func (ae *AgentEngine) executeToolWithTimeout(ctx context.Context, tool types.To
 // toolCallID. When a pipeline is installed, the call runs through the pipeline
 // stages; otherwise it falls back to the legacy direct execution path.
 func (ae *AgentEngine) executeToolCallWithTimeout(ctx context.Context, tool types.Tool, toolCallID string, args map[string]any, timeout time.Duration) (any, error) {
-	// Create context with timeout if specified
-	var cancel context.CancelFunc
-	if timeout > 0 {
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
-	}
-
 	// Make the model's tool-call id visible to tools that need to correlate
 	// side-channel interactions with the tool part (the question tool emits a
 	// blocking request carrying this id).
@@ -72,6 +65,17 @@ func (ae *AgentEngine) executeToolCallWithTimeout(ctx context.Context, tool type
 	}
 
 	p := ae.ToolPipeline()
+
+	// The pipeline path applies the timeout only to the execute stage via
+	// Call.ExecTimeout. A context deadline here would start ticking while the
+	// authorize stage waits for a human approval prompt, failing the call with
+	// "tool execution timeout" even though the tool never ran. The legacy
+	// direct path keeps the context deadline.
+	if p == nil && timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
 
 	// Use goroutine to allow execution to be interrupted by context
 	type result struct {
@@ -90,7 +94,7 @@ func (ae *AgentEngine) executeToolCallWithTimeout(ctx context.Context, tool type
 		var val any
 		var err error
 		if p != nil {
-			val, err = ae.executeViaPipeline(ctx, p, tool, toolCallID, args)
+			val, err = ae.executeViaPipelineWithTimeout(ctx, p, tool, toolCallID, args, timeout)
 		} else {
 			val, err = tool.Execute(ctx, args)
 		}
@@ -113,15 +117,22 @@ func (ae *AgentEngine) executeToolCallWithTimeout(ctx context.Context, tool type
 // session's nonFatalTool), so the model can recover; only fatal pipeline errors
 // propagate to the caller.
 func (ae *AgentEngine) executeViaPipeline(ctx context.Context, p *pipeline.Pipeline, tool types.Tool, toolCallID string, args map[string]any) (any, error) {
+	return ae.executeViaPipelineWithTimeout(ctx, p, tool, toolCallID, args, 0)
+}
+
+// executeViaPipelineWithTimeout is executeViaPipeline with a per-call
+// execution timeout handed to the pipeline so it bounds only the execute stage.
+func (ae *AgentEngine) executeViaPipelineWithTimeout(ctx context.Context, p *pipeline.Pipeline, tool types.Tool, toolCallID string, args map[string]any, timeout time.Duration) (any, error) {
 	if toolCallID == "" {
 		toolCallID = uuid.NewString()
 	}
 	res, err := p.ExecuteOne(ctx, &pipeline.Call{
-		ID:        toolCallID,
-		Name:      tool.Name(),
-		Args:      args,
-		Tool:      tool,
-		SessionID: ae.SessionID(),
+		ID:          toolCallID,
+		Name:        tool.Name(),
+		Args:        args,
+		Tool:        tool,
+		SessionID:   ae.SessionID(),
+		ExecTimeout: timeout,
 	})
 	if err != nil {
 		return nil, err
@@ -130,6 +141,12 @@ func (ae *AgentEngine) executeViaPipeline(ctx context.Context, p *pipeline.Pipel
 		return nil, fmt.Errorf("tool pipeline returned no result for %s", tool.Name())
 	}
 	if res.IsError {
+		if res.TimedOut {
+			if timeout > 0 {
+				return nil, errors.EC_TOOL_EXECUTION_TIMEOUT.Wrap(fmt.Errorf("tool execution timeout after %v", timeout))
+			}
+			return nil, errors.EC_TOOL_EXECUTION_TIMEOUT.Wrap(fmt.Errorf("tool execution timeout"))
+		}
 		return map[string]any{
 			"ok":    false,
 			"tool":  tool.Name(),

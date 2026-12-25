@@ -336,13 +336,15 @@ func (p *Pipeline) execute(ctx context.Context, c *Call) (*Result, error) {
 	start := time.Now()
 	attempts := p.limits.Retries + 1
 	var lastErr error
+	timedOut := false
 	for attempt := 0; attempt < attempts; attempt++ {
 		if err := ctx.Err(); err != nil {
 			lastErr = err
 			break
 		}
-		execCtx, cancel := p.executionContext(ctx, c.Name)
+		execCtx, cancel := p.executionContext(ctx, c)
 		out, err := p.executor.Execute(execCtx, c)
+		attemptTimedOut := execCtx.Err() == context.DeadlineExceeded
 		cancel()
 		if err == nil {
 			r := normalizeOutput(out)
@@ -355,6 +357,7 @@ func (p *Pipeline) execute(ctx context.Context, c *Call) (*Result, error) {
 			return r, err
 		}
 		lastErr = err
+		timedOut = attemptTimedOut
 		// A cancelled parent means no further attempt can succeed.
 		if ctx.Err() != nil {
 			break
@@ -365,13 +368,18 @@ func (p *Pipeline) execute(ctx context.Context, c *Call) (*Result, error) {
 	}
 	r := ErrorResult(lastErr.Error())
 	r.Duration = time.Since(start)
+	r.TimedOut = timedOut
 	return r, nil
 }
 
-func (p *Pipeline) executionContext(ctx context.Context, toolName string) (context.Context, context.CancelFunc) {
+func (p *Pipeline) executionContext(ctx context.Context, c *Call) (context.Context, context.CancelFunc) {
 	timeout := p.limits.DefaultTimeout
-	if t, ok := p.limits.PerToolTimeout[toolName]; ok {
-		timeout = t
+	if c != nil {
+		if c.ExecTimeout > 0 {
+			timeout = c.ExecTimeout
+		} else if t, ok := p.limits.PerToolTimeout[c.Name]; ok {
+			timeout = t
+		}
 	}
 	if timeout > 0 {
 		return context.WithTimeout(ctx, timeout)

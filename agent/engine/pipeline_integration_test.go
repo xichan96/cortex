@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/xichan96/cortex/agent/pipeline"
 	"github.com/xichan96/cortex/agent/types"
+	corterrors "github.com/xichan96/cortex/pkg/errors"
 )
 
 type pipelineFakeTool struct {
@@ -129,6 +131,60 @@ func TestExecuteToolCallWithTimeout_PipelineFatalPropagates(t *testing.T) {
 	}
 	if !types.IsFatalToolError(err) {
 		t.Fatalf("err = %v, want FatalToolErrorKind", err)
+	}
+}
+
+func TestExecuteToolCallWithTimeout_PipelineApprovalWaitExcludedFromToolTimeout(t *testing.T) {
+	tool := &pipelineFakeTool{
+		name: "edit",
+		exec: func(context.Context, map[string]interface{}) (interface{}, error) {
+			return "edited", nil
+		},
+	}
+	auth := pipeline.AuthorizerFunc(func(ctx context.Context, _ *pipeline.Call) (pipeline.Decision, error) {
+		select {
+		case <-time.After(80 * time.Millisecond):
+			return pipeline.Continue(), nil
+		case <-ctx.Done():
+			return pipeline.Decision{}, ctx.Err()
+		}
+	})
+	p := pipeline.New(pipeline.Config{Authorizer: auth})
+	ae := newTestEngineWith(t, nil, Options{ToolPipeline: p})
+
+	got, err := ae.executeToolCallWithTimeout(context.Background(), tool, "call-approval", map[string]interface{}{}, 30*time.Millisecond)
+	if err != nil {
+		t.Fatalf("approval wait must not consume the tool timeout: %v", err)
+	}
+	if got != "edited" {
+		t.Fatalf("result = %v, want edited", got)
+	}
+	if tool.calls.Load() != 1 {
+		t.Fatalf("tool calls = %d, want 1", tool.calls.Load())
+	}
+}
+
+func TestExecuteToolCallWithTimeout_PipelineTimeoutStillEnforced(t *testing.T) {
+	tool := &pipelineFakeTool{
+		name: "slow",
+		exec: func(ctx context.Context, _ map[string]interface{}) (interface{}, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	}
+	p := pipeline.New(pipeline.Config{Authorizer: pipeline.AllowAllAuthorizer{}})
+	ae := newTestEngineWith(t, nil, Options{ToolPipeline: p})
+
+	start := time.Now()
+	got, err := ae.executeToolCallWithTimeout(context.Background(), tool, "call-slow", map[string]interface{}{}, 30*time.Millisecond)
+	if err == nil {
+		t.Fatalf("expected tool timeout error, got %v", got)
+	}
+	if !errors.Is(err, corterrors.EC_TOOL_EXECUTION_TIMEOUT) {
+		t.Fatalf("err = %v, want EC_TOOL_EXECUTION_TIMEOUT", err)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatalf("timeout took too long: %v", time.Since(start))
 	}
 }
 

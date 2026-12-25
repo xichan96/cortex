@@ -21,8 +21,8 @@ type wireRequest struct {
 }
 
 type wireThinking struct {
-	Type         string `json:"type"` // "enabled"
-	BudgetTokens int    `json:"budget_tokens"`
+	Type         string `json:"type"` // "enabled" or "disabled"
+	BudgetTokens int    `json:"budget_tokens,omitempty"`
 }
 
 type wireMessage struct {
@@ -140,7 +140,12 @@ func (p *Provider) buildRequestBody(req *model.Request) ([]byte, error) {
 		Temperature: req.Temperature,
 	}
 
-	if budget := thinkingBudget(req.Thinking); budget > 0 && req.Model.Reasoning {
+	if req.Thinking == model.ThinkingOff {
+		// Send an explicit "disabled" instead of omitting the field: gateways
+		// fronting reasoning models may default to (very long) hidden thinking
+		// when thinking is absent, so "off" must say so on the wire.
+		body.Thinking = &wireThinking{Type: "disabled"}
+	} else if budget := thinkingBudget(req.Thinking); budget > 0 && req.Model.Reasoning {
 		// Anthropic requires budget_tokens < max_tokens and at least 1024.
 		// Reserve answer room (pi-style MIN_ANSWER_TOKENS): an uncapped
 		// thinking budget can consume the whole response and leave no text.

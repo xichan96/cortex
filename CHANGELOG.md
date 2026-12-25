@@ -14,6 +14,20 @@ See [VERSIONING.md](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.75.10] - 2026-12-25
+
+### Fixed
+
+- Anthropic provider: `thinking_level` `off` now sends
+  `thinking: {"type":"disabled"}` on the wire instead of omitting the field,
+  so gateways that default to hidden reasoning can actually turn it off.
+  `wireThinking.budget_tokens` is omitted when disabled.
+- Tool pipeline/engine: tool execution timeouts now bound only the execute
+  stage (`pipeline.Call.ExecTimeout`, `pipeline.Result.TimedOut`). Waiting for
+  a human approval decision in the authorize stage no longer consumes the tool
+  timeout, so slow approvals (for example `Edit` with its 15s limit) no longer
+  fail with `tool execution timeout`.
+
 ## [1.75.9] - 2026-12-25
 
 ### Added

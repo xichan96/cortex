@@ -41,6 +41,11 @@ type Call struct {
 	// Internal marks engine-internal calls (nested or script driven). Hidden
 	// tools may only be resolved by internal calls.
 	Internal bool
+	// ExecTimeout, when positive, overrides Limits.PerToolTimeout/DefaultTimeout
+	// for this call's execution attempts. It bounds only the execute stage, so
+	// prepare/authorize time (e.g. waiting for user approval) does not consume
+	// the tool's execution budget.
+	ExecTimeout time.Duration
 }
 
 // Result is the outcome of a tool call.
@@ -55,6 +60,8 @@ type Result struct {
 	Usage *types.Usage
 	// IsError marks a recoverable tool error.
 	IsError bool
+	// TimedOut reports that the execute-stage timeout fired.
+	TimedOut bool
 	// Terminate asks the engine to stop the current loop.
 	Terminate bool
 	// Duration is the wall time spent executing.

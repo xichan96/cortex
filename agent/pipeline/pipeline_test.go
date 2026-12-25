@@ -241,6 +241,52 @@ func TestPerToolTimeout(t *testing.T) {
 	}
 }
 
+func TestCallExecTimeoutStartsAfterAuthorization(t *testing.T) {
+	tool := newTool("edit", func(context.Context, map[string]interface{}) (interface{}, error) {
+		return "ok", nil
+	})
+	p := newTestPipeline(t, Config{
+		Authorizer: AuthorizerFunc(func(ctx context.Context, _ *Call) (Decision, error) {
+			select {
+			case <-time.After(60 * time.Millisecond):
+				return Continue(), nil
+			case <-ctx.Done():
+				return Decision{}, ctx.Err()
+			}
+		}),
+	})
+	c := testCall("c1", "edit", tool, nil)
+	c.ExecTimeout = 20 * time.Millisecond
+	r, err := p.ExecuteOne(context.Background(), c)
+	if err != nil {
+		t.Fatalf("unexpected fatal: %v", err)
+	}
+	if r.IsError || r.TimedOut || r.Text() != "ok" {
+		t.Fatalf("approval wait consumed the execution timeout: text=%q timedOut=%v", r.Text(), r.TimedOut)
+	}
+}
+
+func TestCallExecTimeoutBoundsExecution(t *testing.T) {
+	tool := newTool("slow", func(ctx context.Context, _ map[string]interface{}) (interface{}, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	p := newTestPipeline(t, Config{})
+	c := testCall("c1", "slow", tool, nil)
+	c.ExecTimeout = 20 * time.Millisecond
+	start := time.Now()
+	r, err := p.ExecuteOne(context.Background(), c)
+	if err != nil {
+		t.Fatalf("timeout must be a result: %v", err)
+	}
+	if !r.IsError || !r.TimedOut || !strings.Contains(r.Text(), "deadline exceeded") {
+		t.Fatalf("text=%q timedOut=%v, want deadline exceeded timeout", r.Text(), r.TimedOut)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatalf("timeout took too long: %v", time.Since(start))
+	}
+}
+
 // --- resolve / prepare / validate / hooks ---
 
 func TestUnknownToolBecomesResult(t *testing.T) {
