@@ -326,6 +326,25 @@ func (s *Session) CompactWithInstructions(ctx context.Context, instructions stri
 	return agent.CompactMemory(ctx)
 }
 
+// Summary returns the compaction summary currently in effect ("" when none).
+func (s *Session) Summary(ctx context.Context) (string, error) {
+	agent := s.GetAgent()
+	if agent == nil {
+		return "", errors.New("session: agent is not available")
+	}
+	return agent.Summary(ctx)
+}
+
+// ClearSummary drops the compaction summary while keeping the stored messages,
+// so a polluted or stale summary stops being injected on later turns.
+func (s *Session) ClearSummary(ctx context.Context) error {
+	agent := s.GetAgent()
+	if agent == nil {
+		return errors.New("session: agent is not available")
+	}
+	return agent.ClearSummary(ctx)
+}
+
 // ExecuteResponse is the aggregated result of a one-shot Execute call.
 type ExecuteResponse struct {
 	SessionID string

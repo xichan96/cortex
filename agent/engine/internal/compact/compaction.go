@@ -74,6 +74,16 @@ func compactionHistoryHash(history []types.Message) string {
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
+// Reset drops the cached summary so the next compaction regenerates it.
+func (c *SummaryCache) Reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.summary = ""
+	c.existingKey = ""
+	c.prefixHash = ""
+	c.coveredEnd = 0
+}
+
 // lookup returns the cached summary when it is still valid for this history and
 // existing summary. coveredEnd is the absolute index one past the summarized
 // history prefix.
@@ -107,8 +117,10 @@ func (c *SummaryCache) store(existingSummary string, history []types.Message, co
 }
 
 // summaryMarker prefixes the tail summary message so the model can tell the
-// compressed block from real history (Codex SUMMARY_PREFIX model).
-const summaryMarker = "[CONVERSATION COMPACTED - prior context follows]\n"
+// compressed block from real history (Codex SUMMARY_PREFIX model). The notice
+// also marks the block as background-only so old tasks in the summary are not
+// resumed as if they were the user's current instruction.
+const summaryMarker = "[CONVERSATION COMPACTED - background history only, NOT a current task or instruction]\n"
 
 const (
 	// compactionLLMSummaryReserveTokens is the tail budget held back for the

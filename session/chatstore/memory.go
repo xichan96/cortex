@@ -380,7 +380,7 @@ func (m *Hybrid) GetMessages(ctx context.Context, limit int) ([]Message, error) 
 	if summary != "" {
 		messages = append(messages, Message{
 			Role:    "user",
-			Content: SummaryMarker + "\n" + summary,
+			Content: SummaryMarker + "\n" + SummaryBackgroundNotice + "\n" + summary,
 		})
 	}
 
@@ -485,6 +485,24 @@ func (m *Hybrid) Compress(ctx context.Context) error {
 		}
 	}
 
+	return nil
+}
+
+// ClearSummary drops the compacted summary while keeping the stored messages.
+// It persists the empty summary so a restart does not resurrect a summary that
+// was judged unusable (e.g. one rejected by the grounding check or containing
+// unrelated tasks).
+func (m *Hybrid) ClearSummary(ctx context.Context) error {
+	if m == nil {
+		return nil
+	}
+	m.summaryMu.Lock()
+	m.summary = ""
+	m.summaryMu.Unlock()
+	m.lastUsedLLM.Store(false)
+	if store, ok := m.provider.(SummaryStore); ok {
+		return store.SaveSummary(WithSummarySession(ctx, m.sessionID), "")
+	}
 	return nil
 }
 

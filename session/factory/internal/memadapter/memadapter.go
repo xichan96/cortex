@@ -185,6 +185,20 @@ func (m *Adapter) CompactSummary(ctx context.Context) (string, error) {
 	return m.provider.GetSummary(ctx)
 }
 
+// ClearSummary drops the compaction summary while keeping stored messages.
+// The transcript source-of-truth path has no summary channel, so it is a no-op.
+func (m *Adapter) ClearSummary(ctx context.Context) error {
+	if m.direct != nil {
+		return nil
+	}
+	if c, ok := m.provider.(interface {
+		ClearSummary(context.Context) error
+	}); ok {
+		return c.ClearSummary(ctx)
+	}
+	return nil
+}
+
 // LastCompactUsedLLM forwards Hybrid's "LLM vs deterministic fallback" report.
 // Non-Hybrid providers and the transcript backend cannot report it, so it stays
 // false there.

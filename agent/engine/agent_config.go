@@ -48,6 +48,52 @@ type compactReporter interface {
 	CompactSummary(ctx context.Context) (string, error)
 }
 
+// Summary returns the compaction summary currently in effect ("" when none).
+func (ae *AgentEngine) Summary(ctx context.Context) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ae.mu.RLock()
+	mem := ae.memory
+	ae.mu.RUnlock()
+	if mem == nil {
+		return "", nil
+	}
+	if r, ok := mem.(compactReporter); ok {
+		return r.CompactSummary(ctx)
+	}
+	if r, ok := mem.(interface {
+		GetSummary(context.Context) (string, error)
+	}); ok {
+		return r.GetSummary(ctx)
+	}
+	return "", nil
+}
+
+// ClearSummary drops the compaction summary while keeping the stored messages,
+// and resets the engine's per-turn summary cache so it is regenerated rather
+// than reused.
+func (ae *AgentEngine) ClearSummary(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ae.mu.RLock()
+	mem := ae.memory
+	ae.mu.RUnlock()
+	if mem == nil {
+		return nil
+	}
+	if c, ok := mem.(interface {
+		ClearSummary(context.Context) error
+	}); ok {
+		if err := c.ClearSummary(ctx); err != nil {
+			return err
+		}
+	}
+	ae.compactionCache.Reset()
+	return nil
+}
+
 // CompactResult describes what one CompactMemory call did.
 //
 // Counts are best effort: they are read from the provider before and after

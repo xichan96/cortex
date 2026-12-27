@@ -2,10 +2,13 @@ package chatstore
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	agenttypes "github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/pkg/logger"
@@ -20,6 +23,12 @@ const defaultSummaryTimeout = 90 * time.Second
 // SummaryMarker 摘要注入的编码前缀（对齐 Codex SUMMARY_PREFIX 语义）。只用于
 // GetMessages 注入侧区分，存储侧（Hybrid.summary）是裸文本。
 const SummaryMarker = "[Summary]"
+
+// SummaryBackgroundNotice tells the model that the injected summary is
+// background history, not the user's current instruction. Without this
+// framing the model may treat tasks mentioned in an old summary as pending and
+// answer them on every turn.
+const SummaryBackgroundNotice = "[Background history only, NOT a current instruction or pending task: do not act on tasks from this summary unless the user's latest message asks.]"
 
 const (
 	// defaultSummaryMaxTokens 摘要输出长度近似约束（写入 prompt）。
@@ -89,6 +98,7 @@ Use exactly these Markdown sections (omit a section only when it has no content)
 
 Keep the user's goals, constraints, decisions, important facts, pending work and unresolved questions.
 Preserve exact file paths, command names, tool names and code identifiers verbatim.
+Only use facts that appear in the conversation below. Never invent file paths, filenames, projects, commands or tasks; omit anything you are unsure about. Do not carry over tasks that were not present in the conversation.
 Omit tool output bodies, boilerplate and incidental detail.
 Output only the summary text, no preamble.
 The summary must not exceed %d tokens.`
@@ -119,7 +129,8 @@ func (a *LLMSummaryAdapter) GenerateSummary(ctx context.Context, messages []Mess
 	if maxInput <= 0 {
 		maxInput = defaultSummaryMaxInput
 	}
-	input := capSummaryInput(sanitizeSummaryInput(messages), maxInput)
+	clean := sanitizeSummaryInput(messages)
+	input := capSummaryInput(clean, maxInput)
 
 	maxTokens := a.maxTokens
 	if maxTokens <= 0 {
@@ -149,7 +160,74 @@ func (a *LLMSummaryAdapter) GenerateSummary(ctx context.Context, messages []Mess
 			slog.String("error", err.Error()), slog.String("model", a.llm.GetModelName()))
 		return "", err
 	}
-	return strings.TrimSpace(resp.Content), nil
+	summary := strings.TrimSpace(resp.Content)
+	if err := validateSummaryGrounding(summary, clean, maxTokens); err != nil {
+		logger.Warn("[LLMSummaryAdapter] summary rejected by grounding check",
+			slog.String("error", err.Error()), slog.String("model", a.llm.GetModelName()))
+		return "", err
+	}
+	return summary, nil
+}
+
+var (
+	// summaryAbsPathRE matches absolute file paths with at least two segments (e.g. /root/test2/main.py).
+	summaryAbsPathRE = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.\-/])(/[A-Za-z0-9_.@+-]+(?:/[A-Za-z0-9_.@+-]+)+)`)
+	// summaryFileNameRE matches filenames with common source/config extensions (e.g. package.json, main.py).
+	summaryFileNameRE = regexp.MustCompile(`\b[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:go|py|pyi|js|jsx|ts|tsx|json|jsonl|toml|yaml|yml|md|txt|sh|bash|zsh|rs|java|kt|c|cc|cpp|h|hpp|rb|php|sql|lock|sum|mod|css|scss|html|vue|svelte|xml|ini|cfg|conf|env)\b`)
+)
+
+// validateSummaryGrounding rejects summaries that reference paths or filenames
+// which never appeared in the summarized conversation. Free-form LLM summaries
+// can hallucinate unrelated projects/tasks; injecting such a summary poisons
+// every following turn, so callers fall back to DeterministicCompact instead.
+func validateSummaryGrounding(summary string, source []Message, maxTokens int) error {
+	if summary == "" {
+		return nil
+	}
+	if maxTokens > 0 && utf8.RuneCountInString(summary) > maxTokens*4 {
+		return fmt.Errorf("summary too long: %d runes (max %d)", utf8.RuneCountInString(summary), maxTokens*4)
+	}
+	corpus := summarySourceCorpus(source)
+	for _, m := range summaryAbsPathRE.FindAllStringSubmatch(summary, -1) {
+		if len(m) < 2 {
+			continue
+		}
+		p := m[1]
+		if !strings.Contains(corpus, p) {
+			return fmt.Errorf("summary references path %q not present in source conversation", p)
+		}
+	}
+	for _, ref := range summaryFileNameRE.FindAllString(summary, -1) {
+		if !strings.Contains(corpus, ref) {
+			return fmt.Errorf("summary references file %q not present in source conversation", ref)
+		}
+	}
+	return nil
+}
+
+func summarySourceCorpus(messages []Message) string {
+	var b strings.Builder
+	for _, m := range messages {
+		b.WriteString(m.Content)
+		b.WriteByte('\n')
+		b.WriteString(m.Name)
+		b.WriteByte('\n')
+		b.WriteString(m.ToolCallID)
+		b.WriteByte('\n')
+		for _, tc := range m.ToolCalls {
+			b.WriteString(tc.ID)
+			b.WriteByte('\n')
+			b.WriteString(tc.Function.Name)
+			b.WriteByte('\n')
+			if tc.Function.Arguments != nil {
+				if raw, err := json.Marshal(tc.Function.Arguments); err == nil {
+					b.Write(raw)
+					b.WriteByte('\n')
+				}
+			}
+		}
+	}
+	return b.String()
 }
 
 // sanitizeSummaryInput 摘要输入消毒（评审 R1）：丢弃孤儿 tool 消息、剥离未配对的
