@@ -149,16 +149,25 @@ func TestLoopDetectScopesBySession(t *testing.T) {
 func TestLoopDetectCommandNormalization(t *testing.T) {
 	t.Parallel()
 
-	// Command tools are keyed by tool name plus the first two words, so
-	// different trailing arguments count as the same action.
+	// Command tools are keyed by the full command text: two commands that only
+	// share a prefix are different actions, so they must not trip the guard.
 	cfg := &LoopDetectConfig{Enabled: true, MaxRepeats: 2, WarningRepeats: 1}
 	d := NewLoopDetector(cfg)
 	d.Record("s", testLoopAction("Bash", `{"command":"ls -la /tmp/a"}`))
 	d.Record("s", testLoopAction("Bash", `{"command":"ls -la /var/b"}`))
 
 	res := d.Detect(context.Background(), "s", testLoopAction("Bash", `{"command":"ls -la /etc"}`))
+	if res.IsLoop {
+		t.Fatalf("Detect() = %+v, want no loop for a different command", res)
+	}
+
+	// Whitespace differences inside the same command are still one action.
+	d2 := NewLoopDetector(cfg)
+	d2.Record("s", testLoopAction("Bash", `{"command":"ls  -la   /tmp"}`))
+	d2.Record("s", testLoopAction("Bash", `{"command":"ls -la /tmp"}`))
+	res = d2.Detect(context.Background(), "s", testLoopAction("Bash", `{"command":"ls -la /tmp"}`))
 	if !res.IsLoop {
-		t.Fatalf("Detect() = %+v, want loop for same command prefix", res)
+		t.Fatalf("Detect() = %+v, want loop for the same command with different spacing", res)
 	}
 	if res.Suggestion == "" {
 		t.Fatal("Suggestion is empty for a command loop")
@@ -380,4 +389,53 @@ func TestLoopDetectConcurrent(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestLoopDetectAlternatingCycle(t *testing.T) {
+	t.Parallel()
+
+	// A-B-A-B-A-B never repeats one key enough to trip the per-key threshold,
+	// so the cycle detector must catch it on its own.
+	cfg := &LoopDetectConfig{Enabled: true, MaxRepeats: 5, WarningRepeats: 3}
+	d := NewLoopDetector(cfg)
+	a := testLoopAction("Bash", `{"command":"go test ./..."}`)
+	b := testLoopAction("Bash", `{"command":"git diff --stat"}`)
+	// LoopDetectCycleRepeats-1 full pairs, then the action that completes the
+	// last repeat of the cycle.
+	for i := 0; i < LoopDetectCycleRepeats-1; i++ {
+		d.Record("s", a)
+		d.Record("s", b)
+	}
+	d.Record("s", a)
+	d.Record("s", b)
+
+	res := d.Detect(context.Background(), "s", a)
+	if !res.IsLoop {
+		t.Fatalf("Detect() = %+v, want loop for an alternating cycle", res)
+	}
+	if res.Level != "critical" {
+		t.Fatalf("Level = %q, want critical", res.Level)
+	}
+	if res.Suggestion == "" {
+		t.Fatal("Suggestion is empty for a cycle loop")
+	}
+}
+
+func TestLoopDetectDistinctCycleDoesNotTrigger(t *testing.T) {
+	t.Parallel()
+
+	cfg := &LoopDetectConfig{Enabled: true, MaxRepeats: 5, WarningRepeats: 3}
+	d := NewLoopDetector(cfg)
+	actions := []LoopDetectAction{
+		testLoopAction("Bash", `{"command":"go build ./..."}`),
+		testLoopAction("Read", `{"path":"a.go"}`),
+		testLoopAction("Bash", `{"command":"go vet ./..."}`),
+		testLoopAction("Read", `{"path":"b.go"}`),
+	}
+	for _, a := range actions {
+		d.Record("s", a)
+	}
+	if res := d.Detect(context.Background(), "s", actions[0]); res.IsLoop {
+		t.Fatalf("Detect() = %+v, want no loop for distinct actions", res)
+	}
 }

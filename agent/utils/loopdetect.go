@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,13 @@ const (
 	LoopDetectMaxRepeats     = 5
 	LoopDetectWarningRepeats = 3
 	LoopDetectExactMatchSize = 5
+	// LoopDetectMaxPeriod caps the cycle length looked for: a 2-call A/B
+	// alternating loop is the most common pattern.
+	LoopDetectMaxPeriod = 4
+	// LoopDetectCycleRepeats is how many full identical cycles in a row trip
+	// the guard. Combined with the smallest period it stops an A/B loop after
+	// 6 calls instead of waiting for 5 identical single calls.
+	LoopDetectCycleRepeats = 3
 )
 
 type LoopDetectAction struct {
@@ -45,6 +53,9 @@ type LoopDetectConfig struct {
 	SimilarityThreshold float64
 	TrackResults        bool
 	InputMaxRepeats     int
+	// MaxPeriod caps the cycle length checked by cycle detection. Zero uses
+	// LoopDetectMaxPeriod.
+	MaxPeriod int
 }
 
 func DefaultLoopDetectConfig() *LoopDetectConfig {
@@ -55,6 +66,7 @@ func DefaultLoopDetectConfig() *LoopDetectConfig {
 		SimilarityThreshold: 0.8,
 		TrackResults:        true,
 		InputMaxRepeats:     10,
+		MaxPeriod:           LoopDetectMaxPeriod,
 	}
 }
 
@@ -189,6 +201,24 @@ func (d *loopDetector) Detect(ctx context.Context, sessionID string, action Loop
 		warningRepeats = LoopDetectWarningRepeats
 	}
 
+	// A short cycle (A-B-A-B) never produces a high single-key count inside
+	// the window, so check the tail for a repeated sequence as well. This is
+	// what catches a model alternating two edits forever, and it is checked
+	// before the per-key thresholds because those are tuned for one repeated
+	// action and would fire far too early on a 2-call cycle.
+	withCurrent := make([]toolCallRecord, 0, len(recentRecords)+1)
+	withCurrent = append(withCurrent, recentRecords...)
+	withCurrent = append(withCurrent, toolCallRecord{Action: action})
+	if period, total, ok := loopDetectCycle(withCurrent, d.config); ok {
+		return &LoopDetectResult{
+			IsLoop:     true,
+			Count:      total,
+			Similarity: float64(total) / float64(windowSize),
+			Suggestion: loopDetectCycleSuggestion(period),
+			Level:      "critical",
+		}
+	}
+
 	if maxCount >= maxRepeats {
 		suggestion := loopDetectSuggestion(maxKey)
 		return &LoopDetectResult{
@@ -272,16 +302,94 @@ func (d *loopDetector) GetStats(sessionID string) LoopDetectStats {
 	}
 }
 
+// loopDetectCommandKey keys a command tool by its full text, not by a prefix:
+// different directories or trailing arguments are different actions, and
+// collapsing them stopped a healthy agent after a few steps.
 func loopDetectCommandKey(toolName, cmd string) string {
 	cmd = strings.TrimSpace(cmd)
 	if cmd == "" {
 		return ""
 	}
-	parts := strings.Fields(cmd)
-	if len(parts) >= 2 {
-		return toolName + ":" + parts[0] + " " + parts[1]
-	}
+	// Collapse runs of whitespace so formatting differences do not count as a
+	// new action, while keeping every word of the command.
+	cmd = strings.Join(strings.Fields(cmd), " ")
 	return toolName + ":" + cmd
+}
+
+// loopDetectCycle reports whether the tail of records is a short sequence
+// repeated in a row, and returns the period and the number of actions the
+// repeated sequence covers. A period of 1 is a plain repeated action and is
+// left to the per-key counting above, so only periods >= 2 are reported here.
+func loopDetectCycle(records []toolCallRecord, cfg *LoopDetectConfig) (period, total int, ok bool) {
+	periodMax := cfg.MaxPeriod
+	if periodMax <= 0 {
+		periodMax = LoopDetectMaxPeriod
+	}
+	keys := make([]string, len(records))
+	for i, r := range records {
+		keys[i] = loopDetectKey(r.Action.Type, r.Action.Content)
+	}
+	n := len(keys)
+	for p := 2; p <= periodMax; p++ {
+		if n < p*LoopDetectCycleRepeats {
+			continue
+		}
+		// A cycle whose period is itself a multiple of a smaller one is the
+		// same loop seen at a coarser granularity; the smaller period wins.
+		repeated := true
+		for i := n - p*LoopDetectCycleRepeats + p; i < n; i++ {
+			if keys[i] != keys[i-p] {
+				repeated = false
+				break
+			}
+		}
+		if repeated && loopDetectHasDistinctKeys(keys, p) && !loopDetectIsMultipleCycle(keys, p) {
+			return p, p * LoopDetectCycleRepeats, true
+		}
+	}
+	return 0, 0, false
+}
+
+// loopDetectHasDistinctKeys reports whether the last p keys contain more than
+// one distinct action. A unit of one repeated key is a plain repeat, which the
+// per-key counters already handle with their own thresholds.
+func loopDetectHasDistinctKeys(keys []string, p int) bool {
+	if p <= 1 || len(keys) < p {
+		return false
+	}
+	first := keys[len(keys)-p]
+	for _, k := range keys[len(keys)-p+1:] {
+		if k != first {
+			return true
+		}
+	}
+	return false
+}
+
+// loopDetectIsMultipleCycle reports whether the tail already repeats with a
+// smaller period that divides p, so the caller does not report the same loop
+// twice at a coarser granularity.
+func loopDetectIsMultipleCycle(keys []string, p int) bool {
+	for d := 2; d < p; d++ {
+		if p%d != 0 {
+			continue
+		}
+		ok := true
+		for i := len(keys) - d; i < len(keys); i++ {
+			if keys[i] != keys[i-d] {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
+func loopDetectCycleSuggestion(period int) string {
+	return fmt.Sprintf("Detected a %d-call tool sequence repeating %d times in a row. The agent may be stuck in a loop.", period, LoopDetectCycleRepeats)
 }
 
 func loopDetectKey(toolName, input string) string {
