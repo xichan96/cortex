@@ -113,7 +113,7 @@ func executeEdgeRead(ctx context.Context, args map[string]any, backend execution
 	if more {
 		// 远端只返回了上限内的字节；绝不能把截断内容当成全文交给 Read。
 		// 这里不引用 Stat 大小：更常见的原因是设备侧 read_max_bytes 比
-		// Dojo 申请的上限更低，报实际大小会误导。
+		// 宿主申请的上限更低，报实际大小会误导。
 		return nil, fileExceedsReadLimitError(path)
 	}
 
@@ -246,7 +246,7 @@ func fileTooLargeError(path string, size, limit int64) error {
 }
 
 // fileExceedsReadLimitError is used when the device returned a capped chunk
-// (EOF=false). The device may enforce its own read_max_bytes below the Dojo
+// (EOF=false). The device may enforce its own read_max_bytes below the host
 // request, so no specific number is quoted: a larger number would be wrong
 // for exactly the deployments where this error matters most.
 func fileExceedsReadLimitError(path string) error {

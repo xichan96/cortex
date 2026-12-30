@@ -1,10 +1,10 @@
-// Package sessionproto defines the transport-neutral Dojo-compatible session
-// protocol: envelopes, messages, protocol events, approval/question payloads and
-// the persistent sequence contract.
+// Package sessionproto defines the transport-neutral session protocol:
+// envelopes, messages, protocol events, approval/question payloads and the
+// persistent sequence contract.
 //
-// The wire shape is copied verbatim from Dojo's agent protocol
-// (docs/design/agent-protocol.md and the frontend codec). Hosts may alias these
-// types instead of maintaining a second definition.
+// The wire shape is specified by docs/design/agent-protocol.md and mirrored by
+// the frontend codec. Hosts may alias these types instead of maintaining a
+// second definition.
 package sessionproto
 
 import (
@@ -174,7 +174,7 @@ type ApprovalRespondData struct {
 // ---------- 交互式提问（question.request / question.respond） ----------
 //
 // 形状按未来的 `questions[]` 结构化事件设计：当前 cortex 的 question 工具
-// 只有单个字符串（SentinelQuestionResult.Question），Dojo 在这里合成
+// 只有单个字符串（SentinelQuestionResult.Question），宿主在这里合成
 // 单题（id="question"、无选项、单选自由文本）。cortex 升级为结构化
 // 事件后，只有 events.go 的映射与 AnswerQuestion 调用需要改，协议与 UI 不动。
 

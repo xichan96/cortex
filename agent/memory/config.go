@@ -2,8 +2,8 @@ package memory
 
 import "time"
 
-// Defaults for RecallConfig. They mirror the budgets used by Dojo's recall
-// algorithm so hosts can adopt the engine without re-tuning behaviour.
+// Defaults for RecallConfig. They are tuned so hosts can adopt the engine
+// without re-tuning behaviour.
 const (
 	// DefaultLimit is the maximum number of user items injected per turn.
 	DefaultLimit = 5

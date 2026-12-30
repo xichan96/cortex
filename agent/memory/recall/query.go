@@ -79,7 +79,7 @@ func addLatinQueryTerms(query string, add func(string)) {
 		if b.Len() == 0 {
 			return
 		}
-		// Keep -, _, . inside words (dojo-db-backup / v1.21.0) but trim
+		// Keep -, _, . inside words (my-service-backup / v1.21.0) but trim
 		// sentence punctuation so "deploy." is not searched verbatim.
 		word := strings.Trim(b.String(), "-_.")
 		b.Reset()

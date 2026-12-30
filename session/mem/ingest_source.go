@@ -15,8 +15,8 @@ type IngestRow struct {
 	Content string
 }
 
-// IngestSource 是后台 ingest 的数据源。宿主自己存会话历史（例如 Dojo 存
-// MySQL、cortex 默认存 SQLite）时实现它，替掉默认的 chatstore 扫描。
+// IngestSource 是后台 ingest 的数据源。宿主自己存会话历史（例如存 MySQL、
+// cortex 默认存 SQLite）时实现它，替掉默认的 chatstore 扫描。
 //
 // 约定：
 //   - Sessions 返回需要检查的会话 ID；Batch 只返回 seq > afterSeq 的最新

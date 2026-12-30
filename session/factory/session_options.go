@@ -110,7 +110,7 @@ func (f *sessionFactory) newSessionEvaluator(policy *SessionToolPolicy) *permiss
 }
 
 // SessionSystemPromptProvider resolves a per-session base system prompt. It is
-// the single-factory replacement for giving every role (for example Dojo's
+// the single-factory replacement for giving every role (for example a host's
 // user/task/admin configurations) its own Config.SystemPrompt.
 //
 // The provider is resolved once per CreateSession call, before the factory lock

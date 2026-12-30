@@ -80,7 +80,7 @@ func (f *sessionFactory) renderSkillCatalogForSession(sessionID string) (string,
 // It is the factory-wide, unfiltered view: WithSessionSkillFilter narrows the
 // model catalog and the "skill" tool per session but cannot narrow this
 // pointer. Hosts that need per-session visibility must apply their own filter
-// to the returned entries (Dojo's UI already filters by role).
+// to the returned entries (the host UI already filters by role).
 func (f *sessionFactory) SkillIndex() *agentskills.Index {
 	return f.skillIndex
 }

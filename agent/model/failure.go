@@ -14,9 +14,9 @@ import (
 // target router can add its own fallback (for example: try another credential
 // first, then another target).
 //
-// The taxonomy follows the LLM gateway design used by Dojo
-// (docs/design/llm-gateway.md §5.4); it is deliberately wire-level, so callers
-// do not need to parse provider-specific error bodies themselves.
+// The taxonomy is deliberately wire-level (see docs/design/llm-gateway.md
+// §5.4), so callers do not need to parse provider-specific error bodies
+// themselves.
 type FailureClass string
 
 const (

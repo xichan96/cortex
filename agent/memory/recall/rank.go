@@ -13,7 +13,7 @@ import (
 // Rerank weights for candidates from the multi-term path.
 //
 // Term coverage is the primary signal. CJK bigrams outrank latin words
-// because latin entity words (dojo, token) appear in many unrelated items,
+// because latin entity words (token, deploy) appear in many unrelated items,
 // while a bigram like "部署" is more discriminative. The whole value
 // containing the query is a strong signal; Key/Tags matches add a little;
 // priority and recency only break near-ties.

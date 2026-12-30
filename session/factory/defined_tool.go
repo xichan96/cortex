@@ -265,7 +265,7 @@ type ApprovalStore struct {
 	sender  ApprovalSender
 	timeout time.Duration
 	// emitters 按 sessionID 暴露审批请求事件的能力（由 factory 注入）。
-	// 有了它，消费方（Dojo 的 WS 层）才能在**等待期间**看到请求；
+	// 有了它，消费方（宿主的 WS 层）才能在**等待期间**看到请求；
 	// 只有 SendToolApprovalRequest 回调的话，请求是发给了「某个 sender」，
 	// 而上层协议层无从得知。
 	emitters map[string]func(requestID, toolName, arguments string)

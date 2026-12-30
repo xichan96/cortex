@@ -2,8 +2,8 @@
 // by the question tool, the agent engine and the session layer.
 //
 // It is deliberately a leaf package (stdlib only) so that all three layers can
-// depend on it without import cycles. The wire format matches the Dojo /
-// Claude Code / Codex convention: questions carry a stable snake_case id, a
+// depend on it without import cycles. The wire format follows the convention
+// shared by interactive agent UIs: questions carry a stable snake_case id, a
 // short header, the question text, 2-4 options and multi-select / secret
 // flags. Free-text answers are conventionally prefixed with "user_note:".
 package question

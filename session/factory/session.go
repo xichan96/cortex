@@ -699,7 +699,7 @@ func (f *sessionFactory) registerSession(sess *session.Session, sessionID string
 
 	// 审批请求要能传到上层：注册「本会话的审批请求」发射器。
 	// 没有它，ApprovalStore 只会把请求交给 sender 回调（自动策略立刻答复），
-	// 而上层协议层（Dojo 的 WS）无从得知——用户永远看不到审批卡。
+	// 而上层协议层（宿主的 WS）无从得知——用户永远看不到审批卡。
 	f.approvalStore.SetSessionEmitter(sessionID, func(requestID, toolName, arguments string) {
 		sess.EmitApprovalRequest(requestID, toolName, arguments)
 	})

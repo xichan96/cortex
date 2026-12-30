@@ -70,7 +70,7 @@ func IsFileToolName(name string) bool {
 	}
 }
 
-// backendExecutor 是 pipeline.Executor 的 Dojo 实现：把命令工具与文件读写
+// backendExecutor 是 pipeline.Executor 的默认实现：把命令工具与文件读写
 // 工具路由到会话选中的 execution.Backend，其余工具原样委托给默认执行器。
 //
 // 命令工具：执行面承载 shell 语义；边缘后端无法表达的参数（后台任务、argv、
@@ -133,7 +133,7 @@ func (e *backendExecutor) Execute(ctx context.Context, c *pipeline.Call) (any, e
 
 	// 先选后端再判断参数形态：一旦解析到 EdgeBackend，所有「执行面不承接」的
 	// 参数都必须失败关闭。否则 background/args/env/stdin 会回退到原工具的
-	// 本机 Bash，把本该在设备上跑的命令悄悄跑到 Dojo 服务器。
+	// 本机 Bash，把本该在设备上跑的命令悄悄跑到宿主服务器。
 	backend, err := e.selectBackend(ctx, c)
 	if err != nil {
 		// 选择失败不是命令结果：用与 Bash 相同的 map 形状回给模型，避免整轮

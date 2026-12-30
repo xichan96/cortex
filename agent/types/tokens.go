@@ -16,9 +16,8 @@ import (
 // costs a small fraction of that.
 //
 // 1600 is the conservative value for the common 1568px long-edge cap used by
-// vision providers, and it matches Dojo's UI estimate (imageEstimateTokens in
-// context_snapshot.go) so the two sides agree on when a session is close to
-// the auto-compact budget.
+// vision providers, and it matches the host UI estimate so both sides agree on
+// when a session is close to the auto-compact budget.
 const ImageEstimateTokens = 1600
 
 // RoughTokenEstimate returns a rough token count estimate for text.

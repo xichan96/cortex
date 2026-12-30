@@ -137,8 +137,8 @@ const (
 	// over-budget trim verbatim. Images older than that are replaced with
 	// OmittedImagePlaceholder: a screenshot from ten turns ago rarely informs
 	// the current turn, yet each one still costs types.ImageEstimateTokens
-	// (~1600) in every request. Keeping four matches Dojo's per-message image
-	// cap, so the most recent history message keeps all of its images.
+	// (~1600) in every request. Keeping four matches the per-message image cap,
+	// so the most recent history message keeps all of its images.
 	MaxKeptImages = 4
 	// OmittedImagePlaceholder replaces an image part dropped by the trim. It
 	// mirrors chatstore's omittedToolResult: the model still sees that an

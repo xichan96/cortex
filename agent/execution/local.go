@@ -68,7 +68,7 @@ type LocalOptions struct {
 	// ID overrides the backend ID. Defaults to LocalBackendID.
 	ID BackendID
 	// NoInheritEnv starts commands from an empty environment instead of the
-	// Dojo process environment. The default (false) matches Bash: commands
+	// host process environment. The default (false) matches Bash: commands
 	// inherit the service environment, minus EnvDeny matches.
 	NoInheritEnv bool
 	// EnvAllowlist, when non-empty, keeps only matching variables after
@@ -98,17 +98,17 @@ type LocalOptions struct {
 	Prober *Prober
 }
 
-// LocalBackend executes commands and file operations on the Dojo host inside
+// LocalBackend executes commands and file operations on the host inside
 // a workspace root.
 //
 // Command execution is delegated to cortex sandbox.HostSandbox, which provides
 // process-group cancellation, timeouts and output caps. LocalBackend builds
-// the child environment itself: it inherits the Dojo process environment like
+// the child environment itself: it inherits the host process environment like
 // Bash did, then removes credential patterns. File helpers are confined to
 // Root, including symlink escapes.
 //
 // Like HostSandbox, this is not an isolation boundary: a command may still
-// reach anything the Dojo process can reach.
+// reach anything the host process can reach.
 type LocalBackend struct {
 	id            BackendID
 	sb            *sandbox.HostSandbox
@@ -156,7 +156,7 @@ func NewLocalBackend(opts LocalOptions) (*LocalBackend, error) {
 	if deny == nil {
 		deny = DefaultEnvDeny()
 	}
-	// The tool is named Bash, and both Dojo runtime images install bash.
+	// The tool is named Bash, and the runtime images install bash.
 	// Fall back to /bin/sh on hosts without it rather than failing Exec.
 	shellPath := "/bin/bash"
 	if _, statErr := os.Stat(shellPath); statErr != nil {

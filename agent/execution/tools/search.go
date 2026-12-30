@@ -42,7 +42,7 @@ const (
 	// maxEdgeGrepMirrorBytes 限制一次 Grep 镜像的总字节数。
 	maxEdgeGrepMirrorBytes = int64(64 << 20)
 	// maxEdgeGlobMirrorFiles 是 Glob 的安全上限：rg --files 在超大仓库里可能
-	// 列出几十万文件，逐个建空文件会耗尽 Dojo 服务器的 inode/时间。
+	// 列出几十万文件，逐个建空文件会耗尽宿主服务器的 inode/时间。
 	maxEdgeGlobMirrorFiles = 20000
 )
 

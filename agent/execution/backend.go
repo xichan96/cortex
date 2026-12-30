@@ -1,4 +1,4 @@
-// Package execution defines Dojo's backend-neutral execution plane.
+// Package execution defines the backend-neutral execution plane.
 //
 // A Backend is one contract for process execution and workspace file access.
 // LocalBackend implements it on top of the host process; future edge backends
@@ -31,7 +31,7 @@ const LocalBackendID BackendID = "local"
 type Kind string
 
 const (
-	// KindLocal is a backend running in the Dojo agent process.
+	// KindLocal is a backend running in the host agent process.
 	KindLocal Kind = "local"
 	// KindEdge is a backend reached over the edge agent protocol.
 	KindEdge Kind = "edge"

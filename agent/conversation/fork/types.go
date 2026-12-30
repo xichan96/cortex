@@ -1,5 +1,5 @@
 // Package fork copies a conversation into a new branch at an optional anchor
-// message. It is the mechanism layer of Dojo's conversation forking: the host
+// message. It is the mechanism layer of conversation forking: the host
 // supplies a narrow Store, and this package owns the copying rules.
 //
 // Two kinds of rows share the source conversation:

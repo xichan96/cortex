@@ -110,7 +110,7 @@ type Options struct {
 	// interactive manager and a background task manager writing to the same
 	// conversations). When nil the manager owns a broker per conversation.
 	Broker func(convID string) *sessionproto.Broker
-	// SuppressApprovalUI mirrors Dojo's auto mode: policy decisions are made
+	// SuppressApprovalUI mirrors the host's auto mode: policy decisions are made
 	// by the host and should not produce approval.request cards.
 	SuppressApprovalUI bool
 	ApprovalScope      string

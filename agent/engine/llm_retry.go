@@ -36,8 +36,8 @@ func retryDelay(attempt int) time.Duration {
 	return time.Duration(1<<attempt) * 500 * time.Millisecond
 }
 
-// retryDelayForError prefers the provider/gateway's Retry-After hint. Dojo's
-// LLM gateway returns e.g. "all upstream targets failed: network, retry after
+// retryDelayForError prefers the provider/gateway's Retry-After hint. An LLM
+// gateway returns e.g. "all upstream targets failed: network, retry after
 // 4s" on 503; retrying after 0.5s/1s only burns the attempts before the
 // upstream recovers. Fall back to bounded exponential backoff.
 func retryDelayForError(err error, attempt int) time.Duration {

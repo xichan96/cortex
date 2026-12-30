@@ -22,10 +22,10 @@ func TestRoughTokenEstimateUsesSharedEstimator(t *testing.T) {
 // TestImagePartsUseFixedEstimate locks the post-fix contract: every image
 // part costs ImageEstimateTokens regardless of payload size, URL length or
 // detail hint. The old len(Data)/4 estimate made a 400KB screenshot look like
-// ~100k tokens (the Dojo auto-compact regression).
+// ~100k tokens (the auto-compact regression).
 func TestImagePartsUseFixedEstimate(t *testing.T) {
 	if ImageEstimateTokens != 1600 {
-		t.Fatalf("ImageEstimateTokens = %d, want 1600 (aligns with Dojo's UI estimate)", ImageEstimateTokens)
+		t.Fatalf("ImageEstimateTokens = %d, want 1600 (aligns with the host UI estimate)", ImageEstimateTokens)
 	}
 	cases := []struct {
 		name string

@@ -74,7 +74,7 @@ type Event struct {
 	QuestionID string `json:"question_id,omitempty"`
 	Question   string `json:"question,omitempty"`
 	// Questions 是结构化的 1-3 个问题（id/header/question/options/multiSelect/
-	// isSecret）。Dojo 按 questions[] 解析；旧消费方只看 Question 仍可用。
+	// isSecret）。消费方按 questions[] 解析；旧消费方只看 Question 仍可用。
 	Questions []question.Spec `json:"questions,omitempty"`
 	// QuestionPending 为 true 表示本轮阻塞等待答案（同轮阻塞模式）。
 	// 消费方用 QuestionID（请求 ID）调用 AnswerQuestionWithData 回灌；

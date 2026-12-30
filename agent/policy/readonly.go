@@ -3,8 +3,8 @@
 //
 // It is intentionally conservative: Bash is limited to read-only commands,
 // writes are limited to the workspace (or /tmp), and anything that can execute
-// arbitrary code or touch credentials is denied. The policy is a copy of the
-// battle-tested rules Dojo's agent uses, adapted to be host-neutral.
+// arbitrary code or touch credentials is denied. Hosts that need a different
+// baseline supply their own rules through the approval broker.
 package policy
 
 import (
