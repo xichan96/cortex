@@ -94,6 +94,8 @@ func (f *sessionFactory) CloseSession(sessionID string) {
 	delete(f.sessionMailboxes, sessionID)
 	// 审批请求发射器随会话一起注销：会话没了，再发也没人消费。
 	f.approvalStore.SetSessionEmitter(sessionID, nil)
+	// 进度监控器的窗口状态随会话一起丢弃。
+	f.forgetProgressMonitor(sessionID)
 	// S4（评审 RECOMMENDED-7）：唤醒适配器反注册 SubscribeAll。
 	wake := f.sessionWakes[sessionID]
 	delete(f.sessionWakes, sessionID)
@@ -340,6 +342,7 @@ func (f *sessionFactory) wrapSessionTool(t types.Tool, sessionID string, senderA
 	wrapped = sessionTools.WrapToolResultLimiter(wrapped, f.config.Tools.ResultLimiterMaxBytes, f.config.Tools.ResultLimiterMaxStringBytes)
 	wrapped = sessionTools.WrapNonFatalTool(wrapped)
 	wrapped = sessionTools.WrapLoopDetection(wrapped, sessionID, f.loopDetector, senderAdapter)
+	wrapped = f.wrapProgressJudge(wrapped, sessionID)
 	// Schema augmentation sits outermost so the model sees the augmented
 	// properties while execution still flows through every wrapper above.
 	return f.applySessionToolSchema(sessionID, wrapped)

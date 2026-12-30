@@ -104,6 +104,12 @@ func (s *Session) executeWithInput(ctx context.Context, agentInput types.AgentIn
 		return resp
 	}
 
+	// The progress monitor compares recent tool calls against the request the
+	// user actually made; a per-turn goal keeps it accurate across turns.
+	if goalSetter, ok := s.factory.(interface{ SetProgressGoal(string, string) }); ok {
+		goalSetter.SetProgressGoal(s.id, displayContent)
+	}
+
 	if resp := s.runPlanner(turnCtx, displayContent); resp != nil {
 		return resp
 	}

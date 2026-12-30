@@ -129,3 +129,13 @@ func (s *Session) emitPlan(plan *Plan) {
 		})
 	}
 }
+
+// EmitProgressStop surfaces a progress-monitor stop to observers and the output
+// stream. The turn is cancelled separately by the caller (CancelCurrentTurn),
+// so hosts see the reason before the turn's error/done events.
+func (s *Session) EmitProgressStop(reason string) {
+	if s == nil {
+		return
+	}
+	s.emit(&Event{Type: EventTypeProgressStop, Content: reason})
+}

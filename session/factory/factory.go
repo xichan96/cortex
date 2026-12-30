@@ -289,6 +289,14 @@ type sessionFactory struct {
 	// (Config.CommandPolicy or WithCommandPolicy). nil disables it.
 	commandPolicy CommandPolicy
 
+	// progressJudge is the host-injected semantic progress monitor
+	// (WithProgressJudge). nil disables the whole feature: no wrapper, no
+	// judge calls, no behaviour change.
+	progressJudge agentutils.ProgressJudge
+	// progressMonitors holds the per-session progress monitor, key = sessionID.
+	// Created in CreateSession, dropped in CloseSession/CloseAll.
+	progressMonitors map[string]*agentutils.ProgressMonitor
+
 	// —— P6-A approval UI bridge ——
 	// uiBridge is the host-injected UI bridge (WithUIBridge). Non-nil routes
 	// pipeline ask decisions through it; nil keeps the ApprovalStore sender
@@ -524,6 +532,18 @@ func WithCommandPolicy(policy CommandPolicy) Option {
 	}
 }
 
+// WithProgressJudge installs a semantic progress monitor. When non-nil, every
+// session tool call is recorded and the judge is consulted periodically; a
+// "warn" verdict injects a corrective reminder into the running turn and a
+// second "stop" verdict cancels it. nil (the default) disables the feature
+// entirely. Judge errors are ignored: the monitor never stops a turn on its
+// own failure.
+func WithProgressJudge(judge agentutils.ProgressJudge) Option {
+	return func(f *sessionFactory) {
+		f.progressJudge = judge
+	}
+}
+
 // WithSkillObserver installs a callback for every skill body load (model tool
 // call). Explicit /skill:name expansion is host-driven and emits its own
 // event. The callback runs inline after the load; keep it non-blocking.
@@ -643,6 +663,7 @@ func New(cfg *Config, opts ...Option) (Factory, error) {
 		sessionDiscoveredTools: make(map[string][]string),
 		sessionTracers:         make(map[string]hooks.Tracer),
 		extensionEventSinks:    make(map[string]*extensionEventSink),
+		progressMonitors:       make(map[string]*agentutils.ProgressMonitor),
 		transcripts: transcript.NewManager(transcript.Options{
 			Enabled:       cfg.Transcript.Enabled,
 			SourceOfTruth: cfg.Transcript.SourceOfTruth,

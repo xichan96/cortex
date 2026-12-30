@@ -44,6 +44,9 @@ const (
 	// EventTypeSteer 回合中用户注入的消息（Session.Steer）已被引擎吸收，在下一轮
 	// LLM 迭代前进入对话。Content 是该用户消息文本，供宿主按顺序回显。
 	EventTypeSteer EventType = "steer"
+	// EventTypeProgressStop 语义进度监控判定本轮在原地打转，已取消当前轮。
+	// Content 是停止原因，供宿主展示为提示。
+	EventTypeProgressStop EventType = "progress_stop"
 )
 
 // Event is the unit delivered to session observers and the session output
