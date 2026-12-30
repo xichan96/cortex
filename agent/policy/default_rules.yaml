@@ -1,0 +1,271 @@
+rules:
+  # ---------- read-only / non-executing commands ----------
+  - id: read-only-commands
+    pattern: [["ls", "cat", "head", "tail", "grep", "egrep", "rg", "wc",
+               "sort", "uniq", "cut", "tr", "echo", "printf", "pwd", "date",
+               "whoami", "hostname", "uname", "jq", "diff", "stat", "file",
+               "du", "df", "free", "uptime", "ps", "id", "which", "test",
+               "true", "false", "cd", "basename", "dirname", "realpath",
+               "readlink", "md5", "md5sum", "sha1sum", "sha256sum", "shasum",
+               "cksum", "seq", "sleep", "export", "unset"]]
+    decision: allow
+    justification: "read-only command with no side effects, does not execute external code"
+    match: ["ls -la /tmp", "cat /tmp/x.json | jq .data", "cd /tmp && git status"]
+    not_match: ["git push origin main", "rm -rf /tmp/x"]
+
+  # ---------- parameter-level read-only commands ----------
+  # These mirror the legacy gate's per-command argument checks: the command
+  # name is allowed, but only in the flag shapes that cannot write or execute.
+  - id: pdfinfo-readonly
+    pattern: ["pdfinfo"]
+    decision: allow
+    justification: "read PDF metadata"
+    match: ["pdfinfo x.pdf"]
+
+  - id: pdftotext-stdout
+    pattern: ["pdftotext"]
+    argv_regex: '^pdftotext(?: [^-][^ ]*)+ -$'
+    decision: allow
+    justification: "extract PDF text to stdout only (last argument is -)"
+    match: ["pdftotext in.pdf -"]
+    not_match: ["pdftotext in.pdf out.txt"]
+
+  - id: nvidia-smi-readonly
+    pattern: ["nvidia-smi"]
+    decision: allow
+    justification: "query GPU state (no --gpu-reset / --set-power-limit flags)"
+    match: ["nvidia-smi", "nvidia-smi -L", "nvidia-smi --query-gpu=index,name --format=csv,noheader"]
+
+  - id: lspci-readonly
+    pattern: ["lspci"]
+    decision: allow
+    justification: "list PCI devices"
+    match: ["lspci"]
+
+  - id: unzip-list
+    pattern: ["unzip", ["-l", "-p", "-Z1"]]
+    decision: allow
+    justification: "list or print archive members without extracting to disk"
+    match: ["unzip -l a.zip", "unzip -p a.zip b", "unzip -Z1 a.zip"]
+    not_match: ["unzip a.zip"]
+
+  - id: tar-list
+    pattern: ["tar", ["-t", "-tf", "-tvf", "-xO", "-xOf"]]
+    decision: allow
+    justification: "list archive members or extract to stdout only"
+    match: ["tar -tf a.tar", "tar -tvf a.tar", "tar -xOf a.tar b"]
+    not_match: ["tar -xf a.tar"]
+
+  - id: command-probe
+    pattern: ["command", ["-v", "-V"]]
+    decision: allow
+    justification: "probe a command path without running it"
+    match: ["command -v go", "command -V go"]
+
+  - id: timeout-readonly
+    pattern: ["timeout", ["5", "8", "10", "30", "60"], ["ls", "cat", "head", "tail", "grep", "rg", "wc",
+                                                       "sort", "uniq", "cut", "tr", "echo", "pwd", "date",
+                                                       "whoami", "hostname", "uname", "jq", "diff", "stat",
+                                                       "file", "du", "df", "free", "uptime", "ps", "id",
+                                                       "which", "test", "true", "false", "nvidia-smi", "lspci"]]
+    decision: allow
+    justification: "run a read-only command under a timeout"
+    match: ["timeout 5 ls", "timeout 8 nvidia-smi -L"]
+    not_match: ["timeout 5 rm -rf /tmp/x"]
+
+  # ---------- sed read-only printing (strictly limited to a line range + p script) ----------
+  # Never allow sed -i, sed -e '<script>', or the e/w commands in a sed script;
+  # sed commands that do not match this rule fall through to the fail-closed "no matching rule" prompt.
+  - id: sed-print-readonly
+    pattern: ["sed", ["-n", "-nE", "-nr", "-En", "-rn", "--quiet", "--silent"]]
+    argv_regex: '^sed (?:-[nEr]+|--quiet|--silent)(?: (?:-[nEr]+|--quiet|--silent))* [0-9]+(?:,[0-9]+)?p(?: [^-][^ ]*)+$'
+    decision: allow
+    justification: "sed only prints a line range of a file (no -i in-place edits and no e/w script commands)"
+    match: ["sed -n 1,60p file.go", "sed -n '60,120p' file.go", "cd /tmp && sed -n 1,20p a.go"]
+    not_match: ["sed -i 's/a/b/' file.go", "sed -n '1e id' file.go", "sed -n 1,5p file.go -i"]
+
+  # ---------- common read-only operations (also auto-allowed in auto mode) ----------
+  - id: git-readonly
+    pattern: ["git", ["status", "diff", "log", "show", "blame", "rev-parse",
+                      "ls-files", "describe", "shortlog", "whatchanged",
+                      "grep", "cat-file"]]
+    decision: allow
+    justification: "read-only git command"
+    match: ["git status", "git diff --staged", "git log --oneline"]
+
+  - id: git-readonly-no-pager
+    pattern: ["git", ["--no-pager", "-P"], ["status", "diff", "log", "show",
+                                            "blame", "rev-parse", "ls-files",
+                                            "describe", "shortlog", "grep", "cat-file"]]
+    decision: allow
+    justification: "read-only git command (explicit --no-pager)"
+    match: ["git --no-pager diff --staged --stat"]
+
+  - id: git-readonly-dir
+    pattern: ["git", "-C", "*", ["status", "diff", "log", "show", "blame",
+                                 "rev-parse", "ls-files", "describe", "shortlog", "grep", "cat-file"]]
+    decision: allow
+    justification: "read-only git command on a given directory"
+    match: ["git -C /tmp log --oneline"]
+
+  - id: git-readonly-branch
+    pattern: ["git", "branch", ["-a", "-r", "-v", "-vv", "--list", "--show-current", "--contains", "--merged", "--no-merged"]]
+    decision: allow
+    justification: "list git branches"
+    match: ["git branch -a", "git branch -vv"]
+
+  - id: git-worktree-readonly
+    pattern: ["git", "worktree", "list"]
+    decision: allow
+    justification: "list worktrees (read-only)"
+    match: ["git worktree list"]
+
+  - id: git-worktree-readonly-dir
+    pattern: ["git", "-C", "*", "worktree", "list"]
+    decision: allow
+    justification: "list worktrees in a given directory (read-only)"
+    match: ["git -C /tmp worktree list"]
+
+  - id: systemctl-readonly
+    pattern: ["systemctl", ["status", "is-active", "is-enabled", "is-failed", "list-units", "list-unit-files", "show", "cat"]]
+    decision: allow
+    justification: "query systemd status"
+    match: ["systemctl status nginx"]
+
+  - id: journalctl-readonly
+    pattern: ["journalctl"]
+    decision: allow
+    justification: "query systemd logs"
+    match: ["journalctl -u nginx -n 50"]
+
+  - id: docker-readonly
+    pattern: ["docker", ["ps", "logs", "inspect", "images", "stats", "info", "version", "top", "port", "diff"]]
+    decision: allow
+    justification: "read-only docker query"
+    match: ["docker ps -a", "docker logs api"]
+
+  - id: kubectl-readonly
+    pattern: ["kubectl", ["get", "describe", "logs", "top", "version", "cluster-info", "explain", "api-resources", "api-versions"]]
+    decision: allow
+    justification: "read-only kubectl query"
+    match: ["kubectl get pods -A"]
+
+  - id: nginx-check
+    pattern: ["nginx", ["-t", "-T", "-v", "-V"]]
+    decision: allow
+    justification: "check nginx configuration"
+    match: ["nginx -t"]
+
+  # ---------- explicitly forbidden ----------
+  - id: git-push
+    pattern: ["git", "push"]
+    decision: allow
+    justification: "git push is allowed (not blocked)"
+    match: ["git push origin main"]
+    not_match: ["git pull origin main"]
+
+  - id: rm-recursive
+    pattern: ["rm", ["-rf", "-fr", "-r", "-R", "-fR", "-Rf", "--recursive",
+                     "--force", "-*r*", "-*R*", "-*f*"]]
+    decision: prompt
+    justification: "recursive delete is unrecoverable, requires manual confirmation"
+    match: ["rm -rf /tmp/x"]
+    not_match: ["rm /tmp/x"]
+
+  - id: rm-root
+    pattern: ["rm", ["-rf", "-fr", "-r", "-R", "-fR", "-Rf", "--recursive",
+                     "--force", "-*r*", "-*R*", "-*f*"], ["/", "/*"]]
+    decision: forbidden
+    justification: "deleting the root directory"
+    match: ["rm -rf /"]
+
+  - id: shell-interpreters
+    pattern: [["bash", "sh", "zsh", "dash", "ksh", "fish", "csh", "tcsh"]]
+    decision: forbidden
+    justification: "a shell interpreter is arbitrary code execution; run scripts through a dedicated skill/tool"
+    match: ["bash -c 'id'"]
+
+  - id: secret-dump
+    pattern: [["env", "printenv"]]
+    decision: forbidden
+    justification: "would print JWT_SECRET / DB_PASSWORD / gateway keys"
+    match: ["env"]
+    not_match: ["echo env"]
+
+  - id: sudo
+    pattern: ["sudo"]
+    decision: forbidden
+    justification: "privilege escalation"
+    match: ["sudo apt install x"]
+
+  - id: shutdown
+    pattern: [["shutdown", "reboot", "halt", "poweroff"]]
+    decision: forbidden
+    justification: "shutdown/reboot interrupts services"
+    match: ["shutdown -h now"]
+
+  - id: kill-init
+    pattern: [["kill", "killall"], ["-9", "-KILL"], "1"]
+    decision: forbidden
+    justification: "kills the init process"
+    match: ["kill -9 1"]
+
+  - id: chmod-root
+    pattern: ["chmod", "777", ["/", "/*"]]
+    decision: forbidden
+    justification: "makes the root directory world-writable"
+    match: ["chmod 777 /"]
+
+  - id: mkfs
+    pattern: [["mkfs", "mkfs.*"]]
+    decision: forbidden
+    justification: "formats a disk"
+    match: ["mkfs.ext4 /dev/sda"]
+
+  # ---------- need manual confirmation (treated as denied in auto mode) ----------
+  - id: git-global-options
+    pattern: ["git", ["-c", "--exec-path", "--config-env"]]
+    decision: prompt
+    justification: "git global options can inject a pager/alias to run commands, requires manual confirmation"
+    match: ["git -c core.pager=evil log"]
+
+  - id: git-write
+    pattern: ["git", ["add", "commit", "checkout", "switch", "restore", "reset",
+                      "merge", "rebase", "cherry-pick", "revert", "clean", "rm",
+                      "mv", "apply", "am", "pull", "fetch", "tag", "stash",
+                      "notes", "submodule", "gc", "prune", "init", "clone"]]
+    decision: prompt
+    justification: "modifies the repository or talks to a remote, requires manual confirmation"
+    match: ["git commit -m test", "git add ."]
+
+  - id: git-worktree-write
+    pattern: ["git", "worktree", ["add", "remove", "prune", "lock", "unlock", "move", "repair"]]
+    decision: prompt
+    justification: "modifies a worktree, requires manual confirmation"
+    match: ["git worktree add /tmp/wt foo"]
+
+  - id: remote-tools
+    pattern: [["curl", "wget", "nc", "ncat", "socat", "ssh", "scp", "rsync", "ftp"]]
+    decision: prompt
+    justification: "reaches the network or a remote host"
+    match: ["curl -s http://10.0.0.5/admin"]
+
+  - id: code-interpreters
+    pattern: [["python", "python2", "python3", "node", "nodejs", "perl", "ruby",
+               "php", "lua", "Rscript", "java", "go", "cargo", "rustc"]]
+    decision: prompt
+    justification: "interpreter can execute arbitrary code"
+    match: ["python3 /data/skills/x/collect.py", "node -e 'require(1)'"]
+
+  - id: stream-editors
+    pattern: [["awk", "find", "xargs", "make", "cmake"]]
+    decision: prompt
+    justification: "awk/find -exec/xargs can spawn child processes"
+    match: ["ls /tmp | xargs rm", "find /tmp -exec rm {} +"]
+    not_match: ["sed -n 1,5p file.go"]
+
+  - id: shell-wrappers
+    pattern: [["eval", "source", ".", "builtin", "exec", "nohup", "nice", "time"]]
+    decision: prompt
+    justification: "a wrapper can run other commands indirectly"
+    match: ["eval ls"]

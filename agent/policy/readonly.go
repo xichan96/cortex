@@ -61,10 +61,25 @@ func Decide(mode Mode, tool, arguments, workspace string) (bool, string) {
 }
 
 // DecideBash allows only read-only shell commands.
+//
+// It runs the rule engine first (built-in rules, embed in default_rules.yaml)
+// and falls back to the legacy read-only gate below when the engine reaches no
+// verdict. The legacy gate is kept as the fail-closed floor: a rule engine
+// "allow" is still vetoed when the command touches credentials or is not on the
+// read-only list.
 func DecideBash(arguments string) (bool, string) {
 	cmd := extractCommand(arguments)
 	if cmd == "" {
 		return false, "无法解析命令内容"
+	}
+	// The rule engine is an extension layer, not a replacement: the legacy
+	// read-only gate below stays the authority for what auto mode approves.
+	// A rule engine denial (forbidden/prompt) is trusted and short-circuits;
+	// an allow verdict changes nothing, because the legacy gate is stricter
+	// and knows about the parameter-level read-only checks the YAML rules do
+	// not encode (unzip -l, tar -t, timeout, nvidia-smi, ...).
+	if ok, reason, decided := decideBashWithRules(cmd); decided && !ok {
+		return false, reason
 	}
 	lower := strings.ToLower(cmd)
 	if commandSubstitution(cmd) {
@@ -670,4 +685,29 @@ func extractCommand(arguments string) string {
 		}
 	}
 	return ""
+}
+
+// defaultEngine is the shared rule evaluator built from the embedded rules.
+// It is immutable after construction and safe for concurrent use.
+var defaultEngine = NewEngine(DefaultRules())
+
+// decideBashWithRules evaluates cmd against the built-in rule set. It reports
+// decided=false when the engine has no opinion (no rule matched and nothing
+// escalated), so the caller can fall back to the legacy gate.
+//
+// A rule engine verdict is only trusted for denial: an "allow" verdict still
+// goes through the legacy read-only gate, which is the stricter of the two.
+func decideBashWithRules(cmd string) (allowed bool, reason string, decided bool) {
+	res := defaultEngine.Evaluate(cmd, EvalOptions{})
+	if res.Decision >= DecisionPrompt {
+		// A parse failure means the engine never saw a command, not that it
+		// judged one dangerous; the legacy gate below parses the same string
+		// with its own scanner and stays the authority for malformed input.
+		if !res.Escalated && len(res.Matched) == 0 {
+			return true, "", false
+		}
+		return false, "命令被规则引擎拒绝：" + res.Summary(), true
+	}
+	// allow / no verdict: leave the decision to the legacy gate.
+	return true, "", false
 }
