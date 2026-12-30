@@ -18,10 +18,19 @@ import (
 
 type EditTool struct {
 	workspace string
+	// observe enables the read-before-write policy: editing requires this
+	// session to have read the file and the content to be unchanged since.
+	observe bool
 }
 
 func NewEditTool(workspace string) types.Tool {
 	return &EditTool{workspace: defaultWorkspace(workspace)}
+}
+
+// NewObservingEditTool returns an Edit tool that requires a prior Read in the
+// same session (see ObservationStore).
+func NewObservingEditTool(workspace string) types.Tool {
+	return &EditTool{workspace: defaultWorkspace(workspace), observe: true}
 }
 
 func (t *EditTool) Name() string {
@@ -143,6 +152,11 @@ func (t *EditTool) Execute(ctx context.Context, input map[string]interface{}) (i
 	if err != nil {
 		return nil, err
 	}
+	if t.observe {
+		if err := checkEditObservation(ctx, safePath, path, raw); err != nil {
+			return nil, err
+		}
+	}
 	if err := checkFileUnchanged(safePath, raw); err != nil {
 		return nil, err
 	}
@@ -175,6 +189,9 @@ func (t *EditTool) Execute(ctx context.Context, input map[string]interface{}) (i
 		return nil, err
 	}
 	recordFileWrite(safePath, []byte(out))
+	if t.observe {
+		fsObservations.recordWrite(ctx, safePath, []byte(out))
+	}
 	return fmt.Sprintf("The file %s has been updated successfully.", path), nil
 }
 

@@ -485,11 +485,21 @@ func (f *sessionFactory) Shutdown(ctx context.Context) error {
 	}
 }
 
-func loadBuiltinTools(reg *sessionTools.Registry, workspace string) error {
+func loadBuiltinTools(reg *sessionTools.Registry, workspace string, fsObservation bool) error {
+	readTool := agentTools.NewReadTool(workspace)
+	writeTool := agentTools.NewWriteTool(workspace)
+	editTool := agentTools.NewEditTool(workspace)
+	if fsObservation {
+		// Read-before-write policy: Read records what this session saw and
+		// Write/Edit refuse to touch a file the session never read.
+		readTool = agentTools.NewObservingReadTool(workspace)
+		writeTool = agentTools.NewObservingWriteTool(workspace)
+		editTool = agentTools.NewObservingEditTool(workspace)
+	}
 	builtinTools := []types.Tool{
-		agentTools.NewReadTool(workspace),
-		agentTools.NewWriteTool(workspace),
-		agentTools.NewEditTool(workspace),
+		readTool,
+		writeTool,
+		editTool,
 		sessionTools.NewBashTool(workspace),
 		sessionTools.NewGlobTool(workspace),
 		sessionTools.NewGrepTool(workspace),

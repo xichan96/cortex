@@ -25,7 +25,7 @@ import (
 // Claude Code tool names and no longer registers list_directory.
 func TestLoadBuiltinToolsRegistersAlignedNames(t *testing.T) {
 	reg := sessionTools.NewRegistry()
-	if err := loadBuiltinTools(reg, t.TempDir()); err != nil {
+	if err := loadBuiltinTools(reg, t.TempDir(), false); err != nil {
 		t.Fatalf("loadBuiltinTools: %v", err)
 	}
 	for _, name := range []string{"Bash", "Grep", "Glob", "WebFetch", "WebSearch"} {

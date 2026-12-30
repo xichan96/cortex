@@ -15,10 +15,19 @@ import (
 
 type WriteTool struct {
 	workspace string
+	// observe enables the read-before-write policy: overwriting an existing
+	// file requires this session to have read it first. Off by default.
+	observe bool
 }
 
 func NewWriteTool(workspace string) types.Tool {
 	return &WriteTool{workspace: defaultWorkspace(workspace)}
+}
+
+// NewObservingWriteTool returns a Write tool that refuses to overwrite a file
+// this session has not read (see ObservationStore).
+func NewObservingWriteTool(workspace string) types.Tool {
+	return &WriteTool{workspace: defaultWorkspace(workspace), observe: true}
 }
 
 func (t *WriteTool) Name() string {
@@ -68,6 +77,11 @@ func (t *WriteTool) Execute(ctx context.Context, input map[string]interface{}) (
 	case !os.IsNotExist(err):
 		return nil, err
 	}
+	if t.observe {
+		if err := checkWriteObservation(ctx, safePath, path, existed); err != nil {
+			return nil, err
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(safePath), 0755); err != nil {
 		return nil, err
 	}
@@ -79,6 +93,9 @@ func (t *WriteTool) Execute(ctx context.Context, input map[string]interface{}) (
 		return nil, err
 	}
 	recordFileWrite(safePath, []byte(content))
+	if t.observe {
+		fsObservations.recordWrite(ctx, safePath, []byte(content))
+	}
 	if existed {
 		return fmt.Sprintf("The file %s has been updated successfully.", path), nil
 	}

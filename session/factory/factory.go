@@ -705,7 +705,7 @@ func New(cfg *Config, opts ...Option) (Factory, error) {
 // index. Skill bodies are read on demand; only metadata is indexed here.
 func buildSessionResources(cfg *Config, homeEnv *homecfg.Env) (*sessionTools.Registry, *agentskills.Index, *sessionTools.LazySkillTool, *skillGrantStore, error) {
 	toolRegistry := sessionTools.NewRegistry()
-	if err := loadBuiltinTools(toolRegistry, cfg.WorkspaceRoot); err != nil {
+	if err := loadBuiltinTools(toolRegistry, cfg.WorkspaceRoot, cfg.Tools.FsObservationPolicy); err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("load builtin tools: %w", err)
 	}
 

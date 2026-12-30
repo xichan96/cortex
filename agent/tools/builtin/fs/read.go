@@ -33,10 +33,20 @@ func looksBinary(b []byte) bool {
 
 type ReadTool struct {
 	workspace string
+	// observe enables the read-before-write policy: successful reads record a
+	// present observation (and misses record an absent one) that Write/Edit
+	// require. Off by default so existing hosts keep their old behavior.
+	observe bool
 }
 
 func NewReadTool(workspace string) types.Tool {
 	return &ReadTool{workspace: defaultWorkspace(workspace)}
+}
+
+// NewObservingReadTool returns a Read tool that records file observations for
+// the read-before-write policy (see ObservationStore).
+func NewObservingReadTool(workspace string) types.Tool {
+	return &ReadTool{workspace: defaultWorkspace(workspace), observe: true}
 }
 
 func (t *ReadTool) Name() string {
@@ -79,6 +89,11 @@ func (t *ReadTool) Execute(ctx context.Context, input map[string]interface{}) (i
 	info, err := os.Stat(safePath)
 	if err != nil {
 		if os.IsNotExist(err) {
+			// Remember the miss so a later Write may create this path (but may
+			// not overwrite a file that appeared in between).
+			if t.observe {
+				fsObservations.recordAbsent(ctx, safePath)
+			}
 			return nil, fmt.Errorf("File does not exist: %s", path)
 		}
 		return nil, err
@@ -100,6 +115,9 @@ func (t *ReadTool) Execute(ctx context.Context, input map[string]interface{}) (i
 		return nil, fmt.Errorf("%s appears to be a binary file (contains NUL bytes); use Bash or an image-capable tool.", path)
 	}
 	recordFileRead(safePath, content)
+	if t.observe {
+		fsObservations.recordRead(ctx, safePath, content)
+	}
 
 	offset, hasOffset := intArg(input, "offset")
 	limit, hasLimit := intArg(input, "limit")

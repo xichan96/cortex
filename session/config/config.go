@@ -379,6 +379,9 @@ type ToolConfig struct {
 	// MaxDiscoveredTools 每个 session 可通过 tool_search 发现/注入的 Deferred
 	// 工具上限（R1）。0 = 默认 32；<0 = 不设上限。
 	MaxDiscoveredTools int `yaml:"max_discovered_tools,omitempty"`
+	// FsObservationPolicy 开启读前写保护：Write/Edit 要求本会话先 Read 过目标
+	// 文件，且内容未在读取后被外部修改。默认 false，保持旧宿主行为不变。
+	FsObservationPolicy bool `yaml:"fs_observation_policy,omitempty"`
 }
 
 type LoopDetectionConfig struct {
