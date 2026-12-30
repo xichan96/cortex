@@ -151,3 +151,69 @@ func TestDirSpillWriterSanitizesFileName(t *testing.T) {
 		t.Fatalf("spill content = %q", data)
 	}
 }
+
+func TestSpillThresholdFactorSpillsAtBudget(t *testing.T) {
+	// 2x over a 500-byte budget: below the default factor of 8, so the
+	// historical behavior truncates in-context and never spills.
+	big := strings.Repeat("z", 1000)
+	tool := newTool("big", func(context.Context, map[string]interface{}) (interface{}, error) {
+		return big, nil
+	})
+	spilled := false
+	spill := SpillWriterFunc(func(context.Context, *Call, string) (string, error) {
+		spilled = true
+		return "/tmp/big-output.txt", nil
+	})
+	p := newTestPipeline(t, Config{Truncation: Truncation{DefaultMaxBytes: 500, Spill: spill}})
+	if _, err := p.ExecuteOne(context.Background(), testCall("c1", "big", tool, nil)); err != nil {
+		t.Fatalf("unexpected fatal: %v", err)
+	}
+	if spilled {
+		t.Fatal("default factor 8 must not spill output that is only 2x over budget")
+	}
+
+	// Factor 1 spills as soon as output exceeds the budget.
+	spilled = false
+	p = newTestPipeline(t, Config{Truncation: Truncation{
+		DefaultMaxBytes:      500,
+		Spill:                spill,
+		SpillThresholdFactor: 1,
+	}})
+	r, err := p.ExecuteOne(context.Background(), testCall("c1", "big", tool, nil))
+	if err != nil {
+		t.Fatalf("unexpected fatal: %v", err)
+	}
+	if !spilled {
+		t.Fatal("factor 1 must spill output that exceeds the budget")
+	}
+	if !strings.Contains(r.Text(), "Full output saved to") {
+		t.Fatalf("missing spill hint: %q", r.Text())
+	}
+}
+
+func TestSpillThresholdFactorNegativeDisablesSpill(t *testing.T) {
+	big := strings.Repeat("z", 20000)
+	tool := newTool("big", func(context.Context, map[string]interface{}) (interface{}, error) {
+		return big, nil
+	})
+	spilled := false
+	spill := SpillWriterFunc(func(context.Context, *Call, string) (string, error) {
+		spilled = true
+		return "/tmp/big-output.txt", nil
+	})
+	p := newTestPipeline(t, Config{Truncation: Truncation{
+		DefaultMaxBytes:      200,
+		Spill:                spill,
+		SpillThresholdFactor: -1,
+	}})
+	r, err := p.ExecuteOne(context.Background(), testCall("c1", "big", tool, nil))
+	if err != nil {
+		t.Fatalf("unexpected fatal: %v", err)
+	}
+	if spilled {
+		t.Fatal("a negative factor must disable spilling")
+	}
+	if len(r.Text()) > 200 {
+		t.Fatalf("length = %d, want <= 200", len(r.Text()))
+	}
+}

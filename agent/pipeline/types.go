@@ -276,6 +276,12 @@ type Truncation struct {
 	// Spill, when set, receives oversized output so the context keeps only a
 	// path hint. Injecting a writer lets hosts choose the directory layout.
 	Spill SpillWriter
+	// SpillThresholdFactor multiplies the per-part budget to decide when output
+	// is spilled instead of kept in-context (middle-truncated). Zero keeps the
+	// historical factor of 8, so output must be 8x over budget before it ever
+	// reaches disk; 1 spills as soon as output exceeds the budget. Negative
+	// disables spilling even when Spill is set.
+	SpillThresholdFactor int
 	// Header, when set, overrides the default OutputHeader construction.
 	Header func(c *Call, r *Result) types.OutputHeader
 }

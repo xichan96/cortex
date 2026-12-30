@@ -14,7 +14,9 @@ import (
 
 // spillFactor is how far over budget output must be before it is written to
 // disk instead of kept (middle-truncated) in the context. Mirrors
-// types.TruncateToolResult's heuristic.
+// types.TruncateToolResult's heuristic. Hosts override it per pipeline through
+// Truncation.SpillThresholdFactor: with the 120KB default budget the plain
+// factor of 8 means only 960KB+ results ever reach disk.
 const spillFactor = 8
 
 // DirSpillWriter writes oversized output to Dir using the call ID as filename.
@@ -102,7 +104,7 @@ func (p *Pipeline) sanitize(ctx context.Context, c *Call, r *Result) {
 		text := textPart.Text
 		header := p.outputHeader(c, r, text)
 
-		if p.trunc.Spill != nil && len(text) > budget*spillFactor {
+		if p.trunc.Spill != nil && p.spillThresholdFactor() > 0 && len(text) > budget*p.spillThresholdFactor() {
 			if path, err := p.trunc.Spill.Spill(ctx, c, text); err == nil && path != "" {
 				header.SavedPath = path
 				display := types.BuildOutputHeader(header) +
@@ -122,6 +124,22 @@ func (p *Pipeline) sanitize(ctx context.Context, c *Call, r *Result) {
 		parts = append(parts, types.TextPart{Text: display})
 	}
 	r.Content = parts
+}
+
+// spillThresholdFactor resolves the effective multiplier for the spill
+// decision. Zero keeps the historical factor of 8; a negative value disables
+// spilling entirely.
+func (p *Pipeline) spillThresholdFactor() int {
+	switch {
+	case p == nil:
+		return spillFactor
+	case p.trunc.SpillThresholdFactor < 0:
+		return 0
+	case p.trunc.SpillThresholdFactor == 0:
+		return spillFactor
+	default:
+		return p.trunc.SpillThresholdFactor
+	}
 }
 
 func (p *Pipeline) outputHeader(c *Call, r *Result, text string) types.OutputHeader {

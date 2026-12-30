@@ -2083,3 +2083,50 @@ func TestApprovalRulePatterns(t *testing.T) {
 		t.Fatalf("approvalRule(nil) = %q, want *", got)
 	}
 }
+
+// TestExtraReadRootsDoNotGrantWrite 回归：extraRoots 只放行读工具。写工具
+// （Write/Edit）即使目标落在 extraRoots 下也必须走审批——否则把技能目录或
+// 工具落盘目录加进 AllowedReadRoots 就等于给了模型写权限。
+func TestExtraReadRootsDoNotGrantWrite(t *testing.T) {
+	store := NewApprovalStore(30 * time.Millisecond)
+	store.SetSender(&noopSender{})
+	skills := t.TempDir()
+	inner := &fakeWriteTool{}
+	tool := NewExternalPathApprovalTool(inner, t.TempDir(), "s", store, skills)
+
+	// 写工具落在 extraRoots 下：必须走审批（无人答复 -> 超时失败）。
+	target := filepath.Join(skills, "SKILL.md")
+	if _, err := tool.Execute(context.Background(), map[string]interface{}{
+		"file_path": target, "content": "x",
+	}); err == nil {
+		t.Fatal("Write under an extra read root must still require approval")
+	}
+
+	// 读工具落在同一目录：免审批。
+	readTool := NewExternalPathApprovalTool(&fakeReadTool{}, t.TempDir(), "s", store, skills)
+	if _, err := readTool.Execute(context.Background(), map[string]interface{}{
+		"file_path": target,
+	}); err != nil {
+		t.Fatalf("Read under an extra read root must stay exempt: %v", err)
+	}
+}
+
+type fakeWriteTool struct{}
+
+func (f *fakeWriteTool) Name() string                   { return "Write" }
+func (f *fakeWriteTool) Description() string            { return "fake write" }
+func (f *fakeWriteTool) Schema() map[string]interface{} { return nil }
+func (f *fakeWriteTool) Metadata() types.ToolMetadata   { return types.ToolMetadata{} }
+func (f *fakeWriteTool) Execute(context.Context, map[string]interface{}) (interface{}, error) {
+	return "ok", nil
+}
+
+type fakeReadTool struct{}
+
+func (f *fakeReadTool) Name() string                   { return "Read" }
+func (f *fakeReadTool) Description() string            { return "fake read" }
+func (f *fakeReadTool) Schema() map[string]interface{} { return nil }
+func (f *fakeReadTool) Metadata() types.ToolMetadata   { return types.ToolMetadata{} }
+func (f *fakeReadTool) Execute(context.Context, map[string]interface{}) (interface{}, error) {
+	return "ok", nil
+}

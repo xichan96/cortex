@@ -449,6 +449,16 @@ func pipelineTruncationBudget(cfg *Config) int {
 	return defaultPipelineTruncationBytes
 }
 
+// spillThresholdFactor resolves the configured spill multiplier. It is only
+// meaningful when a SpillWriter is installed; a host that sets a threshold
+// without a writer keeps in-context truncation (sanitize checks Spill first).
+func spillThresholdFactor(cfg *Config) int {
+	if cfg == nil {
+		return 0
+	}
+	return cfg.ToolPipeline.SpillThresholdFactor
+}
+
 // GetParentRuleset 返回父代理权限约束（restrict-only，P2.4）。
 // 子代理 filterTools 时与自身权限取交集：仅同时被两边 allow 的工具可用。
 func (f *sessionFactory) GetParentRuleset() permission.Ruleset {
@@ -809,8 +819,9 @@ func (f *sessionFactory) setupToolPipeline(cfg *Config, approvalTimeout time.Dur
 			Retries:        cfg.ToolPipeline.Retries,
 		},
 		Truncation: pipeline.Truncation{
-			DefaultMaxBytes: pipelineTruncationBudget(cfg),
-			Spill:           cfg.ToolPipeline.SpillWriter,
+			DefaultMaxBytes:      pipelineTruncationBudget(cfg),
+			Spill:                cfg.ToolPipeline.SpillWriter,
+			SpillThresholdFactor: spillThresholdFactor(cfg),
 		},
 	})
 }

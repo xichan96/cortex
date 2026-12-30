@@ -140,6 +140,11 @@ type ToolPipelineConfig struct {
 	// truncation budget; the model sees a path hint instead of the body.
 	// nil keeps the current in-context truncation.
 	SpillWriter pipeline.SpillWriter `yaml:"-" json:"-"`
+	// SpillThresholdFactor multiplies the per-tool-result budget to decide when
+	// output is spilled instead of truncated in-context. Zero keeps the
+	// historical factor of 8 (only 8x over budget reaches disk); 1 spills as
+	// soon as output exceeds the budget. Negative disables spilling.
+	SpillThresholdFactor int `yaml:"spill_threshold_factor"`
 	// EventSink, when non-nil, observes tool_execution_start/end pipeline
 	// events. nil means no events are emitted from the pipeline.
 	EventSink pipeline.EventSink `yaml:"-" json:"-"`

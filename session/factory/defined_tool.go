@@ -632,6 +632,18 @@ func NewExternalPathApprovalTool(inner types.Tool, workspace, sessionID string, 
 	}
 }
 
+// isReadOnlyPathTool reports whether a path tool only reads. Extra read roots
+// (skill directories, spilled tool output) are exempt from approval for these
+// tools only; Write/Edit still need explicit approval to touch them.
+func isReadOnlyPathTool(name string) bool {
+	switch name {
+	case "Read", "Glob", "Grep":
+		return true
+	default:
+		return false
+	}
+}
+
 // normalizeRoots 去空、去尾斜杠，保持绝对路径语义。
 func normalizeRoots(roots []string) []string {
 	out := make([]string, 0, len(roots))
@@ -669,8 +681,12 @@ func (e *ExternalPathApprovalTool) Execute(ctx context.Context, input map[string
 	if err != nil {
 		return nil, err
 	}
-	// 额外可读根（如技能目录）下的路径不算外部。
-	if len(outside) > 0 && len(e.extraRoots) > 0 {
+	// extraRoots（技能目录、工具落盘目录等）只对**读**工具免审批。写工具
+	// （Write/Edit）即使目标在 extraRoots 下也照常走审批：这些根是宿主
+	// 自己管理的目录，模型没有理由改它们，放行写权限等于把「可读」悄悄
+	// 升级成「可写」。读工具仍享受免审批 + 内层 SafePath 放行。
+	readTool := isReadOnlyPathTool(e.inner.Name())
+	if len(outside) > 0 && len(e.extraRoots) > 0 && readTool {
 		kept := outside[:0]
 		for _, p := range outside {
 			if !underAnyRoot(p, e.extraRoots) {
@@ -679,12 +695,14 @@ func (e *ExternalPathApprovalTool) Execute(ctx context.Context, input map[string
 		}
 		outside = kept
 	}
-	// extraRoots（技能目录等）下的路径不算外部，但内层工具自己的
-	// SafePath 仍只认 workspace；必须把这些根作为 approved prefix 传下去，
-	// 否则「不算外部」只是跳过了审批，内层依旧报 path outside workspace。
+	// extraRoots 下的路径不算外部，但内层工具自己的 SafePath 仍只认
+	// workspace；必须把这些根作为 approved prefix 传下去，否则「不算外部」
+	// 只是跳过了审批，内层依旧报 path outside workspace。
 	ctx2 := ctx
-	for _, root := range e.extraRoots {
-		ctx2 = agentfs.ContextWithApprovedPrefix(ctx2, root)
+	if readTool {
+		for _, root := range e.extraRoots {
+			ctx2 = agentfs.ContextWithApprovedPrefix(ctx2, root)
+		}
 	}
 	if len(outside) == 0 {
 		return e.inner.Execute(ctx2, input)
