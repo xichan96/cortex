@@ -33,14 +33,26 @@ type todoTask struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
-type TodoTool struct {
+// todoBucket holds the tasks of one session. A TodoTool instance is shared by
+// every session created from the same factory, so the state is keyed by the
+// session id carried in the tool context instead of living on the tool.
+type todoBucket struct {
 	mu    sync.RWMutex
 	tasks map[string]*todoTask
-	seq   atomic.Int64
+}
+
+func newTodoBucket() *todoBucket {
+	return &todoBucket{tasks: make(map[string]*todoTask)}
+}
+
+type TodoTool struct {
+	mu       sync.RWMutex
+	sessions map[string]*todoBucket
+	seq      atomic.Int64
 }
 
 func NewTodoTool() types.Tool {
-	return &TodoTool{tasks: make(map[string]*todoTask)}
+	return &TodoTool{sessions: make(map[string]*todoBucket)}
 }
 
 func (t *TodoTool) Name() string {
@@ -85,26 +97,71 @@ func (t *TodoTool) Schema() map[string]interface{} {
 	}
 }
 
+// bucket returns the task bucket of the session carried by ctx. Without a
+// session id (a bare tool call in a test, or a host that does not pass one)
+// every call shares the "" bucket, which keeps the old single-list behavior.
+func (t *TodoTool) bucket(ctx context.Context) *todoBucket {
+	sid := types.SessionIDFromContext(ctx)
+	t.mu.RLock()
+	b := t.sessions[sid]
+	t.mu.RUnlock()
+	if b != nil {
+		return b
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if b = t.sessions[sid]; b == nil {
+		b = newTodoBucket()
+		t.sessions[sid] = b
+	}
+	return b
+}
+
 func (t *TodoTool) Execute(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	op, _ := input["operation"].(string)
+	b := t.bucket(ctx)
 	switch op {
 	case "add":
-		return t.opAdd(input)
+		return t.opAdd(b, input)
 	case "remove":
-		return t.opRemove(input)
+		return t.opRemove(b, input)
 	case "update":
-		return t.opUpdate(input)
+		return t.opUpdate(b, input)
 	case "list":
-		return t.opList()
+		return opList(b)
 	default:
 		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("operation must be add, remove, update, or list"))
 	}
 }
 
-func (t *TodoTool) opAdd(input map[string]interface{}) (interface{}, error) {
+// snapshotLocked returns a sorted copy of the bucket's tasks. Callers must
+// hold at least the read lock.
+func snapshotLocked(b *todoBucket) []*todoTask {
+	list := make([]*todoTask, 0, len(b.tasks))
+	for _, v := range b.tasks {
+		p := new(todoTask)
+		*p = *v
+		list = append(list, p)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].CreatedAt.Before(list[j].CreatedAt) })
+	return list
+}
+
+// withSnapshotLocked adds the full task list to a mutating operation's result
+// so a host can render the current list from any todo call (add/remove/update/
+// list) without issuing a separate list. The original fields are preserved.
+// Callers must hold the bucket's write lock.
+func withSnapshotLocked(b *todoBucket, out map[string]interface{}) map[string]interface{} {
+	tasks := snapshotLocked(b)
+	out["tasks"] = tasks
+	out["count"] = len(tasks)
+	return out
+}
+
+func (t *TodoTool) opAdd(b *todoBucket, input map[string]interface{}) (interface{}, error) {
 	content, _ := input["content"].(string)
 	if content == "" {
 		if v, ok := input["task"].(string); ok {
@@ -121,24 +178,25 @@ func (t *TodoTool) opAdd(input map[string]interface{}) (interface{}, error) {
 	id := "t-" + strconv.FormatInt(t.seq.Add(1), 10)
 	now := time.Now()
 	nt := &todoTask{ID: id, Content: content, ActiveForm: activeForm, State: TaskStatePending, CreatedAt: now, UpdatedAt: now}
-	t.mu.Lock()
-	t.tasks[id] = nt
-	t.mu.Unlock()
-	return map[string]interface{}{"task": nt}, nil
+	b.mu.Lock()
+	b.tasks[id] = nt
+	out := withSnapshotLocked(b, map[string]interface{}{"task": nt})
+	b.mu.Unlock()
+	return out, nil
 }
 
-func (t *TodoTool) opRemove(input map[string]interface{}) (interface{}, error) {
+func (t *TodoTool) opRemove(b *todoBucket, input map[string]interface{}) (interface{}, error) {
 	id, _ := input["task_id"].(string)
 	if id == "" {
 		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("task_id is required for remove"))
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if _, ok := t.tasks[id]; !ok {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, ok := b.tasks[id]; !ok {
 		return nil, errors.EC_TOOL_EXECUTION_FAILED.Wrap(stderrors.New("unknown task_id"))
 	}
-	delete(t.tasks, id)
-	return map[string]interface{}{"removed": id}, nil
+	delete(b.tasks, id)
+	return withSnapshotLocked(b, map[string]interface{}{"removed": id}), nil
 }
 
 func parseState(s string) (TaskState, error) {
@@ -150,7 +208,7 @@ func parseState(s string) (TaskState, error) {
 	}
 }
 
-func (t *TodoTool) opUpdate(input map[string]interface{}) (interface{}, error) {
+func (t *TodoTool) opUpdate(b *todoBucket, input map[string]interface{}) (interface{}, error) {
 	id, _ := input["task_id"].(string)
 	if id == "" {
 		return nil, errors.EC_PARAMETER_MISSING.Wrap(stderrors.New("task_id is required for update"))
@@ -166,9 +224,9 @@ func (t *TodoTool) opUpdate(input map[string]interface{}) (interface{}, error) {
 		nextState = st
 	}
 
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	task, ok := t.tasks[id]
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	task, ok := b.tasks[id]
 	if !ok {
 		return nil, errors.EC_TOOL_EXECUTION_FAILED.Wrap(stderrors.New("unknown task_id"))
 	}
@@ -182,7 +240,7 @@ func (t *TodoTool) opUpdate(input map[string]interface{}) (interface{}, error) {
 	}
 	if nextState != "" {
 		if nextState == TaskStateInProgress {
-			for tid, o := range t.tasks {
+			for tid, o := range b.tasks {
 				if tid != id && o.State == TaskStateInProgress {
 					o.State = TaskStatePending
 					o.UpdatedAt = time.Now()
@@ -193,20 +251,14 @@ func (t *TodoTool) opUpdate(input map[string]interface{}) (interface{}, error) {
 	}
 	task.UpdatedAt = time.Now()
 	out := *task
-	return map[string]interface{}{"task": out}, nil
+	return withSnapshotLocked(b, map[string]interface{}{"task": out}), nil
 }
 
-func (t *TodoTool) opList() (interface{}, error) {
-	t.mu.RLock()
-	list := make([]*todoTask, 0, len(t.tasks))
-	for _, v := range t.tasks {
-		p := new(todoTask)
-		*p = *v
-		list = append(list, p)
-	}
-	t.mu.RUnlock()
-	sort.Slice(list, func(i, j int) bool { return list[i].CreatedAt.Before(list[j].CreatedAt) })
-	return map[string]interface{}{"tasks": list, "count": len(list)}, nil
+func opList(b *todoBucket) (interface{}, error) {
+	b.mu.RLock()
+	tasks := snapshotLocked(b)
+	b.mu.RUnlock()
+	return map[string]interface{}{"tasks": tasks, "count": len(tasks)}, nil
 }
 
 func (t *TodoTool) Metadata() types.ToolMetadata {

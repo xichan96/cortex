@@ -395,3 +395,86 @@ func TestTodoConcurrentAccess(t *testing.T) {
 		t.Fatalf("count = %v, want %d", out["count"], workers*20)
 	}
 }
+
+// A shared TodoTool instance must keep one task list per session: the factory
+// registry is shared by every session it creates, so the state cannot live on
+// the tool itself.
+func TestTodoSessionsAreIsolated(t *testing.T) {
+	t.Parallel()
+
+	tool := newTool(t)
+	ctxA := types.WithSessionID(context.Background(), "session-a")
+	ctxB := types.WithSessionID(context.Background(), "session-b")
+
+	mustSessionExecute := func(ctx context.Context, input map[string]interface{}) map[string]interface{} {
+		t.Helper()
+		raw, err := tool.Execute(ctx, input)
+		if err != nil {
+			t.Fatalf("Execute(%v): %v", input, err)
+		}
+		return raw.(map[string]interface{})
+	}
+
+	mustSessionExecute(ctxA, map[string]interface{}{"operation": "add", "content": "A task"})
+	mustSessionExecute(ctxB, map[string]interface{}{"operation": "add", "content": "B task"})
+
+	if got := mustSessionExecute(ctxA, map[string]interface{}{"operation": "list"})["count"]; got != 1 {
+		t.Fatalf("session A count = %v, want 1", got)
+	}
+	if got := mustSessionExecute(ctxB, map[string]interface{}{"operation": "list"})["count"]; got != 1 {
+		t.Fatalf("session B count = %v, want 1", got)
+	}
+
+	// Removing from A must not touch B.
+	idA := mustSessionExecute(ctxA, map[string]interface{}{"operation": "list"})["tasks"].([]*todoTask)[0].ID
+	mustSessionExecute(ctxA, map[string]interface{}{"operation": "remove", "task_id": idA})
+	if got := mustSessionExecute(ctxB, map[string]interface{}{"operation": "list"})["count"]; got != 1 {
+		t.Fatalf("session B count after A remove = %v, want 1", got)
+	}
+	// Without a session id the "" bucket stays independent too.
+	ctx := context.Background()
+	if got := mustSessionExecute(ctx, map[string]interface{}{"operation": "list"})["count"]; got != 0 {
+		t.Fatalf("default bucket count = %v, want 0", got)
+	}
+}
+
+// Every mutating operation returns the full task snapshot so a host can render
+// the list from any todo call without issuing a separate list.
+func TestTodoMutationsReturnSnapshot(t *testing.T) {
+	t.Parallel()
+
+	tool := newTool(t)
+	ctx := types.WithSessionID(context.Background(), "snapshot-session")
+	exec := func(input map[string]interface{}) map[string]interface{} {
+		t.Helper()
+		raw, err := tool.Execute(ctx, input)
+		if err != nil {
+			t.Fatalf("Execute(%v): %v", input, err)
+		}
+		return raw.(map[string]interface{})
+	}
+
+	add := exec(map[string]interface{}{"operation": "add", "content": "First"})
+	tasks, ok := add["tasks"].([]*todoTask)
+	if !ok || len(tasks) != 1 || add["count"] != 1 {
+		t.Fatalf("add snapshot = %v / count %v, want 1 task", add["tasks"], add["count"])
+	}
+	if _, ok := add["task"].(*todoTask); !ok {
+		t.Fatalf("add must keep the original task field, got %v", add["task"])
+	}
+
+	id := add["task"].(*todoTask).ID
+	update := exec(map[string]interface{}{"operation": "update", "task_id": id, "state": "completed"})
+	tasks = update["tasks"].([]*todoTask)
+	if len(tasks) != 1 || tasks[0].State != TaskStateCompleted || update["count"] != 1 {
+		t.Fatalf("update snapshot = %+v, want one completed task", tasks)
+	}
+
+	remove := exec(map[string]interface{}{"operation": "remove", "task_id": id})
+	if got := remove["tasks"].([]*todoTask); len(got) != 0 || remove["count"] != 0 {
+		t.Fatalf("remove snapshot = %v / count %v, want empty", remove["tasks"], remove["count"])
+	}
+	if remove["removed"] != id {
+		t.Fatalf("remove must keep the original removed field, got %v", remove["removed"])
+	}
+}
