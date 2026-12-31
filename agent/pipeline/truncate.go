@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/xichan96/cortex/agent/types"
 )
@@ -104,16 +105,10 @@ func (p *Pipeline) sanitize(ctx context.Context, c *Call, r *Result) {
 		text := textPart.Text
 		header := p.outputHeader(c, r, text)
 
-		if p.trunc.Spill != nil && p.spillThresholdFactor() > 0 && len(text) > budget*p.spillThresholdFactor() {
+		if p.shouldSpill(c, len(text), budget) {
 			if path, err := p.trunc.Spill.Spill(ctx, c, text); err == nil && path != "" {
 				header.SavedPath = path
-				display := types.BuildOutputHeader(header) +
-					"\nFull output saved to: " + path + " — use Read/Grep to view.\n"
-				if len(display) > budget {
-					// The path hint must survive even a tiny budget; TruncateMiddle
-					// counts its marker inside the budget.
-					display, _ = types.TruncateMiddle(display, budget)
-				}
+				display := p.spillDisplay(text, header, path, budget)
 				parts = append(parts, types.TextPart{Text: display})
 				continue
 			}
@@ -124,6 +119,119 @@ func (p *Pipeline) sanitize(ctx context.Context, c *Call, r *Result) {
 		parts = append(parts, types.TextPart{Text: display})
 	}
 	r.Content = parts
+}
+
+// shouldSpill reports whether oversized output should be written to disk.
+// A tool listed in SkipTools is never spilled, and a negative threshold
+// factor disables spilling entirely.
+func (p *Pipeline) shouldSpill(c *Call, length, budget int) bool {
+	if p == nil || p.trunc.Spill == nil {
+		return false
+	}
+	factor := p.spillThresholdFactor()
+	if factor <= 0 || length <= budget*factor {
+		return false
+	}
+	if c == nil {
+		return true
+	}
+	for _, name := range p.trunc.SkipTools {
+		if strings.EqualFold(strings.TrimSpace(name), c.Name) {
+			return false
+		}
+	}
+	return true
+}
+
+// spillDisplay renders what the model sees for a spilled result. With
+// RetainHeadTail the context keeps a head/tail preview of the original output
+// plus an omission notice naming the omitted byte count and the file path;
+// otherwise only the header and a path hint are kept.
+func (p *Pipeline) spillDisplay(text string, header types.OutputHeader, path string, budget int) string {
+	if !p.trunc.RetainHeadTail {
+		display := types.BuildOutputHeader(header) +
+			"\nFull output saved to: " + path + " — use Read/Grep to view.\n"
+		if len(display) > budget {
+			// The path hint must survive even a tiny budget; TruncateMiddle
+			// counts its marker inside the budget.
+			display, _ = types.TruncateMiddle(display, budget)
+		}
+		return display
+	}
+	hd := types.BuildOutputHeader(header)
+	notice := spillNotice(len(text), path)
+	if p.trunc.NoticeFormatter != nil {
+		notice = p.trunc.NoticeFormatter(len(text), path)
+	}
+	bodyBudget := budget - len(hd) - len(notice)
+	if bodyBudget <= 0 {
+		// Not enough room for a preview: keep the header and the notice, which
+		// still carries the path so the model can read the full output.
+		display := hd + notice
+		if len(display) > budget {
+			display, _ = types.TruncateMiddle(display, budget)
+		}
+		return display
+	}
+	head, tail := splitHeadTail(text, bodyBudget)
+	display := hd + head + notice + tail
+	if len(display) > budget {
+		display, _ = types.TruncateMiddle(display, budget)
+	}
+	return display
+}
+
+// spillNotice is the default omission notice appended between the head and
+// tail preview of a spilled tool result.
+func spillNotice(originalBytes int, path string) string {
+	omitted := originalBytes
+	return fmt.Sprintf("\n…[%d bytes omitted; full output saved to: %s — use Read/Grep to view]…\n", omitted, path)
+}
+
+// splitHeadTail splits s into a head and a tail whose combined length is at
+// most budget bytes, keeping both UTF-8 safe. The head gets the larger share
+// (60%) because the start of a tool result usually carries the summary.
+func splitHeadTail(s string, budget int) (head, tail string) {
+	if budget <= 0 {
+		return "", ""
+	}
+	if len(s) <= budget {
+		return s, ""
+	}
+	headBudget := budget * 3 / 5
+	tailBudget := budget - headBudget
+	return truncateUTF8Head(s, headBudget), truncateUTF8Tail(s, tailBudget)
+}
+
+// truncateUTF8Head returns the longest prefix of s that is at most n bytes and
+// does not split a rune.
+func truncateUTF8Head(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if n >= len(s) {
+		return s
+	}
+	for n > 0 && n < len(s) && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// truncateUTF8Tail returns the longest suffix of s that is at most n bytes and
+// does not split a rune.
+func truncateUTF8Tail(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if n >= len(s) {
+		return s
+	}
+	start := len(s) - n
+	for start < len(s) && !utf8.RuneStart(s[start]) {
+		start++
+	}
+	return s[start:]
 }
 
 // spillThresholdFactor resolves the effective multiplier for the spill

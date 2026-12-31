@@ -217,3 +217,127 @@ func TestSpillThresholdFactorNegativeDisablesSpill(t *testing.T) {
 		t.Fatalf("length = %d, want <= 200", len(r.Text()))
 	}
 }
+
+func TestSpillRetainHeadTailKeepsPreviewAndNotice(t *testing.T) {
+	big := "HEAD-" + strings.Repeat("z", 20000) + "-TAIL"
+	tool := newTool("big", func(context.Context, map[string]interface{}) (interface{}, error) {
+		return big, nil
+	})
+	spill := SpillWriterFunc(func(context.Context, *Call, string) (string, error) {
+		return "/tmp/big-output.txt", nil
+	})
+	p := newTestPipeline(t, Config{Truncation: Truncation{
+		DefaultMaxBytes:      800,
+		Spill:                spill,
+		SpillThresholdFactor: 1,
+		RetainHeadTail:       true,
+	}})
+	r, err := p.ExecuteOne(context.Background(), testCall("c1", "big", tool, nil))
+	if err != nil {
+		t.Fatalf("unexpected fatal: %v", err)
+	}
+	text := r.Text()
+	if len(text) > 800 {
+		t.Fatalf("length = %d, want <= 800", len(text))
+	}
+	if !strings.Contains(text, "\nOutput:\nHEAD-") {
+		t.Fatalf("head of the output must survive the spill: %q", text[:40])
+	}
+	if !strings.HasSuffix(text, "-TAIL") {
+		t.Fatalf("tail of the output must survive the spill: %q", text[len(text)-40:])
+	}
+	if !strings.Contains(text, "bytes omitted") {
+		t.Fatalf("missing omission notice: %q", text)
+	}
+	if !strings.Contains(text, "/tmp/big-output.txt") {
+		t.Fatalf("missing spill path: %q", text)
+	}
+	if !strings.Contains(text, "original_bytes: 20010") {
+		t.Fatalf("missing header metadata: %q", text)
+	}
+}
+
+func TestSpillRetainHeadTailIsUTF8Safe(t *testing.T) {
+	big := strings.Repeat("工具管线", 2000)
+	tool := newTool("big", func(context.Context, map[string]interface{}) (interface{}, error) {
+		return big, nil
+	})
+	spill := SpillWriterFunc(func(context.Context, *Call, string) (string, error) {
+		return "/tmp/utf8.txt", nil
+	})
+	p := newTestPipeline(t, Config{Truncation: Truncation{
+		DefaultMaxBytes:      501,
+		Spill:                spill,
+		SpillThresholdFactor: 1,
+		RetainHeadTail:       true,
+	}})
+	r, err := p.ExecuteOne(context.Background(), testCall("c1", "big", tool, nil))
+	if err != nil {
+		t.Fatalf("unexpected fatal: %v", err)
+	}
+	text := r.Text()
+	if len(text) > 501 {
+		t.Fatalf("length = %d, want <= 501", len(text))
+	}
+	if !utf8.ValidString(text) {
+		t.Fatal("head/tail split a rune")
+	}
+}
+
+func TestSpillSkipToolsNeverSpill(t *testing.T) {
+	big := strings.Repeat("z", 20000)
+	tool := newTool("Read", func(context.Context, map[string]interface{}) (interface{}, error) {
+		return big, nil
+	})
+	spilled := false
+	spill := SpillWriterFunc(func(context.Context, *Call, string) (string, error) {
+		spilled = true
+		return "/tmp/big-output.txt", nil
+	})
+	p := newTestPipeline(t, Config{Truncation: Truncation{
+		DefaultMaxBytes:      400,
+		Spill:                spill,
+		SpillThresholdFactor: 1,
+		SkipTools:            []string{"read"},
+	}})
+	r, err := p.ExecuteOne(context.Background(), testCall("c1", "Read", tool, nil))
+	if err != nil {
+		t.Fatalf("unexpected fatal: %v", err)
+	}
+	if spilled {
+		t.Fatal("a skipped tool must never be spilled")
+	}
+	text := r.Text()
+	if len(text) > 400 {
+		t.Fatalf("length = %d, want <= 400", len(text))
+	}
+	if !strings.Contains(text, "truncated") {
+		t.Fatalf("expected in-context truncation: %q", text)
+	}
+}
+
+func TestSpillNoticeFormatterOverridesNotice(t *testing.T) {
+	big := strings.Repeat("z", 20000)
+	tool := newTool("big", func(context.Context, map[string]interface{}) (interface{}, error) {
+		return big, nil
+	})
+	spill := SpillWriterFunc(func(context.Context, *Call, string) (string, error) {
+		return "/tmp/big-output.txt", nil
+	})
+	p := newTestPipeline(t, Config{Truncation: Truncation{
+		DefaultMaxBytes:      600,
+		Spill:                spill,
+		SpillThresholdFactor: 1,
+		RetainHeadTail:       true,
+		NoticeFormatter: func(omitted int, path string) string {
+			return "\n[custom notice " + path + "]\n"
+		},
+	}})
+	r, err := p.ExecuteOne(context.Background(), testCall("c1", "big", tool, nil))
+	if err != nil {
+		t.Fatalf("unexpected fatal: %v", err)
+	}
+	if !strings.Contains(r.Text(), "[custom notice /tmp/big-output.txt]") {
+		t.Fatalf("custom notice missing: %q", r.Text())
+	}
+}

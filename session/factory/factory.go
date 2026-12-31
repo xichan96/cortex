@@ -459,6 +459,22 @@ func spillThresholdFactor(cfg *Config) int {
 	return cfg.ToolPipeline.SpillThresholdFactor
 }
 
+// spillRetainHeadTail reports whether spilled output keeps a head/tail preview.
+func spillRetainHeadTail(cfg *Config) bool {
+	if cfg == nil {
+		return false
+	}
+	return cfg.ToolPipeline.SpillRetainHeadTail
+}
+
+// spillSkipTools returns the tool names whose output is never spilled.
+func spillSkipTools(cfg *Config) []string {
+	if cfg == nil {
+		return nil
+	}
+	return cfg.ToolPipeline.SpillSkipTools
+}
+
 // GetParentRuleset 返回父代理权限约束（restrict-only，P2.4）。
 // 子代理 filterTools 时与自身权限取交集：仅同时被两边 allow 的工具可用。
 func (f *sessionFactory) GetParentRuleset() permission.Ruleset {
@@ -822,6 +838,8 @@ func (f *sessionFactory) setupToolPipeline(cfg *Config, approvalTimeout time.Dur
 			DefaultMaxBytes:      pipelineTruncationBudget(cfg),
 			Spill:                cfg.ToolPipeline.SpillWriter,
 			SpillThresholdFactor: spillThresholdFactor(cfg),
+			RetainHeadTail:       spillRetainHeadTail(cfg),
+			SkipTools:            spillSkipTools(cfg),
 		},
 	})
 }

@@ -145,6 +145,12 @@ type ToolPipelineConfig struct {
 	// historical factor of 8 (only 8x over budget reaches disk); 1 spills as
 	// soon as output exceeds the budget. Negative disables spilling.
 	SpillThresholdFactor int `yaml:"spill_threshold_factor"`
+	// SpillRetainHeadTail keeps a head/tail preview of spilled output in the
+	// context (plus the omitted byte count and the file path) instead of only a
+	// path hint. Additive: false keeps the historical display.
+	SpillRetainHeadTail bool `yaml:"spill_retain_head_tail"`
+	// SpillSkipTools lists tool names whose output is never spilled.
+	SpillSkipTools []string `yaml:"spill_skip_tools"`
 	// EventSink, when non-nil, observes tool_execution_start/end pipeline
 	// events. nil means no events are emitted from the pipeline.
 	EventSink pipeline.EventSink `yaml:"-" json:"-"`

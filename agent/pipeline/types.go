@@ -282,6 +282,19 @@ type Truncation struct {
 	// reaches disk; 1 spills as soon as output exceeds the budget. Negative
 	// disables spilling even when Spill is set.
 	SpillThresholdFactor int
+	// RetainHeadTail keeps a head/tail preview of spilled output in the context
+	// instead of replacing the body with only a path hint. The full output is
+	// still written to disk, and the preview ends with an omission notice that
+	// names the omitted byte count and the file path. Default false keeps the
+	// historical "path hint only" display.
+	RetainHeadTail bool
+	// SkipTools lists tool names whose output is never spilled (for example
+	// "read": the model can re-read the file, so a spilled copy would only add
+	// an extra hop). Names are matched case-insensitively.
+	SkipTools []string
+	// NoticeFormatter renders the spill notice appended after the head/tail
+	// preview when RetainHeadTail is set. nil uses the default English notice.
+	NoticeFormatter func(omittedBytes int, path string) string
 	// Header, when set, overrides the default OutputHeader construction.
 	Header func(c *Call, r *Result) types.OutputHeader
 }
