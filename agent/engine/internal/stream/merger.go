@@ -2,6 +2,7 @@ package stream
 
 import (
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/xichan96/cortex/agent/types"
@@ -18,16 +19,18 @@ const (
 )
 
 // Merger coalesces consecutive "chunk" stream results into one larger "chunk",
-// flushing on a time interval, on a size cap, or on an explicit Flush. It is
-// single-goroutine by construction (owned by one iteration loop), so it needs
-// no locking or background timer.
+// flushing on a time interval, on a size cap, or on an explicit Flush.
 //
-// Time-based flushing is self-paced: each Add checks how long the current merge
-// has been building and flushes when the interval elapses. On a real-time LLM
-// stream the fragments arrive spread over time, so this bounds how late the
-// first fragment of a merge can arrive (≈ the interval) exactly like a timer
-// would — with zero goroutines and no lock. On a synthetic stream that floods
-// instantly, the size cap takes over.
+// A background ticker drives the interval flush, so buffered text is delivered
+// even when the upstream stream goes quiet mid-turn (a slow model, a long
+// reasoning pause, a tool round-trip). Relying on the next Add to notice the
+// elapsed interval is not enough: consumeStream blocks reading the provider
+// stream, so with no further fragment the buffer would sit undelivered until
+// the stream ends — which makes a client that reconnects mid-turn see nothing.
+//
+// All state is guarded by mu because the ticker and the caller's Add/Flush run
+// on different goroutines. Close must be called when the turn ends to stop the
+// ticker.
 //
 // The merged stream result is sent through the same guarded send path as
 // ordinary chunk results (Send with the caller's turn ctx), so cancellation
@@ -37,37 +40,67 @@ type Merger struct {
 	flushInterval time.Duration
 	sender        func(types.StreamResult) bool
 
-	sb        strings.Builder
-	lastFlush time.Time
+	mu     sync.Mutex
+	sb     strings.Builder
+	closed bool
+
+	stop chan struct{}
+	done chan struct{}
 }
 
 // NewMerger creates a merger that flushes every flushInterval and sends flushed
-// chunks through sender.
+// chunks through sender. A non-positive flushInterval disables the ticker; the
+// caller then relies on the size cap and explicit Flush only.
 func NewMerger(flushInterval time.Duration, sender func(types.StreamResult) bool) *Merger {
-	return &Merger{
+	m := &Merger{
 		flushInterval: flushInterval,
 		sender:        sender,
-		lastFlush:     time.Now(),
+		stop:          make(chan struct{}),
+		done:          make(chan struct{}),
+	}
+	if flushInterval > 0 {
+		go m.tick()
+	} else {
+		close(m.done)
+	}
+	return m
+}
+
+// tick flushes the pending buffer on every interval tick until Close.
+func (m *Merger) tick() {
+	defer close(m.done)
+	t := time.NewTicker(m.flushInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-m.stop:
+			return
+		case <-t.C:
+			m.mu.Lock()
+			// A failed send means the turn ctx was cancelled; the caller
+			// learns about it from its own send path, so keep the buffer
+			// cleared and let the next Add/Flush report the failure.
+			m.flushLocked()
+			m.mu.Unlock()
+		}
 	}
 }
 
 // Add appends a chunk fragment, flushing first when the pending merge has
-// grown past the byte cap or been building longer than the flush interval.
-// It reports whether the stream may continue (false when a flush send failed,
-// i.e. the turn ctx was cancelled).
+// grown past the byte cap. It reports whether the stream may continue (false
+// when a flush send failed, i.e. the turn ctx was cancelled). The interval
+// flush is driven by the ticker, not here.
 func (m *Merger) Add(content string) bool {
-	if m.sb.Len() > 0 {
-		overBytes := m.sb.Len()+len(content) > maxBytes
-		overTime := time.Since(m.lastFlush) >= m.flushInterval
-		if overBytes || overTime {
-			if !m.Flush() {
-				return false
-			}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sb.Len() > 0 && m.sb.Len()+len(content) > maxBytes {
+		if !m.flushLocked() {
+			return false
 		}
 	}
 	m.sb.WriteString(content)
 	if m.sb.Len() >= maxBytes {
-		return m.Flush()
+		return m.flushLocked()
 	}
 	return true
 }
@@ -75,11 +108,34 @@ func (m *Merger) Add(content string) bool {
 // Flush sends the pending merged chunk, if any, and returns whether the send
 // succeeded (false when the turn ctx was cancelled mid-flush).
 func (m *Merger) Flush() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.flushLocked()
+}
+
+// flushLocked sends the pending merged chunk. The caller must hold mu.
+func (m *Merger) flushLocked() bool {
 	if m.sb.Len() == 0 {
 		return true
 	}
 	ok := m.sender(types.StreamResult{Type: "chunk", Content: m.sb.String()})
 	m.sb.Reset()
-	m.lastFlush = time.Now()
 	return ok
+}
+
+// Close stops the interval ticker and flushes whatever is still buffered. It is
+// safe to call more than once. Callers must Close before abandoning the merger
+// so the ticker goroutine does not outlive the turn.
+func (m *Merger) Close() {
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
+	m.closed = true
+	m.mu.Unlock()
+
+	close(m.stop)
+	<-m.done
+	m.Flush()
 }

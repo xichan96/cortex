@@ -154,3 +154,55 @@ func TestMerger_DefaultInterval(t *testing.T) {
 		t.Fatalf("DefaultFlushInterval = %v, want 50ms", DefaultFlushInterval)
 	}
 }
+
+// TestMerger_FlushesWhileStreamIsIdle pins the regression that motivated the
+// ticker: when the provider stream goes quiet after a fragment, the buffered
+// text must still be delivered within roughly one flush interval. Previously
+// the interval was only checked on the next Add, so a paused stream held the
+// text until the stream ended and a reconnecting client saw nothing.
+func TestMerger_FlushesWhileStreamIsIdle(t *testing.T) {
+	got := make(chan string, 4)
+	m := NewMerger(20*time.Millisecond, func(r types.StreamResult) bool {
+		got <- r.Content
+		return true
+	})
+	defer m.Close()
+
+	if !m.Add("hello") {
+		t.Fatal("Add should succeed")
+	}
+	// No further Add: the ticker alone must deliver the pending fragment.
+	select {
+	case c := <-got:
+		if c != "hello" {
+			t.Fatalf("flushed content = %q, want %q", c, "hello")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout: buffered text was not flushed while the stream was idle")
+	}
+}
+
+// TestMerger_CloseStopsTickerAndFlushes verifies Close delivers the tail and
+// that a second Close is a no-op (no double close panic, no extra send).
+func TestMerger_CloseStopsTickerAndFlushes(t *testing.T) {
+	var mu sync.Mutex
+	var got []string
+	m := NewMerger(time.Hour, func(r types.StreamResult) bool {
+		mu.Lock()
+		got = append(got, r.Content)
+		mu.Unlock()
+		return true
+	})
+
+	if !m.Add("tail") {
+		t.Fatal("Add should succeed")
+	}
+	m.Close()
+	m.Close()
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 1 || got[0] != "tail" {
+		t.Fatalf("Close should flush exactly the pending tail, got %v", got)
+	}
+}

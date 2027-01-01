@@ -71,11 +71,12 @@ func (ae *AgentEngine) executeStreamIteration(ctx context.Context, messages []ty
 			return ae.send(ctx, resultChan, r)
 		})
 	}
-	// Flush buffered text on every exit path so no fragment is dropped. A
-	// cancelled turn makes the guarded send abort (returns false) — the caller
-	// then delivers the terminal error, so the fragment is simply not sent.
+	// Stop the merge ticker and flush buffered text on every exit path so no
+	// fragment is dropped and no goroutine outlives the iteration. A cancelled
+	// turn makes the guarded send abort (returns false) — the caller then
+	// delivers the terminal error, so the fragment is simply not sent.
 	if merged != nil {
-		defer func() { merged.Flush() }()
+		defer merged.Close()
 	}
 	// flushText flushes buffered text; reports false when the turn was
 	// cancelled mid-flush (the caller should abort the iteration).
